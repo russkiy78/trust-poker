@@ -8,6 +8,7 @@ import { Logo } from '../kit/kit';
 import { usePrefs } from '../prefs';
 import { networkVars } from '../../model/costs';
 import { isRpcUrl } from '../../model/rpcUrl';
+import { ArticleScreen } from '../screens/ArticleScreen';
 import { HelpScreen } from '../screens/HelpScreen';
 import { LobbyScreen } from '../screens/LobbyScreen';
 import { SetupWizard, useSetupProgress } from '../screens/SetupWizard';
@@ -107,7 +108,7 @@ function Screen({ route, tableWindow }: { route: Route; tableWindow: boolean }) 
     case 'settings':
       return <SettingsScreen section={route.section} />;
     case 'help':
-      return <HelpScreen />;
+      return route.article ? <ArticleScreen /> : <HelpScreen />;
     case 'home':
       return null;
   }

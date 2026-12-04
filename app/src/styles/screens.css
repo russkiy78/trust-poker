@@ -1034,6 +1034,94 @@ details.adv > div {
 .help .span2 {
   grid-column: 1 / -1;
 }
+/* the link to the article: text left, button right; the button drops below the text when space runs out */
+.help-article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.help-article > div {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+.help-article > .btn {
+  flex: none;
+}
+
+/* the article (#/help/article): one readable column centred in a full-width panel, the type a little
+   larger on wide windows; a wide table scrolls inside its box, long URLs wrap */
+.article__body {
+  max-width: 76ch;
+  margin: 0 auto;
+  padding-top: 26px;
+  padding-bottom: 36px;
+  font-size: clamp(15px, 0.3vw + 11px, 17px);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.article__body > * + * {
+  margin-top: 1em;
+}
+.article__body h2 {
+  margin-top: 1.9em;
+  font-size: 1.35em;
+  color: var(--text);
+}
+.article__body h2 + * {
+  margin-top: 0.6em;
+}
+.article__body strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.article__body ol,
+.article__body ul {
+  margin-bottom: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 0.5em;
+}
+.article__formula {
+  overflow-x: auto;
+  text-align: center;
+  font-family: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', serif;
+  font-size: 1.15em;
+  color: var(--text);
+}
+.article__formula sub,
+.article__formula sup {
+  font-size: 0.7em;
+}
+.article__table {
+  overflow-x: auto;
+}
+.article__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+.article__table th,
+.article__table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.article__table th {
+  color: var(--text);
+  font-weight: 650;
+  border-bottom-color: var(--line-2);
+}
+.article__table td {
+  overflow-wrap: anywhere;
+}
+.article__url {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
 .kbd-list {
   display: grid;
   grid-template-columns: auto 1fr;

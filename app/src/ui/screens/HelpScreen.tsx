@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
-// Help (CLIENT.md §4): beta disclaimer, what things cost, rules, fairness, what is public on-chain,
-// shortcuts.
+// Help (CLIENT.md §4): beta disclaimer, a link to the article on how it works (ArticleScreen), what
+// things cost, rules, fairness, what is public on-chain, shortcuts.
 import { Fragment } from 'react';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
@@ -25,6 +25,18 @@ export function HelpScreen() {
               <h3>{t('help.beta')}</h3>
               <p style={{ marginTop: 6 }}>{t('help.beta.text')}</p>
             </div>
+          </div>
+        </section>
+        <section className="panel span2" data-testid="help-article-link">
+          <div className="panel__body help-article">
+            <div>
+              <h3>{t('help.article')}</h3>
+              <p style={{ marginTop: 6 }}>{t('help.article.text')}</p>
+            </div>
+            <a className="btn btn--primary" href="#/help/article">
+              {t('help.article.open')}
+              <Icon name="chevronRight" size={16} />
+            </a>
           </div>
         </section>
         <section className="panel span2" data-testid="help-costs">

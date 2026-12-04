@@ -10,7 +10,7 @@ export type Route =
   | { name: 'table'; tableId: bigint; frame: number; /** `?seat=n`: open the join dialog for seat n (lobby, wizard return). */ seat?: number }
   | { name: 'join'; tableId: bigint; key: string }
   | { name: 'settings'; section: string }
-  | { name: 'help' }
+  | { name: 'help'; /** `#/help/article`: the article on how the protocol works. */ article: boolean }
   | { name: 'home' };
 
 /**
@@ -67,7 +67,7 @@ export function parseRoute(hash: string): Route {
     case 'settings':
       return { name: 'settings', section: parts[1] ?? 'network' };
     case 'help':
-      return { name: 'help' };
+      return { name: 'help', article: parts[1] === 'article' };
     default:
       return { name: 'home' };
   }
@@ -83,6 +83,8 @@ export function href(r: Route): string {
       return `#/join/${r.tableId}/${r.key}`;
     case 'settings':
       return `#/settings/${r.section}`;
+    case 'help':
+      return r.article ? '#/help/article' : '#/help';
     case 'home':
       return '#/';
     case 'setup':

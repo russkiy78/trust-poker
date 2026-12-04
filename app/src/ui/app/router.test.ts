@@ -46,3 +46,12 @@ describe('invite route (CLIENT §4 decisions)', () => {
     expect(parseRoute(`#/join/6/${key.slice(2)}`)).toEqual({ name: 'join', tableId: 6n, key: '' });
   });
 });
+
+describe('help routes', () => {
+  it('opens Help or the article from Help', () => {
+    expect(parseRoute('#/help')).toEqual({ name: 'help', article: false });
+    expect(parseRoute('#/help/article')).toEqual({ name: 'help', article: true });
+    expect(parseRoute('#/help/other')).toEqual({ name: 'help', article: false });
+    for (const h of ['#/help', '#/help/article']) expect(href(parseRoute(h))).toBe(h);
+  });
+});

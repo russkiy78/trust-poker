@@ -11,6 +11,7 @@ import { AppProvider } from './app/store';
 import { PrefsProvider, usePrefs, type CenterMessage } from './prefs';
 import { LangMenu } from './app/Shell';
 import { BootScreen, WalletPrompt } from './app/App';
+import { ArticleScreen } from './screens/ArticleScreen';
 import { HelpScreen } from './screens/HelpScreen';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { SetupWizard } from './screens/SetupWizard';
@@ -88,11 +89,20 @@ describe.each(LANGS)('screens render (%s)', (lang) => {
     ['create', <CreateTableDialog onClose={() => {}} />],
     ['settings', <SettingsScreen section="network" />],
     ['help', <HelpScreen />],
+    ['help article', <ArticleScreen />],
   ];
   it.each(screens)('%s', (_name, node) => {
     const html = render(lang, node);
     expect(html.length).toBeGreaterThan(500);
     noPlaceholders(html);
+  });
+
+  it('help links the article, which opens with a way back', () => {
+    expect(render(lang, <HelpScreen />)).toContain('href="#/help/article"');
+    const html = render(lang, <ArticleScreen />);
+    expect(html).toContain('href="#/help"');
+    expect(html).toContain('<article class="panel article" lang="en"');
+    expect(html).toContain('Poker without a dealer');
   });
 
   // Fluid layout (CLIENT.md §6): two column groups that stand side by side on a wide window and one
