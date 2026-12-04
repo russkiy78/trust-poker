@@ -1,0 +1,44 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The app window: the shell's own commands (wallet storage, saving a file the user places in a native dialog, close guard) and opening allow-listed https links in the system browser. Nothing else: no events, file system, shell, HTTP, dialog or window plugin commands.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-wallet-save",
+    "allow-wallet-load",
+    "allow-wallet-remove",
+    "allow-save-file",
+    "allow-set-close-guard",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://faucet.circle.com"
+        },
+        {
+          "url": "https://faucet.circle.com/*"
+        },
+        {
+          "url": "https://testnet.plasmascan.to"
+        },
+        {
+          "url": "https://testnet.plasmascan.to/*"
+        },
+        {
+          "url": "https://openfaucet.org"
+        },
+        {
+          "url": "https://openfaucet.org/*"
+        },
+        {
+          "url": "https://github.com/russkiy78/trust-poker-beta"
+        },
+        {
+          "url": "https://github.com/russkiy78/trust-poker-beta/*"
+        }
+      ]
+    }
+  ]
+}

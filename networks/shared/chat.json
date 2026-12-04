@@ -1,0 +1,25 @@
+{
+  "$comment": "Lobby chat (docs/CLIENT.md section 4.3): public Nostr relays and the channel tag, the same for every network. Ephemeral events only; nothing to deploy. Replace a relay here if it starts refusing or limiting.",
+  "relays": [
+    "wss://relay.damus.io",
+    "wss://nos.lol",
+    "wss://relay.primal.net",
+    "wss://offchain.pub",
+    "wss://nostr.mom"
+  ],
+  "channel": "trust-poker-lobby",
+  "verified": {
+    "date": "2026-12-02",
+    "notes": [
+      "NIP-11 documents of all five: no auth_required, no payment_required, no min_pow_difficulty; max_message_length 128 KiB or more.",
+      "Live probe from a throwaway key on a test channel: all five answered OK true to an event of kind 25787 within 0.4 s, forwarded it to a subscriber and served it to a subscriber that connected 3 s later.",
+      "Four run strfry, whose default configuration rejects ephemeral events older than 60 s and deletes them after 300 s (ephemeralEventsLifetimeSeconds)."
+    ],
+    "sources": [
+      "https://raw.githubusercontent.com/nostr-protocol/nips/master/01.md",
+      "https://raw.githubusercontent.com/nostr-protocol/nips/master/11.md",
+      "https://raw.githubusercontent.com/nostr-protocol/nips/master/README.md",
+      "https://raw.githubusercontent.com/hoytech/strfry/master/strfry.conf"
+    ]
+  }
+}

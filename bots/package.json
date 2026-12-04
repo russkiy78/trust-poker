@@ -1,0 +1,27 @@
+{
+  "name": "@trust-poker/bots",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Trust Poker bot players for test networks and a local anvil: a Node CLI on @trust-poker/core that joins public tables next to human players, plays honest hands with an equity-based or opponent-modelling strategy, and runs off-chain strategy tournaments.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "bots": "node cli.mjs",
+    "test": "vitest run --project unit",
+    "test:local": "bash scripts/local-e2e.sh",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@trust-poker/core": "file:../client/core",
+    "viem": "2.58.10",
+    "vite": "8.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

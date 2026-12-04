@@ -1,0 +1,32 @@
+Trust Poker
+Copyright 2026 Trust Poker contributors. License not yet chosen; all rights reserved
+until a license file is added.
+
+================================================================================
+Third-party code included in this repository
+================================================================================
+
+1. forge-std (contracts/lib/forge-std, git submodule) — MIT OR Apache-2.0.
+
+2. Solady (contracts/lib/solady, git submodule) — MIT.
+
+3. pokersolver 2.1.4 (npm, contracts/script/handrank-oracle) — MIT. Test-only oracle
+   for the hand evaluator; not part of any build output.
+
+4. Tauri 2.13 (crates tauri, tauri-build; npm @tauri-apps/api, @tauri-apps/cli) and
+   tauri-plugin-opener 2.7.3 — Apache-2.0 OR MIT; rfd 0.18.0 (native dialogs) — MIT. Rust
+   dependencies of desktop/src-tauri (Cargo.lock): MIT and/or Apache-2.0, plus Unicode-3.0,
+   MPL-2.0, ISC, BSD-3-Clause, Zlib.
+   No GPL.
+
+5. The Linux AppImage bundles system libraries of the build host (WebKitGTK, GTK,
+   GStreamer and others, mostly LGPL-2.1+) under their own licenses.
+
+6. React, Vite, viem, @noble/hashes and @noble/curves (BLS12-381 arithmetic and RFC 9380
+   hash-to-curve of client/core; MIT) and the other npm dependencies of app/, web/, bots/,
+   desktop/ and client/core (exact versions in their package-lock.json files) under their own
+   licenses (MIT unless stated otherwise); Inter font — OFL-1.1 (app/NOTICES.md).
+
+7. docs/references/: verbatim copies of EIP-2537 (with its field_to_curve asset)
+   and EIP-7825 (CC0-1.0) and of RFC 9380 (IETF Trust, BCP 78). The papers listed
+   there are not redistributed: their index gives the sources.

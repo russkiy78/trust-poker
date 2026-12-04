@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: UNLICENSED
+# Builds the desktop installers of a release on native runners (docs/CLIENT.md §7–8,
+# desktop/README.md "Releases"): Linux AppImage + deb, Windows NSIS installer. macOS dmg builds
+# (Apple Silicon and Intel) are paused (see the build matrix).
+#
+# Trigger: pushing a tag v<X.Y.Z> equal to the app version (desktop/scripts/version.mjs), or by
+# hand (Actions → Release → Run workflow) as a test build of any branch.
+#
+# Publishes nothing. The installers are workflow artifacts (kept 14 days); the developer runs
+# scripts/publish-release.sh v<X.Y.Z>, which downloads them and creates the release in the public
+# build repository with the local `gh` login. No token of the public repository is stored here.
+#
+# Versions: runner images ubuntu-24.04, windows-2025 and macos-26 (arm64; builds the Intel dmg
+# too) from the actions/runner-images README (checked 2026-12-01; ubuntu-22.04 is being retired,
+# unsupported from 2027-04-17, so Linux builds need glibc 2.39+); actions pinned by commit to their
+# latest releases (GitHub releases API, checked 2026-12-04): checkout v7.0.1, setup-node v7.2.0,
+# upload-artifact v7.0.2. Node and Rust come from scripts/install-tools.sh and scripts/install-rust.sh. Linux
+# packages: https://v2.tauri.app/start/prerequisites/ plus patchelf and xdg-utils from
+# https://v2.tauri.app/distribute/pipelines/github/.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Version, live core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      node: ${{ steps.pins.outputs.node }}
+      rust: ${{ steps.pins.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: pins
+        name: Toolchain pins
+        run: |
+          node_v="$(sed -n 's/^NODE_VERSION="v\(.*\)"$/\1/p' scripts/install-tools.sh)"
+          rust_v="$(sed -n 's/^RUST_VERSION="\(.*\)"$/\1/p' scripts/install-rust.sh)"
+          [[ "$node_v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$rust_v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::cannot read the pinned Node/Rust versions"; exit 1; }
+          echo "Node $node_v, Rust $rust_v"
+          echo "node=$node_v" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust_v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.pins.outputs.node }}
+
+      - id: version
+        name: App version (and tag)
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            v="$(node desktop/scripts/version.mjs --check "$GITHUB_REF_NAME")"
+          else
+            v="$(node desktop/scripts/version.mjs)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "### Trust Poker $v ($GITHUB_REF_TYPE $GITHUB_REF_NAME, ${GITHUB_SHA:0:12})" >> "$GITHUB_STEP_SUMMARY"
+
+      # The bundled config.json talks to the core of the beta network's record (networks/index.json
+      # -> contracts/deployments/<id>.json); players of the site and of the app must meet at the same
+      # core. A release tag stops on a mismatch; a test build only warns.
+      - name: The public site plays on the same core
+        run: |
+          level=warning; [ "$GITHUB_REF_TYPE" = tag ] && level=error
+          problem() { echo "::$level::$1"; echo "- $1" >> "$GITHUB_STEP_SUMMARY"; [ "$level" = warning ] || failed=1; }
+          failed=0
+          site=https://russkiy78.github.io/trust-poker-beta
+          beta="$(node scripts/lib/networks.mjs beta)"
+          core="$(node -p "require('./contracts/deployments/$beta.json').core")"
+          site_core="$(curl -fsSL --retry 3 "$site/config.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).deployment.core))')"
+          echo "core $core, site core $site_core"
+          [ "${site_core,,}" = "${core,,}" ] || problem "the site plays on core $site_core, this build on $core (publish the site first)"
+          exit $failed
+
+  build:
+    name: ${{ matrix.name }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64, id: linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, bundles: 'appimage,deb', native: true }
+          - { name: Windows x64, id: windows, os: windows-2025, target: x86_64-pc-windows-msvc, bundles: nsis, native: true }
+          # macOS builds are paused: Mac players use the web app. To build
+          # them again, restore these two lines; scripts/publish-release.sh picks the dmg files up.
+          # - { name: macOS Apple Silicon, id: macos-arm64, os: macos-26, target: aarch64-apple-darwin, bundles: 'app,dmg', native: true }
+          # - { name: macOS Intel, id: macos-x64, os: macos-26, target: x86_64-apple-darwin, bundles: 'app,dmg', native: false }
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_VERSION: ${{ needs.check.outputs.rust }}
+      # linuxdeploy (AppImage step of the Tauri bundler) is itself an AppImage; runners have no FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      # Byte-identical sources on every runner (the Windows image converts to CRLF by default).
+      - name: Line endings as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ needs.check.outputs.node }}
+
+      - name: Rust ${{ env.RUST_VERSION }} for ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target ${{ matrix.target }}
+          rustup default "$RUST_VERSION"
+          rustc --version
+
+      - name: Linux packages (Tauri prerequisites)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      # app/ consumes client/core as source (file: dependency); the core's own packages come first.
+      - name: client/core packages
+        working-directory: client/core
+        run: npm ci --no-audit --no-fund
+
+      - name: Web app (app/dist)
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Desktop packages
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Bundle (${{ matrix.bundles }})
+        working-directory: desktop
+        run: |
+          # Linux builds for the host, so the bundles land where `make desktop` puts them.
+          if [ "${{ matrix.id }}" = linux ]; then target=(); else target=(--target ${{ matrix.target }}); fi
+          # The bundlers fetch their own tools at build time (linuxdeploy and appimagetool, which
+          # downloads the AppImage runtime; NSIS), and "failed to run linuxdeploy" happens now and
+          # then and passes on a rerun. One retry, verbose so the log shows the cause; it reuses
+          # the compiled binary.
+          npx tauri build "${target[@]}" --bundles ${{ matrix.bundles }} -- --locked \
+            || { echo "::warning::bundling failed; retrying once with --verbose"
+                 npx tauri build "${target[@]}" --bundles ${{ matrix.bundles }} --verbose -- --locked; }
+
+      - name: Rust unit tests
+        if: matrix.native
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
+      - name: Collect (versioned names, SHA256SUMS)
+        working-directory: desktop
+        run: |
+          node scripts/collect-release.mjs --only ${{ matrix.id }} --out dist-release
+          cat dist-release/SHA256SUMS
+          { echo '```'; cat dist-release/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trust-poker-${{ needs.check.outputs.version }}-${{ matrix.id }}
+          path: desktop/dist-release/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

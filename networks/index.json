@@ -1,0 +1,4 @@
+{
+  "$comment": "The network the published beta runs on (scripts/publish-beta.sh, desktop builds, bots, live runs). Switching networks: deploy there (scripts/deploy-network.sh <id> --yes), then change this one line. See docs/ARCHITECTURE.md section 13.",
+  "beta": "plasma-testnet"
+}

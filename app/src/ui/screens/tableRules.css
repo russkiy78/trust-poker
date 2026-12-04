@@ -1,0 +1,156 @@
+/* SPDX-License-Identifier: UNLICENSED */
+/* Table rules (TableRules.tsx) and the table chat (../table/TableChatPanel.tsx), CLIENT §4, §4.4. */
+
+.rules-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.rules-icons {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--text-2);
+}
+
+.rules-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.rules-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rules-fields__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.counter__value {
+  min-width: 2ch;
+  text-align: center;
+  font-weight: 600;
+}
+
+.rules-summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.rules-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seat__bot {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  opacity: 0.85;
+}
+
+.tchat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+}
+
+.tchat__lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tchat__line {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.tchat__who {
+  font-weight: 600;
+  margin-right: 6px;
+  cursor: pointer;
+}
+
+.tchat__line--muted {
+  opacity: 0.45;
+  font-style: italic;
+}
+
+.tchat__reaction {
+  font-size: 1.25em;
+}
+
+.tchat__reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.tchat__reactions button {
+  font-size: 1.1em;
+  padding: 2px 4px;
+  line-height: 1;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.15s, opacity 0.15s;
+}
+.tchat__reactions button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+.tchat__reactions button:active:not(:disabled) {
+  transform: scale(0.88);
+}
+/* A reaction on its way: the clicked one glows, the others wait. */
+.tchat__reactions--busy button {
+  opacity: 0.35;
+  cursor: default;
+}
+.tchat__reactions--busy button.tchat__react--sending {
+  opacity: 1;
+  background: var(--gold-dim);
+  box-shadow: 0 0 0 1px var(--gold);
+  animation: tchat-pulse 0.9s ease-in-out infinite;
+}
+@keyframes tchat-pulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+.tchat__sending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tchat__form {
+  display: flex;
+  gap: 6px;
+}
+
+.tchat__form .input {
+  flex: 1;
+  min-width: 0;
+}

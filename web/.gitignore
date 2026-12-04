@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Written by scripts/dev.sh from the local anvil deployment.
+public/deployment.json

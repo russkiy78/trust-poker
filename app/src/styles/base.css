@@ -1,0 +1,174 @@
+/* SPDX-License-Identifier: UNLICENSED */
+/* Design tokens and base styles (docs/CLIENT.md §6: dark theme, green felt, sans-serif, ≥ 1024 px). */
+
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: #0a0e0d;
+  --bg-2: #0e1413;
+  --panel: #131a18;
+  --panel-2: #18211e;
+  --panel-3: #1f2a26;
+  --line: rgba(232, 244, 236, 0.08);
+  --line-2: rgba(232, 244, 236, 0.14);
+
+  /* text */
+  --text: #e9f0eb;
+  --text-2: #b4c2ba;
+  --text-3: #7d8c84;
+  --text-inv: #15130c;
+
+  /* accents */
+  --gold: #e9bf5b;
+  --gold-2: #f6d27f;
+  --gold-dim: rgba(233, 191, 91, 0.16);
+  --green: #3fcf8e;
+  --green-dim: rgba(63, 207, 142, 0.14);
+  --red: #f0645c;
+  --red-dim: rgba(240, 100, 92, 0.15);
+  --amber: #f3a73b;
+  --amber-dim: rgba(243, 167, 59, 0.15);
+  --blue: #63a8f3;
+  --blue-dim: rgba(99, 168, 243, 0.15);
+
+  /* felt */
+  --felt-1: #1e8a55;
+  --felt-2: #136a40;
+  --felt-3: #0b4a2c;
+  --rail-1: #2c3331;
+  --rail-2: #151a19;
+
+  /* cards (two-colour deck by default; the four-colour option overrides) */
+  --suit-clubs: #1d2321;
+  --suit-spades: #1d2321;
+  --suit-hearts: #d1323a;
+  --suit-diamonds: #d1323a;
+
+  --radius: 10px;
+  --radius-lg: 16px;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  /* Inter has no Chinese: the CJK faces of each platform follow the Latin ones (macOS, Windows, Linux). */
+  --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /* Fluid layout (CLIENT.md §6): every page takes the window. One side margin for all pages, and one
+     side column (the lobby's details, the history's hand list) that grows with the window. */
+  --gutter: clamp(20px, 2vw, 32px);
+  --aside: clamp(260px, 24vw, 440px);
+}
+
+[data-deck='four'] {
+  --suit-clubs: #1f8a4c;
+  --suit-diamonds: #2a6fd6;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 1024px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 28px;
+}
+h2 {
+  font-size: 20px;
+}
+h3 {
+  font-size: 15px;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--gold);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.dim {
+  color: var(--text-2);
+}
+
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #26312d;
+  border-radius: 10px;
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Screenshot mode: no motion. */
+[data-shot] *,
+[data-shot] *::before,
+[data-shot] *::after {
+  transition: none !important;
+  animation: none !important;
+}

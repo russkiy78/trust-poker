@@ -1,0 +1,27 @@
+{
+  "name": "@trust-poker/desktop",
+  "version": "0.4.270",
+  "private": true,
+  "type": "module",
+  "description": "Trust Poker desktop shell (Tauri 2): wallet storage, close guard, allow-listed links (docs/CLIENT.md section 7).",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "tauri": "tauri",
+    "frontend": "node scripts/prepare-frontend.mjs",
+    "typecheck": "tsc --noEmit -p adapter/tsconfig.json",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "node --test adapter/index.test.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

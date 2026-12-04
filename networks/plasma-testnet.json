@@ -1,0 +1,55 @@
+{
+  "id": "plasma-testnet",
+  "name": "Plasma Testnet",
+  "chainId": 9746,
+  "testnet": true,
+  "rpcUrls": ["https://testnet-rpc.plasma.to", "https://plasma-testnet.gateway.tenderly.co"],
+  "rpcListUrl": "https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md",
+  "explorerUrl": "https://testnet.plasmascan.to",
+  "nativeCurrency": { "name": "XPL", "symbol": "XPL", "decimals": 18 },
+  "money": {
+    "token": "0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D",
+    "symbol": "USDC",
+    "decimals": 6,
+    "permit": { "name": "USDC", "version": "2" },
+    "sharesNativeBalance": false
+  },
+  "fees": { "minMaxFeePerGasWei": "0", "priorityFeeWei": "10000000" },
+  "gasBudget": { "sessionTarget": "0.003", "sessionMin": "0.0005", "ownerReserve": "0.002" },
+  "rpc": { "logsBlockRange": 9999, "retryCodes": [], "requestsPerSecond": 10 },
+  "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "gasUsdFeeds": [
+    { "url": "https://api.coinbase.com/v2/prices/XPL-USD/spot", "path": "data.amount" },
+    { "url": "https://api.coingecko.com/api/v3/simple/price?ids=plasma&vs_currencies=usd", "path": "plasma.usd" },
+    { "url": "https://api.kraken.com/0/public/Ticker?pair=XPLUSD", "path": "result.XPLUSD.c.0" }
+  ],
+  "faucets": [
+    { "asset": "money", "name": "Circle (USDC)", "url": "https://faucet.circle.com" },
+    { "asset": "gas", "name": "OpenFaucet (XPL)", "url": "https://openfaucet.org/" }
+  ],
+  "tooling": { "hardfork": "prague" },
+  "verified": {
+    "date": "2026-12-01",
+    "notes": [
+      "Chain id 9746, RPC (rate-limited, not for production), explorer, ~1 s blocks, PlasmaBFT, XPL gas: docs.plasma.org testnet-details and connect-to-plasma; eth_chainId on the RPC.",
+      "Measured on the RPC 2026-12-01: base fee 7 wei, blocks every 1 s, 'finalized' 2 blocks behind, eth_getLogs up to 10,000 blocks (20,000 -> HTTP 413), batches of 100 calls get HTTP 429, single calls fine at 15/s, open CORS; Multicall3 (0xcA11...CA11, the canonical code, compared by the keccak of eth_getCode on 2026-12-01) and the CREATE2 deployer present.",
+      "USDC 0xE67F...0D9D (6 decimals, EIP-2612 permit with domain name 'USDC', version '2', checked with eth_call): developers.circle.com/stablecoins/usdc-contract-addresses; faucet.circle.com serves 'Plasma Testnet', 20 USDC per address every 2 hours.",
+      "RPC endpoints (2026-12-01): Plasma's own testnet-rpc.plasma.to and Tenderly's public gateway plasma-testnet.gateway.tenderly.co (Tenderly is an official Plasma RPC partner; its docs list the keyless gateway for chain 9746) are two independent operators, so the client's quorum check (THREAT_MODEL 4.5) works by default. Measured on Tenderly's gateway: chain id 9746, head equal to Plasma's, CORS '*', eth_getLogs over 9,999 blocks, historical eth_call/eth_getCode, JSON-RPC batches, 40 sequential and 30 parallel calls without HTTP 429. Rejected: plasma-testnet.drpc.org (paid plans only), plasma-testnet.gateway.tatum.io (eth_getLogs limited to 100 blocks, no batches without a plan), rpc-testnet.plasma.to (does not resolve). QuickNode, Alchemy and Chainstack need an account.",
+      "rpc.requestsPerSecond 10: two thirds of the 15 single calls/s measured on testnet-rpc.plasma.to (2026-12-01) and below Tenderly's ~11/s without 429 (quorum reads and broadcasts go to both); the bots' process budget (bots/src/rpc.ts), which logs its request and rate-limit counts every 30 min. Plasma's docs give no number ('Rate limited and not for production systems': docs.plasma.org connect-to-plasma, rpc-providers, read 2026-12-03).",
+      "Gas budgets sized to the faucets: a hand costs about 0.00005 XPL per player at the testnet's fees (9.9M gas for both players at ~1e7 wei), so 0.003 XPL on a session key lasts ~60 hands and an owner needs about 0.006 XPL in all, less than one minimum OpenFaucet claim (0.01 XPL); the budgets rise with the fee (sessionGasBudget).",
+      "XPL price feeds (gasUsdFeeds; keyless public APIs with CORS '*' or the origin echoed, checked 2026-12-01, all about $0.047): Coinbase spot XPL-USD, CoinGecko simple price id 'plasma', Kraken ticker XPLUSD (last trade). Binance XPLUSDT also answers but refuses some regions, so it is not listed. Display only (CLIENT 3.3).",
+      "XPL faucets (third-party, docs.plasma.org/docs/plasma-chain/tools/faucets): OpenFaucet (proof-of-work in the browser, no account, no mainnet balance; 0.01-0.05 XPL per claim per its page's configuration, 2026-12-01). Not listed: QuickNode (refuses addresses without a small Ethereum mainnet balance, seen 2026-12-01).",
+      "EVM: Prague-level, MODEXP at EIP-2565 prices (eth_call probes). EIP-2537 BLS12-381 precompiles: the deployed ShuffleVerifier computed its commitment key on chain with them and it equals the recomputed one (CheckDeployment, 2026-12-04); the live hands verify every proof on chain (docs/DEPLOYMENT.md B1)."
+    ],
+    "sources": [
+      "https://docs.plasma.org/docs/guides/network-configuration/testnet-details.md",
+      "https://docs.plasma.org/docs/plasma-chain/network-information/connect-to-plasma.md",
+      "https://docs.plasma.org/docs/plasma-chain/tools/faucets.md",
+      "https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md",
+      "https://docs.tenderly.co/node-rpc/rpc-reference.md",
+      "https://docs.plasma.org/docs/plasma-chain/network-information/plasma-contracts.md",
+      "https://developers.circle.com/stablecoins/usdc-contract-addresses",
+      "https://faucet.circle.com"
+    ]
+  }
+}

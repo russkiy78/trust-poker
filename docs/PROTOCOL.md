@@ -1,0 +1,1108 @@
+# Trust Poker — Protocol Specification v2.1
+
+Status: version 2.1, implemented by the contracts in `contracts/src/`. Changes between versions: §16.
+Scope: contracts and proofs. Clients are covered only where interoperability depends on them (proof formats, key derivation).
+Problem: mental poker, a fair deal without a trusted dealer (Shamir, Rivest, Adleman, *Mental Poker*, 1981; `docs/references/`).
+Threat model: `docs/THREAT_MODEL.md`.
+
+"Must" / "must not" are binding.
+
+---
+
+## 1. Notation and primitives
+
+| Symbol | Meaning |
+|---|---|
+| Group | `G1` of BLS12-381, the prime-order group of the EIP-2537 precompiles |
+| `p` | BLS12-381 base field modulus (381 bits) |
+| `r` | Order of `G1`, `0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001` (255 bits) |
+| `G` | The standard generator of `G1` (EIP-2537 test vectors, RFC 9380 §8.8) |
+| `O` | Identity (point at infinity) |
+| `n` | Players in the hand, `2 ≤ n ≤ maxSeats` |
+| `roster` | Seats in the hand in ascending seat order; `roster[i]`, `i = 0..n-1` |
+| `sk_i`, `pk_i` | Hand key: `pk_i = sk_i·G`, `0 < sk_i < r` |
+| `J` | Joint key of a deck: `J = Σ pk_i` over the deck's **holders** — every participant for the hand's first deck, the participants that have not failed in the hand for a new deck (§9.1) |
+| `handId` | Table hand counter; incremented on every `startHand`, including cancelled hands |
+
+**Points.** Encoded as in EIP-2537: `x ‖ y`, each coordinate a 64-byte big-endian integer below `p` (its top 16 bytes are zero); `O` is 128 zero bytes. In the ABI a point is `Point { uint256 xHi; uint256 xLo; uint256 yHi; uint256 yLo }` (`x = xHi·2^256 + xLo`), whose ABI encoding is exactly these 128 bytes. A point is **valid** if its encoding is canonical, it lies on the curve and it lies in `G1`; `O` is valid unless a rule excludes it (§2.7). Scalars are 32-byte big-endian integers; every scalar of a proof must be `< r`.
+
+**Cards.** Card `k ∈ 1..52` is the point `M_k = k·G`. Index `k-1`: suit `(k-1) / 13` (clubs, diamonds, hearts, spades), rank `(k-1) % 13 + 2`.
+
+**Encryption.** ElGamal: `(c1, c2) = (ρ·G, M + ρ·J)`.
+
+**Decryption share** of player `i` for ciphertext `(c1, c2)`: `d_i = sk_i·c1`. Plaintext: `M = c2 − Σ_i d_i`.
+
+**Deck.** A deck is 52 ciphertexts, encoded as `Point[104]`: card `i` (`i = 0..51`) has `c1` at position `2i` and `c2` at `2i+1`. `DeckHash(deck) = keccak256(abi.encode(deck))`, the hash of its 13,312 bytes.
+
+**Initial deck.** `deck_0[k-1] = (O, M_k)`. Protocol constant:
+
+`D0 = DeckHash(deck_0) = 0xc5880d132b9ae2bcd415380c6da43ba4140b60085ea57c6e6506273975e3a4c4`
+
+Tests in `contracts/test/` and `client/core` reproduce it.
+
+**Table identity.** All tables live in one core contract and are identified by `tableId`; a table reference is the pair (core address, `tableId`).
+
+**EIP-712 domain** of every typed signature (invites, grants, master key): `name = "TrustPoker"`, `version = "1"`, `chainId`, `verifyingContract` = core address; no salt.
+
+**Proof context:** `ctx = keccak256(abi.encode(DOMAIN, chainId, core address, tableId, handId, seat index, seat owner address))`, 32 bytes. `DOMAIN` separates proof purposes (`hand`, `shuffle`); exact encoding in `docs/ARCHITECTURE.md` §5.2.
+
+---
+
+## 2. Proofs
+
+Every proof is a non-interactive Σ-protocol in `G1` (Fiat–Shamir). There is no trusted setup and no proving key (§12). A proof is valid only as specified here; any deviation (a scalar `≥ r`, a challenge equal to 0, an invalid point) makes it invalid.
+
+### 2.1 Transcript and batch check
+
+`tag(s) = keccak256(s)` for an ASCII string `s`. A transcript starts with `st = keccak256(tag ‖ statement)` (the statement's encoding is given with each proof: points 128 bytes, scalars and `ctx` 32 bytes, `uint8` one byte), absorbs a prover message `msg` as `st = keccak256(st ‖ msg)`, and draws challenge number `k` (`0 ≤ k < 128`) as
+
+`Ch(st, k) = (keccak256(st ‖ uint8(2k)) ‖ keccak256(st ‖ uint8(2k+1))) mod r`,
+
+the 64 bytes read as one big-endian integer (statistically uniform in `Z_r`). The whole statement — every public input and the context — is hashed before the first prover message ("strong" Fiat–Shamir, Bernhard–Pereira–Warinschi, ASIACRYPT 2012). Every challenge must be non-zero; a prover that draws 0 starts over with fresh randomness.
+
+**Batch check.** A proof with several group equations `E_1 = O, …, E_q = O` is accepted iff `Σ_k β^(k−1)·E_k = O`, where `β` is the last challenge, drawn after the whole proof is absorbed. The verifier computes this as one multi-scalar multiplication (EIP-2537 `G1MSM`) over every point of the statement and of the proof; if any equation fails, the sum vanishes with probability at most `q/r`. The same call validates every point (§2.7), which this argument needs: it holds only in a group of prime order.
+
+### 2.2 Knowledge of a key (Schnorr)
+
+Statement `(ctx, P)`; witness `w` with `P = w·G`. Proof `(R, z)`.
+- `st = keccak256(tag("TrustPoker/v2/key") ‖ ctx ‖ P)`; absorb `R`; `c = Ch(st, 0)`.
+- Prover: `t` uniform in `[1, r)`, `R = t·G`, `z = t + c·w mod r`.
+- Verifier: `z < r`, `c ≠ 0`, `z·G − R − c·P = O`.
+
+Used for hand keys (`hand` domain, §6.1, §6.10).
+
+### 2.3 Decryption shares (batched Chaum–Pedersen)
+
+Statement: a point `P` and `1 ≤ m ≤ 127` pairs `(c1_k, d_k)` (challenge numbers stop at 127, §2.1); witness `w` with `w·G = P` and `d_k = w·c1_k` for every `k`. Decryption shares: `P = pk_i`, `w = sk_i`, `c1_k` the first component of a card; the same proof opens blinded differences (§9.3, `c1_k = S1` of a pair). Proof `(T0, T1, z)`.
+- `st = keccak256(tag("TrustPoker/v3/shares") ‖ P ‖ c1_1 ‖ d_1 ‖ … ‖ c1_m ‖ d_m)`; weights `ρ_k = Ch(st, k)` (`k = 1..m`); `C = Σ ρ_k·c1_k`, `D = Σ ρ_k·d_k`.
+- Prover: `t` uniform in `[1, r)`, `T0 = t·G`, `T1 = t·C`; absorb `T0 ‖ T1`; `c = Ch(st, 0)`; `z = t + c·w mod r`. Then absorb `z`; `β = Ch(st, 0)`.
+- Verifier: `z < r`; `c, β, ρ_k ≠ 0`; `(z·G − T0 − c·P) + β·(Σ_k (z·ρ_k)·c1_k − T1 − Σ_k (c·ρ_k)·d_k) = O`.
+
+The random combination makes one equation cover every card: if some `d_k ≠ w·c1_k`, then `D ≠ w·C` except with probability `1/r` over the weights. Shares carry no `ctx`: `P` and every `c1` come from the contract's state (§2.7), so a valid proof is about exactly the obliged seat's key and cards.
+
+### 2.4 Shuffle (Bayer–Groth)
+
+Statement `(ctx, J, X, Y)`: the input deck `X` and the output deck `Y`. Witness: a permutation `π` of `1..52` and scalars `ρ_1..ρ_52` with `Y_l = X_π(l) + (ρ_l·G, ρ_l·J)` for every `l` (card positions numbered from 1 here). The argument is Bayer–Groth (EUROCRYPT 2012; S. Bayer, PhD thesis, UCL 2013, §5.3.3 and §8.2–8.3, `docs/references/`) with the partition `N = m·n = 1·52`. Commitments: `com(a_1..a_k; t) = t·h + Σ_l a_l·g_l` (`k ≤ 52`) with the key of §2.6. `E(M; τ) = (τ·G, M + τ·J)`. All scalars mod `r`; vectors have entries `l = 1..52`.
+
+Prover:
+1. `a_l = π(l)`, `c_A = com(a; r_A)`. `st = keccak256(tag("TrustPoker/v2/shuffle") ‖ ctx ‖ J ‖ DeckHash(X) ‖ DeckHash(Y))`; absorb `c_A`; `x = Ch(st, 0)`.
+2. `b_l = x^π(l)`, `c_B = com(b; r_B)`; absorb `c_B`; `y = Ch(st, 0)`, `z = Ch(st, 1)`.
+3. Product argument. `f_l = y·a_l + b_l − z`, committed by `c_F = y·c_A + c_B − z·Σ_l g_l` with randomness `t_F = y·r_A + r_B`; `T = Π_{i=1..52} (y·i + x^i − z)` (= `Π_l f_l`). Single value product argument (thesis §5.3.3): `u_1 = f_1`, `u_l = u_(l−1)·f_l`; uniform `d` (vector), `r_d`, `δ_2..δ_51`, `s_1`, `s_x`; `δ_1 = d_1`, `δ_52 = 0`; `c_d = com(d; r_d)`, `c_δ = com(−δ_1·d_2, …, −δ_51·d_52; s_1)`, `c_Δ = com(δ_2 − f_2·δ_1 − u_1·d_2, …, δ_52 − f_52·δ_51 − u_51·d_52; s_x)`.
+   Multi-exponentiation argument (thesis §8.3, `m = 1`) for `Σ_i x^i·X_i = E(O; ρ*) + Σ_l b_l·Y_l`, `ρ* = −Σ_l ρ_l·b_l`: uniform `a⁰` (vector), `r_0`, `b⁰`, `s_0`, `τ_0`; `c_A0 = com(a⁰; r_0)`, `c_b0 = com(b⁰; s_0)`, `E_0 = E(b⁰·G; τ_0) + Σ_l a⁰_l·Y_l`.
+   Absorb `c_d ‖ c_δ ‖ c_Δ ‖ c_A0 ‖ c_b0 ‖ E_0.c1 ‖ E_0.c2`; `e = Ch(st, 0)`.
+4. Responses: `ã = e·f + d`, `b̃ = e·u + δ`, `r̃ = e·t_F + r_d`, `s̃ = e·s_x + s_1`; `â = a⁰ + e·b`, `r̂ = r_0 + e·r_B`, `b̂ = b⁰`, `ŝ = s_0`, `τ̂ = τ_0 + e·ρ*`. The proof carries `b̃_2..b̃_51` only (the verifier knows `b̃_1 = ã_1` and `b̃_52 = e·T`). Then absorb the responses; `β = Ch(st, 0)`.
+
+Proof encoding (6,272 bytes): points `c_A, c_B, c_d, c_δ, c_Δ, c_A0, c_b0, E_0.c1, E_0.c2`, then scalars `ã_1..ã_52, b̃_2..b̃_51, r̃, s̃, â_1..â_52, r̂, b̂, ŝ, τ̂`.
+
+Verifier: every scalar `< r`, every challenge non-zero, and with `v_l = e·b̃_(l+1) − b̃_l·ã_(l+1)` (`l = 1..51`) the six equations, batched with `β` (§2.1):
+1. `e·c_F + c_d − com(ã; r̃) = O`
+2. `e·c_Δ + c_δ − com(v_1..v_51; s̃) = O`
+3. `c_A0 + e·c_B − com(â; r̂) = O`
+4. `c_b0 − (b̂·g_1 + ŝ·h) = O`
+5. `E_0.c1 + e·Σ_i x^i·X_i.c1 − τ̂·G − Σ_l â_l·Y_l.c1 = O`
+6. `E_0.c2 + e·Σ_i x^i·X_i.c2 − b̂·G − τ̂·J − Σ_l â_l·Y_l.c2 = O`
+
+One `G1MSM` over `g_1..g_52, h, G, J`, the 9 proof points and the 208 deck points (272 points).
+
+**Privacy.** `π`, every `ρ_l` and every random value of the argument must be drawn fresh and uniformly in every round, also when a round is retried; the argument is honest-verifier zero-knowledge, and one honest shuffler keeps the deck order secret (`docs/THREAT_MODEL.md`). Nothing of a round can be computed before its input deck except the deck-independent values (`π`, `ρ`, the masks `(ρ_l·G, ρ_l·J)`, `c_A`, `c_d`, `c_δ`, `c_A0`, `c_b0`); a client may compute those ahead of the turn (CLIENT).
+
+### 2.5 Hole re-encryption
+
+A player re-encrypts its two hole cards under a new deck's key `J'` (§9.2) and proves that the new ciphertexts hold the same cards, without revealing them.
+
+Statement: the seat's hand key `pk`, the new deck's key `J'`, and for its hole cards `k = 1, 2` the points `c1_k` and `R_k = c2_k − acc_k` (the card's ciphertext and the sum of the other participants' shares from `DealHole`, §6.4; all from the contract's state) and the new ciphertext `(H1_k, H2_k)`. Witness `sk`, `ρ_1`, `ρ_2` with `pk = sk·G`, `H1_k = ρ_k·G` and `H2_k = R_k − sk·c1_k + ρ_k·J'`: so `(H1_k, H2_k) = (ρ_k·G, M_k + ρ_k·J')` encrypts the card `M_k = R_k − sk·c1_k`. Proof `(T0, T1_1, T2_1, T1_2, T2_2, z, z_1, z_2)`.
+- `st = keccak256(tag("TrustPoker/v3/reencrypt") ‖ pk ‖ J' ‖ c1_1 ‖ R_1 ‖ H1_1 ‖ H2_1 ‖ c1_2 ‖ R_2 ‖ H1_2 ‖ H2_2)`.
+- Prover: `t`, `t_1`, `t_2` uniform in `[1, r)`; `T0 = t·G`, `T1_k = t_k·G`, `T2_k = t_k·J' − t·c1_k`; absorb `T0 ‖ T1_1 ‖ T2_1 ‖ T1_2 ‖ T2_2`; `c = Ch(st, 0)`; `z = t + c·sk`, `z_k = t_k + c·ρ_k` (mod `r`); absorb `z ‖ z_1 ‖ z_2`; `β = Ch(st, 0)`.
+- Verifier: every scalar `< r`, `c, β ≠ 0`, and the five equations batched with `β` (§2.1):
+  1. `z·G − T0 − c·pk = O`
+  2. `z_1·G − T1_1 − c·H1_1 = O`
+  3. `z_1·J' − z·c1_1 − T2_1 − c·H2_1 + c·R_1 = O`
+  4. `z_2·G − T1_2 − c·H1_2 = O`
+  5. `z_2·J' − z·c1_2 − T2_2 − c·H2_2 + c·R_2 = O`
+
+No `ctx`: every point but the new ciphertexts comes from the contract's state, the transcript binds the new ciphertexts, and only the seat's operator can submit for the seat. `ρ_1`, `ρ_2` must be uniform in `[1, r)` and fresh.
+
+### 2.6 Commitment key (transparent)
+
+`g_i = hash_to_curve("g" ‖ uint16be(i))` for `i = 1..52` and `h = hash_to_curve("h")` (ASCII messages), with RFC 9380 hash-to-curve, suite `BLS12381G1_XMD:SHA-256_SSWU_RO_`, DST `TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_`. Anyone can recompute them; nobody knows a discrete-log relation among them (hash-to-curve modelled as a random oracle). The shuffle verifier holds them as deployment data; tests recompute them with the RFC's algorithm (client library) and on the EVM (SHA-256 and `MODEXP` precompiles for `expand_message_xmd` and the reduction, `BLS12_MAP_FP_TO_G1` for SSWU, the isogeny and cofactor clearing, `BLS12_G1ADD`), and check the library against the RFC 9380 test vectors.
+
+### 2.7 What the contract accepts
+
+- Every point the contract takes from calldata is valid (§1) before it is stored or added: it enters a `G1MSM` call, which rejects a non-canonical encoding, a point off the curve and a point outside `G1` — also with scalar 0. `BLS12_G1ADD` performs no subgroup check and is applied only to points already validated.
+- Points the contract takes from its own state were valid when stored; sums of valid points are valid.
+- `pk` and `J` must not be `O` (§6.1).
+- Every scalar of a proof is `< r`.
+
+### 2.8 Blinded differences
+
+Used to test, without decrypting, whether two ciphertexts of a new deck hold the same card (§9.3). For each pair of ciphertexts the contract computes their difference `Δ = (Δ1, Δ2)` (from its state); every holder multiplies it by a secret scalar and proves it. This is the distributed plaintext equality test of Jakobsson and Juels (*Mix and Match*, ASIACRYPT 2000; `docs/references/`): the blinded difference opens to `O` exactly when the two plaintexts are equal.
+
+Statement: `1 ≤ q ≤ 127` differences `(Δ1_j, Δ2_j)` and the submitted `(B1_j, B2_j)`; witness scalars `a_j` with `B1_j = a_j·Δ1_j` and `B2_j = a_j·Δ2_j`. Proof `(U1_1, U2_1, …, U1_q, U2_q, z_1, …, z_q)`.
+- `st = keccak256(tag("TrustPoker/v3/blind") ‖ Δ1_1 ‖ Δ2_1 ‖ B1_1 ‖ B2_1 ‖ … ‖ Δ1_q ‖ Δ2_q ‖ B1_q ‖ B2_q)`.
+- Prover: `u_j` uniform in `[1, r)`; `U1_j = u_j·Δ1_j`, `U2_j = u_j·Δ2_j`; absorb `U1_1 ‖ U2_1 ‖ … ‖ U1_q ‖ U2_q`; `c = Ch(st, 0)`; `z_j = u_j + c·a_j mod r`; absorb `z_1 ‖ … ‖ z_q`; `β = Ch(st, 0)`.
+- Verifier: every `z_j < r`, `c, β ≠ 0`, and the `2q` equations `z_j·Δ1_j − U1_j − c·B1_j = O` (number `2j − 1`) and `z_j·Δ2_j − U2_j − c·B2_j = O` (number `2j`), batched with `β` (§2.1). One `G1MSM` over `6q` points.
+
+`a_j` must be uniform in `[1, r)` and fresh for every pair and every pass: a scalar shared by two pairs would let anyone compare their hidden differences.
+
+---
+
+## 3. Contracts
+
+| Contract | Purpose |
+|---|---|
+| `TrustPoker` (core) | Hosts all tables by `tableId`: creation, seats, hand state machine, obligations, settlement. Logic split into linked libraries; all dependencies are constructor immutables |
+| Verifiers | `SigmaVerifier` (key, share, re-encryption and blinding proofs, §2.2, §2.3, §2.5, §2.8) and `ShuffleVerifier` (§2.4; holds the commitment key of §2.6 as deployment data). Stateless, immutable, no setup |
+| `CardTable` | Pure `M_k → k` lookup by `keccak256` of the encoded point, generated code; no setter |
+| `IBank` | Custody bound to one core: `lock(player, amount)`, `release(player, amount)`, `forfeit(amount)` (core only), `withdraw` (player). `forfeit` moves chips from custody to the free balance of the bank's **treasury** (§10.4), an address fixed at deployment: penalties nobody can receive and pots nobody can win. `release` and `forfeit` must never revert for amounts in custody: the core calls them inside settlement and timeouts |
+| `PlayChipsBank` | `IBank` for free play: chips with no value, free `claim()` |
+| `TokenBank` | `IBank` holding the network's ERC-20 dollar token (§3.1); the token is a constructor immutable |
+
+The core has exactly one bank, a constructor immutable shared by all its tables. Amounts in the core are chips; only the bank defines what a chip is worth.
+
+Forbidden: proxies, `delegatecall` to mutable addresses, `selfdestruct`, admin roles, functions authorizing external addresses to change chips. The treasury is not a role: it is a constructor immutable of the bank, it only receives chips by the rules of §10.4, and it has no function that any other address lacks.
+
+### 3.1 `TokenBank`
+
+The network's dollar token (USDC, USDT0 or a stablecoin like them, named by the network profile, `docs/ARCHITECTURE.md` §13) is an ERC-20 fixed at deployment: a constructor immutable of the bank, next to the core and the treasury.
+
+- One chip is 0.01 of the token: `UNIT = 10^(decimals − 2)` token units, from the token's `decimals()` at deployment (USDC and USDT0 have 6 decimals, so `UNIT = 10^4`). A token with fewer than 2 or more than 36 decimals, or an address without code, is rejected at deployment.
+- `deposit(amount)` pulls `amount · UNIT` tokens the caller approved and credits `amount` chips to the caller's free balance. `amount = 0` is rejected; without enough allowance or balance the call reverts.
+- `depositWithPermit(amount, deadline, v, r, s)` does the same after an EIP-2612 `permit` of exactly `amount · UNIT` tokens from the caller to the bank. A failing `permit` is ignored (someone may have submitted the same signature first): the pull then needs an allowance as for `deposit`.
+- A deposit is credited only if the bank's token balance grew by exactly `amount · UNIT`; a token that delivers less (a fee on transfer) is rejected.
+- `withdraw(to, amount)` debits `amount` chips from the caller's free balance and transfers `amount · UNIT` tokens to `to`, an address the caller chooses (`to ≠ 0`). If the transfer fails (for example a recipient the token's issuer blocks), the whole call reverts and nothing changes; the player may try another address.
+- `lock`, `release` and `forfeit` move chips between free balances and custody only; they never transfer tokens, so they cannot fail on a transfer.
+- Forfeited chips (§10.4) are credited to the treasury's free balance. The treasury withdraws them with `withdraw` like any other holder. `totalForfeited` counts them for anyone to check.
+- No other function moves tokens. The bank accepts no native currency.
+- `deposit`, `depositWithPermit`, `withdraw` and `sweep` cannot be re-entered while one of them runs (a token with transfer hooks).
+- Backing: the bank's token balance is at least `UNIT · (Σ free + custody)` at all times, unless the token's issuer takes tokens from it (outside the protocol, `docs/THREAT_MODEL.md`).
+- `sweep()`, callable by anyone: tokens the bank holds above its backing (a plain `transfer` to the bank instead of a deposit) are credited to the treasury in whole chips. Less than one `UNIT` can stay unaccounted. Without it such tokens would be lost for good; the treasury can return them to their sender.
+- No chip and no token in the bank is ever destroyed or left without an owner who can withdraw it, apart from that remainder below one `UNIT`.
+
+---
+
+## 4. Table
+
+### 4.1 Parameters (set at creation, immutable)
+
+| Parameter | Constraint / default |
+|---|---|
+| `maxSeats` | 2..9 |
+| `smallBlind`, `bigBlind` (`BB`) | `0 < SB ≤ BB` |
+| `minBuyIn`, `maxBuyIn` | `BB ≤ min ≤ max` |
+| `bond` | Default `10·BB` |
+| `host` | The creator, recorded for every table: the owner of the grant `createTable` was sent with, else its caller (§4.3) |
+| `inviteSigner` | Zero for a public table |
+| Timeouts | See §4.4 |
+| Penalties | Defaults `P_pre = 1·BB`, `P_deal = 2·BB`, `P_mid = 5·BB`; `BB ≤ P_pre ≤ P_deal ≤ P_mid ≤ bond` |
+| `strikeLimit`, `strikeDecayHands` | Defaults 3; 20 |
+| `maxSitOutTime` | Default 15 minutes |
+| `name` | At most 20 UTF-8 characters and at most 80 bytes; may be empty. No other rule. Shown by clients; the game never reads it |
+| `maxMediumBots`, `maxStrongBots` | Declared bots of each kind allowed at the table (§4.2, `join`); `maxMediumBots + maxStrongBots ≤ maxSeats − 1`. Zero means none (no default) |
+| `chat` | Whether the table chat contract accepts messages (`docs/CLIENT.md` §4.4); the game never reads it |
+
+A zero `bond`, timeout, penalty, `strikeLimit`, `strikeDecayHands` or `maxSitOutTime` at creation selects the default; the table stores the resolved values. Other values must satisfy: timeouts within the ranges of §4.4; `BB ≤ P_pre ≤ P_deal ≤ P_mid ≤ bond` (checked after defaults are resolved), so every offender loses at least `P_pre` (§13 inv. 4) and a full bond covers any one penalty (a seat starts a hand only with a full bond and is penalized at most once per hand); `maxBuyIn ≤ 2^96 − 1` and `bond ≤ 2^96 − 1`.
+
+A character of `name` is a byte that is not a UTF-8 continuation byte (`b & 0xC0 ≠ 0x80`); the byte limit bounds text that is not valid UTF-8. The core does not check the encoding.
+
+**Creation:** `createTable(params, grant, grantSig)`. Direct mode (`grant.session = 0` and `grantSig` empty): `host` is the caller. Grant mode: the caller must be `grant.session`, `grant.owner ≠ 0`, `grant.tableId` is 0 or the new table's id, `block.timestamp ≤ expiry`, the grant is not revoked and `grantSig` is the owner's valid signature (§4.5); `host = grant.owner`. Nothing is locked and the grant's budget is not charged. In both modes `hostOperator` is the caller. The table records the number of the block it was created in (`createdBlock`).
+
+A public table never changes after creation. On a private table the host may change `inviteSigner`, `maxMediumBots`, `maxStrongBots` and `chat` (§4.3); every other value is fixed.
+
+### 4.2 Seats
+
+Seat states: `Empty`, `Ready`, `SittingOut`.
+
+Seat fields: `owner` and `operator` addresses (§4.5), `stack`, `bond`, `botKind`, `established`, `strikes`, `handsSinceStrike`, `sitOutSince`, flags `leaveRequested`, `sitOutNext`, `postToEnter`.
+
+A seat is **in a hand** from `startHand` until the hand returns to `Idle`, if it is in `roster`.
+
+| Operation | Rules |
+|---|---|
+| `join(seat, buyIn, botKind, inviteSig, grant, grantSig)` | Allowed in any hand state. Seat is empty; owner and operator (§4.5) hold no other seat at the table; `minBuyIn ≤ buyIn ≤ maxBuyIn`; bot limit (below); for a private table the signature is valid (§4.3); grant rules (§4.5). `bank.lock(owner, buyIn + bond)`. Seat becomes `Ready`, `established = false`, with the declared `botKind` |
+| `topUp(amount)` | Owner or operator. Only while the seat is not in a hand; `stack + amount ≤ maxBuyIn`; grant budget (§4.5) |
+| `topUpBond()` | Owner or operator. Only while the seat is not in a hand. Restores `bond` to the table parameter |
+| `sitOut()` | Owner or operator. Not in a hand: immediate. In a hand: sets `sitOutNext` |
+| `sitIn()` | Owner or operator. Seat is `SittingOut`; requires `stack > 0` and full `bond`. Seat becomes `Ready`, `established = false`. The eviction clock is not reset |
+| `postToEnter(on)` | Owner or operator. Sets or clears the seat's `postToEnter` flag: the seat posts both blinds to be dealt in without waiting for the big blind (§5, posting to enter). Turning it on requires `strikes = 0`. Allowed in any hand state; it matters only while the seat is not established. Cleared when the seat is dealt into a hand (posting or not) and when it moves to `SittingOut` |
+| `leaveTable()` | Owner or operator. Not in a hand: immediate, `bank.release(owner, stack + bond)`, seat `Empty`. In a hand: sets `leaveRequested`, executed at hand end. Obligations of the current hand remain |
+| `evict(seat)` | Anyone, if the seat has been `SittingOut` longer than `maxSitOutTime`. Acts as `leaveTable`; funds go to the owner |
+
+**Bot declaration.** `botKind` is `None`, `Medium` or `Strong`: the joining program says whether it is a bot and of which kind. A `join` declaring `Medium` (`Strong`) is rejected when the occupied seats of the table that declared that kind already number `maxMediumBots` (`maxStrongBots`) — with a zero limit, always. `None` is never limited. The seat keeps its `botKind` until it is vacated; the core uses it for nothing else. A bot that declares `None` cannot be told apart from a person: the limits bind only programs that declare themselves.
+
+A seat is **ready** if it is `Ready`, `stack > 0`, and `bond` is full.
+
+`sitOut()` on a seat that already sits out changes nothing (the eviction clock keeps running). `topUpBond()` with a full bond changes nothing.
+
+**Eviction clock** (`sitOutSince`): starts when the seat moves to `SittingOut` and is cleared only when the seat is dealt into a hand (it is in the roster at `startHand`). `sitIn` followed by `sitOut` therefore never restarts it; otherwise a seat could be held forever without playing.
+
+All hand obligations (§6) and betting actions are fulfilled by the seat's **operator** only.
+
+### 4.3 Private tables
+
+- A table is private if `inviteSigner ≠ 0`.
+- `join` requires an EIP-712 signature by `inviteSigner` over `Invite(uint256 tableId, address player)` in the core contract's EIP-712 domain, where `player` is the seat **owner**.
+- The host's rights belong to `host` and `hostOperator` (§4.1, creation) alike, and exist only on a private table:
+  - `setInviteSigner(newSigner)`, `newSigner ≠ 0`. This revokes all earlier invites.
+  - `setTableRules(maxMediumBots, maxStrongBots, chat)`, with the constraints of §4.1. The limits bind later `join` calls only: seated bots stay. `chat` takes effect for the next message.
+- On a public table `host` and `hostOperator` have no rights at all; the host is only shown. Neither has any other right on any table.
+- Privacy restricts entry only. All actions and community cards are public.
+
+### 4.4 Timeouts
+
+| Obligation set | Default | Allowed range |
+|---|---|---|
+| `KeyGen` | 60 s | 30–300 |
+| `Shuffle` (per round), `Redeal` shuffle (per round, §9.2) | 120 s | 60–600 |
+| `DealHole` | 60 s | 30–300 |
+| `Bet` (per action) | 45 s | 15–300 |
+| `Reveal`, `Runout`, `Showdown`; the re-encryption step of a new deck (§9.2) and each step of its exclusion (§9.3) | 60 s | 30–300 |
+
+Time is `block.timestamp`. There is no time bank.
+
+### 4.5 Sessions
+
+Purpose: a client signs all game transactions with a **session key** it holds itself; the player's wallet signs only deposits, grants, and withdrawals.
+
+**Roles of a seat.**
+- **Owner:** source of locked funds, destination of every release, identity used in `ctx` (§1) and key derivation (§11).
+- **Operator:** `msg.sender` of all game calls for the seat.
+- Without a grant, owner = operator = caller of `join`.
+
+**Grant.** EIP-712 struct in the core contract's domain, signed by the owner (ECDSA, or ERC-1271 for contract wallets):
+
+`SessionGrant(address owner, address session, uint256 tableId, uint128 maxLock, uint64 expiry, uint256 salt)`
+
+- `tableId = 0` means any table. `grantId` = EIP-712 hash of the struct.
+- `join` with a grant: `msg.sender = session`; `block.timestamp ≤ expiry`; `tableId` matches or is 0; the grant is not revoked; `spent[grantId] + buyIn + bond ≤ maxLock`. Then `spent[grantId]` increases, owner = `grant.owner`, operator = `session`, and the seat records `grantId`.
+- `topUp` / `topUpBond` by the operator of a grant seat: same expiry, revocation and budget checks against the seat's `grantId`. By the owner: no budget check.
+- `spent` never decreases: `maxLock` caps the total ever locked through the grant.
+- Expiry and revocation limit only new locks; they never unseat a player or interrupt a hand.
+
+**Owner-only calls.**
+- `setOperator(tableId, newOperator, consentSig)`: replaces the seat's operator at once, also mid-hand; pending obligations pass to the new operator. For a lost or compromised session key. `newOperator` must not be tied to another seat at the table, and unless it is the owner it must consent: `consentSig` is its EIP-712 signature (ECDSA, or ERC-1271 for contract wallets) over `OperatorConsent(uint256 tableId, address owner, address operator)` in the core contract's domain. Without consent an owner could bind any address and so lock it out of the table.
+- `revokeGrant(grantId)`: blocks further locks through the grant.
+
+**Uniqueness.** An address is tied to at most one seat per table, as its owner, its operator, or both. Hence an owner holds at most one seat per table and an address operates at most one seat per table; seat-management calls by "owner or operator" always identify one seat.
+
+**Locks by an operator** (`topUp`, `topUpBond`) need the seat's grant. An operator set by `setOperator` on a seat joined without a grant cannot lock funds; only the owner can top up such a seat.
+
+**Funds.** Every release (`leaveTable`, `evict`, forced removal) goes to the owner's free balance in the bank. An operator can never move funds out of custody.
+
+**Gas.** The session address pays gas for its own transactions; clients fund it from the owner's wallet (outside the protocol).
+
+### 4.6 Lobby views
+
+A table is **open** while at least one of its seats is not `Empty`. The core keeps the set of open tables: a table enters it when a `join` takes its first seat, and leaves it in the transaction that vacates its last seat (`leaveTable`, `evict`, a leave executed at the end of a hand, removal at the strike limit). A seat is never vacated during a hand, so a table that is not open is `Idle`. No rule of the game reads the set, and keeping it never makes an operation fail.
+
+A client lists the tables in use from the set instead of scanning logs: what it reads depends on the open tables only, not on the age of the deployment or on the number of tables ever created. Both views below are read-only.
+
+**`openTables(start, count)`** returns `(blockNumber, total, entries)`: the current block number, the number of open tables, and the entries of the set's positions `start` to `min(start + count, total) − 1` (none if `start ≥ total`). The order of the set is unspecified and changes when a table leaves it; a client that needs several pages reads them all at the block the first one returned. `entries` is the concatenation of one record per table, integers big-endian:
+
+| Bytes | Field |
+|---|---|
+| 8 | `tableId` (ids are assigned one by one from 1, so they stay below `2^64`) |
+| 8 | `handId`: the number of hands started at the table |
+| 1 | the hand `state` (§6; `Idle` = 0) |
+| 1 | `street` (§7; meaningful while a hand runs) |
+| 1 | `maxMediumBots` |
+| 1 | `maxStrongBots` |
+| 1 | flags: bit 0 `chat`, bit 1 private (`inviteSigner ≠ 0`, §4.3) |
+| 2 | occupied seats: bit `i` is set if seat `i` is not `Empty` |
+| 2 | seats sitting out: bit `i` is set if seat `i` is `SittingOut` |
+| 20 · k | the owners of the `k` occupied seats, in increasing seat order |
+
+**`tableInfos(ids)`** returns, per table id, a summary: `createdBlock`, `maxSeats`, whether the table is private, the `action` timeout, `smallBlind`, `bigBlind`, `minBuyIn`, `maxBuyIn`, `bond`, `host`, `hostOperator`, the current `maxMediumBots`, `maxStrongBots` and `chat`, and `name`. Apart from the bot limits and `chat` of a private table (§4.3), none of these ever changes. An id of no table is rejected (`TableNotFound`).
+
+---
+
+## 5. Positions and hand roster
+
+Stored: `hasHistory`, `lastBBSeat`, `lastSBSeat` (seat indices; the seats may be empty by now). "Clockwise" means ascending seat index, wrapping around.
+
+**`startHand()`** is callable by anyone in `Idle` when at least two seats are ready.
+
+**First hand (`hasHistory = false`).** All ready seats participate and get `established = true`. Let the participants in ascending seat order be `s0, s1, s2, …`:
+- `n = 2`: `buttonSeat = sbSeat = s0`, `bbSeat = s1`.
+- `n ≥ 3`: `buttonSeat = s0`, `sbSeat = s1`, `bbSeat = s2`.
+
+**Later hands.**
+1. `bbSeat` = first ready seat clockwise after `lastBBSeat`.
+2. Participants: all ready seats with `established = true`, plus `bbSeat`. The `bbSeat` player gets `established = true`.
+3. If fewer than two participants: all ready seats participate and get `established = true`.
+4. `n = 2`: the participant other than `bbSeat` is `sbSeat` and `buttonSeat`.
+5. `n ≥ 3`: `sbSeat = lastBBSeat`, `buttonSeat = lastSBSeat`. If no participant sits at `sbSeat`, no small blind is posted. `buttonSeat` may hold no participant.
+   **Fresh start:** if rule 3 applied, or rule 5 would put `sbSeat` or `buttonSeat` on `bbSeat`, positions are assigned as in a first hand anchored at `bbSeat`: `sbSeat` = first participant counter-clockwise from `bbSeat`, `buttonSeat` = first participant counter-clockwise from `sbSeat`; a small blind is posted.
+5a. **Posting to enter.** After rules 1–5, every ready seat that is not yet a participant becomes one — a **poster** — if it has `postToEnter` set, `established = false`, `strikes = 0` and `stack ≥ BB + SB`, and it is neither `sbSeat` nor `buttonSeat`. Posters move no position: `buttonSeat`, `sbSeat`, `bbSeat`, whether a small blind is posted, and the position history stay as rules 1–5 set them, also when posters turn a heads-up layout (rule 4) into a hand of three or more. A poster gets `established = true`; like every participant dealt in, `postToEnter = false`.
+   - A poster pays what every player pays per orbit, `BB + SB` (step 7). With a live big blind alone, sitting out before one's big blind and posting back in would save the small blind every orbit; a newcomer cannot be told from a returning player (a new address is free), so every poster pays both.
+   - Not on `sbSeat` or `buttonSeat`: those seats belong to the last hands' blinds, and a poster there would take the small blind or the button. It is dealt in once the positions have moved on, or when the big blind reaches it.
+   - Not with strikes: after a penalty a seat waits for the big blind (`docs/THREAT_MODEL.md`, serial griefing).
+   - A seat the big blind reaches (rule 1) is the big blind and posts nothing else; under rule 3 and in a first hand every ready seat plays and nobody posts.
+
+**Then, for every hand:**
+6. `handId += 1`.
+7. Blinds move from stack to contribution. A stack smaller than the blind posts all of it and is all-in. A poster (rule 5a) posts a **live** big blind — its contribution and street amount, exactly like the big blind's, so with no raise it has the option to check (§7.2) — and a **dead** small blind: chips that go into the pot (§10.2) but are not its contribution and do not count toward its calls. A poster left with `stack = 0` is all-in.
+8. State `KeyGen`; deadline armed.
+
+**Position history** (`hasHistory = true`, `lastBBSeat = bbSeat`, `lastSBSeat = sbSeat`) is updated only when a hand ends through `Settle`. Cancellation (§8.1, §8.2) and protocol-fault void (§8.8) leave it unchanged.
+
+**Order of action** is defined by seat index only:
+- Preflop: first participant clockwise after `bbSeat` who can act.
+- Postflop: first participant clockwise after `buttonSeat` who can act.
+
+With `n = 2` this yields the standard heads-up order (button/SB first preflop, BB first postflop).
+
+Deviations from live poker: the first button is not drawn; a player who posts to enter (rule 5a) always posts the big blind live and the small blind dead, as a returning player who missed both blinds does in live poker, because a newcomer and a returning player cannot be told apart; a poster on the small-blind or button seat waits instead.
+
+A hand with posters that is cancelled (§8.1, §8.2) or voided (§8.8) returns their dead small blinds with the other blinds; the posters stay established like every participant of the hand (a poster did not cause the failure, and an offender sits out anyway).
+
+---
+
+## 6. Hand: states and obligations
+
+General rules:
+- Each state has a set of **obligations** `(seat, type)` and one deadline, armed on entering the state, on entering phase B (below), on entering a step of `Runout` (§6.7) or of `Redeal` (§9).
+- The transaction that fulfils the last obligation moves the hand to the next phase or state immediately.
+- `timeout()` is callable by anyone after the deadline (`block.timestamp > deadline`). Its effect depends only on the state (§8).
+- An obligation can still be fulfilled after its deadline, until a `timeout()` call has been executed.
+- Only the player of the seat can fulfil its obligation.
+
+Player status within a hand: **folded**; **all-in** (non-folded, stack 0); **active** (non-folded, not all-in). Flag `released` (folded seats only, §6.5, §6.6).
+
+**Holders.** The community cards are cards of the hand's current deck. Its **holders** are the seats whose keys make up its joint key: every participant for the first deck; for a new deck the participants that have not failed in the hand, folded or not (§9.1). Only holders owe shares for community cards, and a community card is revealed when its accumulator includes every holder. Hole cards always belong to the first deck.
+
+**Phases.** In `Reveal`, `Runout` (both steps) and `Showdown` the obligations run in two phases, each with its own deadline:
+- **Contenders:** the non-folded seats.
+- Hole cards (`Runout` step 2, `Showdown`): only contenders owe; their obligations form phase B.
+- Community cards (`Reveal`, `Runout` step 1) with **three or more contenders:** one contender is **designated** at random (§6.11). Phase A holds every other obligation (the other contenders' shares and the folded holders' releases), phase B the designated contender's shares.
+- Community cards with **two contenders:** phase A holds the folded holders' releases, phase B both contenders' shares.
+- Phase B opens when phase A is complete; a phase A without obligations is skipped. A share or `muck` outside the current phase is not accepted.
+
+Whoever submits the last share of a card can decode it before anyone else and could fail on purpose when the card is bad for a partner. A failure folds the failing seat and gives the remaining players a new deck (§9). With two contenders the last one is a contender, whose failure only hands the pot to the other. With three or more, the last one is a contender drawn after the betting, so no seat knows in advance that it will decide; the designated seat itself can still decide (`docs/THREAT_MODEL.md`).
+
+```
+Idle → KeyGen → Shuffle[0..n-1] → DealHole → Bet[Preflop]
+Bet[s] → (one non-folded player left) → Settle
+Bet[s] → (betting closed) → Runout → Settle
+Bet[s] → Reveal[s+1] → Bet[s+1]          (s = Preflop, Flop, Turn)
+Bet[River] → Showdown → Settle
+Reveal[s] / Runout step 1 → (community failure, two or more players left) → Redeal → Reveal[s] or Runout
+Redeal → (failure) → Redeal (next deck), or Settle
+Settle → Idle
+```
+
+### 6.1 `KeyGen`
+
+Obligation of every participant: `submitKey`: `pk_i` and a key proof (§2.2) with a `hand`-domain `ctx`.
+
+- The contract rejects: `pk_i = O`; a `pk_i` already submitted by another participant of this hand; a last key that makes `J = O`.
+- After the last key: `J` is computed, the deck chain is set to `D0`, state `Shuffle[0]`.
+
+### 6.2 `Shuffle[r]`
+
+Obligation: `roster[r]` submits the round.
+
+- The hand keeps one deck hash, the **chain**: `D0` for round 0, then the hash of the last accepted output deck.
+- A round carries the input deck `X`, the output deck `Y` and a shuffle proof (§2.4) for the statement `(ctx, J, X, Y)` with the shuffler's `shuffle`-domain `ctx` and `J` from the hand's state. The contract requires `DeckHash(X)` = the chain and a valid proof; otherwise the call is rejected and nothing is stored. Every point of `X` and `Y` is validated in the proof's check (§2.7). There is no other transaction, obligation or deadline for a round: a round is one transaction of `roster[r]` under the `Shuffle` timeout.
+- `r < n-1`: `submitShuffle(X, Y, proof)`. The chain becomes `DeckHash(Y)`; `Y` is emitted in `ShuffleRound`.
+- `r = n-1`: `submitShuffleLast(X, Y, proof)`. The hole and community cards of `Y` (`deck_N`, §6.3) are written to storage; burn cards are never decrypted and are not stored.
+- After the last round: state `DealHole`.
+
+Data availability needs no rule of its own: the contract verifies the very deck it is given, the next shuffler re-supplies the same bytes (they are in the previous round's calldata and event) and the chain ties them together. A shuffler cannot make the next round impossible.
+
+### 6.3 Deck layout
+
+| `deck_N` indices | Use |
+|---|---|
+| `0 .. 2n-1` | Hole cards; owner of card `idx` is `roster[idx mod n]` |
+| `2n` | Burn |
+| `2n+1 .. 2n+3` | Flop |
+| `2n+4` | Burn |
+| `2n+5` | Turn |
+| `2n+6` | Burn |
+| `2n+7` | River |
+| rest | Unused |
+
+Burn and unused cards are never decrypted. For every used card the contract keeps an accumulator `acc[idx]` (sum of accepted shares) and a bitmask of the participants whose share is included. After a redeal (§9.3) the community indices of the board positions still empty hold cards of the new deck, with empty accumulators.
+
+### 6.4 `DealHole`
+
+Obligation of every participant, including players all-in from blinds: one `submitShares` transaction with shares for all `2(n-1)` hole cards of other players and a share proof (§2.3, `P = pk_i`).
+
+- A share for one's own hole card is not accepted here.
+- After the last transaction: `Bet[Preflop]` is entered through the checks of §6.5.
+- The owner computes the card locally: `M = c2 − acc[idx] − sk_i·c1`.
+
+### 6.5 `Bet[s]`
+
+Obligation: the current player's action. Rules: §7.
+
+**After every action, and on entering `Bet[Preflop]`,** the contract evaluates in this order:
+1. One non-folded player left → `Settle` (no cards revealed).
+2. **Betting closed** (§7.5) → `Runout`.
+3. Round complete (§7.4), `s = River` → `Showdown`.
+4. Round complete, `s < River` → `Reveal[s+1]`.
+5. Otherwise the next player to act gets the obligation and the deadline is re-armed.
+
+A voluntary `fold` by a holder (§6) must carry release shares for exactly every unrevealed community card (none after the river; otherwise rejected); the player gets `released = true` immediately. A fold by a seat that holds no share of the current deck carries none. Only a timeout fold (§7.6) leaves a holder unreleased; it owes the release in the next phase A. A new deck makes every folded holder unreleased for its cards (§9.1).
+
+### 6.6 `Reveal[s]`
+
+| Who | Obligation | Phase |
+|---|---|---|
+| Non-folded player (active or all-in) | Shares for street `s`: flop 3, turn 1, river 1 | B; A unless designated, with three or more contenders (§6.11) |
+| Folded holder with `released = false` | **Release:** shares for all community cards not yet revealed. Then `released = true` | A |
+| Folded with `released = true`, or not a holder of the current deck | None | |
+
+- A share beyond the obligation is not accepted.
+- A card is revealed when `acc` includes every holder of the current deck (§6): the contract computes `M = c2 − acc`, looks it up in `CardTable`, and writes it to the board.
+- If the point is not found or the card is already on the board → protocol fault (§8.8).
+- After all cards of the street are revealed: state `Bet[s]`.
+
+### 6.7 `Runout`
+
+Betting is closed. Two steps, each with its own deadline (`reveal` timeout):
+
+| Step | Who | Obligation | Phase |
+|---|---|---|---|
+| 1. Board | Every non-folded player | Shares for all unrevealed community cards | B; A unless designated, with three or more contenders (§6.11) |
+| 1. Board | Folded holder with `released = false` | Release | A |
+| 2. Hands | Every non-folded player | Shares for their own two hole cards | B |
+
+Step 2 starts when the board is complete. The split keeps hole cards hidden until the whole board is public, so nobody decides on a board share while knowing the others' hands. A failure in step 1 is a community failure, in step 2 a hole failure (§8.4). `muck` is not available in `Runout`. After step 2: `Settle`.
+
+### 6.8 `Showdown`
+
+All community cards are revealed. Obligation of every non-folded player (phase B): reveal (`submitShares` with the shares for its own two cards) or `muck` (give up the pot; the player counts as folded).
+
+- `muck` names the hand (`handId`); a muck for another hand is rejected (§7.2).
+- `muck` is not available to the last remaining non-folded player.
+- If a `muck` leaves one non-folded player → `Settle` at once; that player wins without revealing.
+- Reveal is simultaneous, with no order.
+- After all obligations: `Settle`.
+
+### 6.9 `Settle`
+
+`settle()` is callable by anyone. Settlement: §10. Then end-of-hand processing (§10.5) and state `Idle`.
+
+### 6.10 Preparing the next hand
+
+While hand `h` is played, its participants may do the key generation and the shuffle of hand `h+1` ahead of time. The preparation is optional work: it has no obligation, no deadline and no penalty, nothing waits for it, and `startHand` of hand `h+1` adopts whatever of it is usable (below) and starts the rest the normal way.
+
+**Participants and fingerprint.** A preparation is for hand `h+1 = handId + 1` and the participant set `P` = the roster of hand `h` (seats in ascending order, so its roster indices are those §5 gives the same set). It is opened by the first `submitNextKey` of that hand and records the fingerprint `F = keccak256` of `(seat, owner)` of every seat of `P` in order, and the block number (`prepBlock`). Every later submission recomputes `F` from the current seats: if it changed (a seat of `P` was vacated or taken by another owner), a `submitNextKey` opens the preparation again from nothing and a shuffle submission is rejected. So every accepted part of a preparation was checked against the same participants.
+
+**When.** `submitNextKey`, `submitNextShuffle` and `submitNextShuffleLast` are accepted while hand `h` is in `Bet`, `Reveal`, `Runout`, `Showdown`, `Redeal`, `Settle`, or in `Idle` before the next `startHand` (only if hand `h` exists), and only by the operator of a seat of `P`. Not during `KeyGen`, `Shuffle` and `DealHole` of hand `h`: those are what the preparation stands in for, and the participants of `h+1` are not yet known well enough.
+
+**Keys.** `submitNextKey(handId, F', pk, proof)`: as §6.1 for hand `h+1` with roster `P`, with the participant's prepared hand key for `F` (§11), never its hand key. `F'` is the fingerprint the key was made for; it must equal the current `F`, else the call is rejected (a key made for the former occupants of a seat is never accepted into a preparation opened again for the new ones). `ctx` with `handId = h+1` and the `hand` domain; `pk ≠ O`, not a key already submitted in this preparation; the last key must not give `J = O`. After the last key `J_next = Σ pk`.
+
+**Shuffle.** After the last key, `submitNextShuffle` / `submitNextShuffleLast` as §6.2 with `P[r]` as the shuffler of round `r`, the preparation's chain (starting at `D0`), `J_next`, a `shuffle`-domain `ctx` with `handId = h+1`, and the output deck in the same `ShuffleRound` event with `handId = h+1`. The last round stores the final deck for hand `h+1` (only its used cards, §6.3); it does not touch the cards of hand `h`.
+
+**Events.** Prepared keys emit `KeySubmitted` and, after the last one, `JointKeyReady` with `handId = h+1`; prepared rounds `0 … n−2` emit `ShuffleRound` with `handId = h+1`; the last prepared round emits nothing (its deck is in the transaction's calldata and, once adopted, in `card()`); `DeckFinal(h+1)` is emitted by the `startHand` that adopts a final deck.
+
+**Adoption.** `startHand` of hand `h+1` computes the roster as §5. If a preparation exists for this `handId`, holds at least one key, was opened at most 10,000 blocks before this `startHand` (older ones are discarded: the hand's events, read from `startBlock`, would start far back), its participant set equals the roster and its fingerprint equals the current `(seat, owner)` of every participant, it is adopted:
+- every prepared key is the participant's key of the hand (`KeySubmitted` events of the preparation carry `handId = h+1`); with keys missing the hand enters `KeyGen` with obligations only for the missing keys;
+- with every key: `J` is the prepared `J_next`; with `k` prepared shuffle rounds the hand enters `Shuffle[k]` with the preparation's chain, or, if the final deck is stored, `DealHole` with that deck;
+- the hand's `startBlock` is `prepBlock`, so the events of the preparation lie in the hand's block range.
+
+Otherwise the preparation is discarded and the hand starts with `KeyGen` as in §6.1. Either way `startHand` ends the preparation; a new one can be opened for the hand after. Deadlines are armed by `startHand` and the state transitions as always: a prepared round that a participant never submitted is its ordinary obligation once adopted.
+
+### 6.11 Designated contender
+
+Applies to the community cards of `Reveal` and `Runout` step 1 while three or more players are not folded (§6, phases). One of them, the **designated** contender, submits its shares last, in phase B; every other obligation of the state is in phase A.
+
+- **Draw.** Let `b` be the block in which phase A was opened (the state was entered). The designated contender is the contender number `keccak256(abi.encode(blockhash(b), tableId, handId, deckGen, state, street)) mod c` (as an unsigned integer) among the `c` contenders in roster order; `deckGen` is the deck's generation (0 for the first deck, §9.1), `state` and `street` are the enum values of §6 and §7. If `blockhash(b)` is no longer available (more than 256 blocks later) the value 0 takes its place.
+- **When it is fixed.** By the first transaction of the state in a later block than `b` that needs it: a contender's share submission or `timeout()`. It is recorded and announced (`Designated`); views show it. Clients compute it themselves as soon as block `b` is known.
+- **In block `b` itself** a contender's share is rejected (`DesignationPending`); a folded holder's release is accepted.
+- The designated contender's shares are accepted only in phase B. If phase A has no other obligation, phase B opens as soon as the draw is fixed.
+
+The block hash is unknown to every player while it bets, so no player can plan its betting around being last or steer the draw: the transaction that closes the betting is final before its block's hash exists. The producer of block `b` could influence it; the chain's validators are trusted for liveness and ordering anyway (`docs/THREAT_MODEL.md`).
+
+### 6.12 `Redeal`
+
+The state of a new deck after a community failure: §9.
+
+---
+
+## 7. Betting rules
+
+No-Limit Texas Hold'em. No ante, straddle, or rake.
+
+### 7.1 Per-round state
+
+| Variable | Meaning |
+|---|---|
+| `street_i` | Chips player `i` put in during this betting round (blinds count preflop; a poster's dead small blind does not, §5) |
+| `currentBet` | Amount every active player must match. Preflop it starts at `BB` even if the big blind posted less. Postflop it starts at 0 |
+| `raiseIncrement` | Size of the last full raise. Starts at `BB` on every street |
+| `acted_i` | Player `i` has acted in this round. Posting a blind is not acting |
+| `level_i` | `currentBet` at the moment of player `i`'s last action |
+
+### 7.2 Actions
+
+| Action | Legal when | Effect |
+|---|---|---|
+| `fold` | Always | Player is folded |
+| `check` | `street_i = currentBet` | — |
+| `call` | `street_i < currentBet` | Pays `min(currentBet − street_i, stack)`; a short call is all-in |
+| `raiseTo(total)` | Raising is open for the player (§7.3) and `total > currentBet` and `total − street_i ≤ stack` | See §7.3 |
+
+Postflop, the first bet is a `raiseTo` from `currentBet = 0`; its minimum is `BB`.
+
+**Turn binding.** Every action names the turn it answers: `handId`, the street and `currentBet` as the player saw them. If any differs, the action is rejected. A player acts at most once per (hand, street, `currentBet`): after acting it is asked again only after a raise, which changes `currentBet`. So a delayed transaction (stuck in the mempool while the player timed out) never acts in a later turn, for example a call meant for a small bet calling a later raise.
+
+### 7.3 Raises
+
+- A raise is **full** if `total − currentBet ≥ raiseIncrement`. Then `raiseIncrement = total − currentBet`.
+- A raise smaller than that is legal only as an all-in. It sets `currentBet = total` and leaves `raiseIncrement` unchanged.
+- Raising is **open** for player `i` if `acted_i = false`, or `currentBet − level_i ≥ raiseIncrement`. Otherwise the player may only call or fold.
+
+### 7.4 Round completion
+
+The round is complete when every active player has `acted = true` and `street = currentBet`.
+
+### 7.5 Betting closed
+
+Betting is closed when the number of active players is at most one, and that player (if any) has `street ≥` the largest `street` among the other non-folded players. No further betting happens in the hand.
+
+This also covers blinds: if the only active player already covers every all-in, no call is required from them.
+
+### 7.6 Timeout
+
+`check` if legal, otherwise `fold` (a holder stays unreleased and owes its release in the next phase A, §6.5). The seat gets `sitOutNext`. No penalty.
+
+Chips above what any other non-folded player can match are returned by the pot rules (§10.2).
+
+---
+
+## 8. Failures
+
+An **offender** is a seat with an unfulfilled obligation at the deadline, except in `Bet` (§8.3) and for a forced muck (§8.5).
+
+Each offender: penalty taken from the bond into the hand's penalty pool, which is shared at the end of the hand among the participants that were not penalized (§10.4); §4.1 makes a full bond cover it (should the bond ever fall short, the rest comes from the stack, never more than the seat holds). `strikes += 1`, `handsSinceStrike = 0`, `sitOutNext` set.
+
+### 8.1 Before the deal: `KeyGen`, `Shuffle`
+
+- Hand cancelled. Blinds returned, posters' dead small blinds too (§5).
+- Penalty `P_pre` for every offender.
+- End-of-hand processing (§10.5), state `Idle`. Position history unchanged.
+
+### 8.2 `DealHole`
+
+- As §8.1, penalty `P_deal`.
+
+### 8.3 `Bet`
+
+- Automatic `check` or `fold` (§7.6). Not an offender.
+
+### 8.4 Classification in `Reveal`, `Runout`, `Showdown`
+
+For each seat with an unfulfilled obligation at the deadline:
+- **Community failure:** in `Reveal` and `Runout` step 1 (an unrevealed community card lacks the seat's share).
+- **Hole failure:** in `Runout` step 2 and `Showdown` (only the seat's own hole-card shares are missing).
+
+A timeout never holds both kinds: community and hole cards are never owed in the same step.
+
+### 8.5 Hole failure
+
+- **Forced muck.** The seat counts as folded. No penalty, no strike; `sitOutNext` is set.
+- After all forced mucks of this timeout:
+  - one non-folded player left → `Settle`;
+  - none left (all failed at once) → the pot is settled per §10.2 with exactly those players treated as non-folded and all their hands equal (**split settle**); they still get `sitOutNext`.
+
+### 8.6 Community failure
+
+Every such seat is an offender: penalty `P_mid`. It folds, also when it is all-in: it forfeits its claim to the pot, and its chips stay in the pot. A folded holder that fails (its release, or a step of a new deck) pays the same and stays folded.
+
+1. If exactly one non-folded player is left → `Settle`; it wins without revealing.
+2. If none is left → `Settle`; nobody can win, and the pot is forfeited to the treasury (§10.4).
+3. Otherwise → `Redeal` (§9): the players left go on with a new deck, which every participant that has not failed holds.
+
+A failure in `Redeal` itself is handled the same way (§9.4).
+
+The hand never ends with the remaining players' hands treated as equal after a community failure: an offender whose partner is behind gains nothing by failing before a card it cannot decode, and the board stays random for everyone left. The designated contender of §6.11, which can decode the card before it fails, is the remaining case (`docs/THREAT_MODEL.md`).
+
+### 8.7 `Redeal`
+
+A holder that misses its re-encryption, its shuffle round, its blinds or its openings of the exclusion (§9.2, §9.3) is a community offender: `P_mid`, folded if it was not, and §8.6 steps 1–3 apply to the players left (§9.4).
+
+### 8.8 Protocol fault
+
+Raised when a revealed point is not a card or a card repeats (§6.6, §10.1). The hand is voided: every contribution and every dead small blind (§5) returns to its player, no penalties. Penalties charged earlier in the hand (an offender before a redeal) stand and are shared (§10.4). End-of-hand processing, state `Idle`. Position history unchanged.
+
+### 8.9 Strikes
+
+- `strikes ≥ strikeLimit` → the seat is vacated in end-of-hand processing (as `leaveTable`).
+- Strikes outlive the seat. When a seat is vacated (any way), the table remembers its owner's strikes, at most `strikeLimit − 1`; the owner's next `join` at that table starts with them (`handsSinceStrike = 0`). Leaving and rejoining therefore never clears strikes, and a seat removed at the limit is removed again by its next offence.
+- `handsSinceStrike` increases by 1 for every hand the seat played to `Settle` without becoming an offender. When it reaches `strikeDecayHands`, `strikes` decreases by 1 (not below 0) and the counter resets.
+
+---
+
+## 9. New deck after a community failure
+
+A community card is opened only with the shares of all holders of its deck. Once a holder has failed, the cards of that deck that are not yet open can never be opened. The participants that have not failed therefore make a **new deck** and open the rest of the board from it, as a dealer would deal on without a player who left the table: the players left in the pot shuffle it, and the folded players take part so that their cards are left out of it too. Their hole cards stay those of the first deck: every other participant's share of them was delivered in `DealHole`, so each owner can still show its own hand (§6.8).
+
+The new deck must not contain a card that is on the board or in the hand of a participant that has not failed (a folded hand included, as a dealer never deals the muck again), and the hands must stay hidden. The offenders' hole cards cannot be left out: only an offender's own key opens them, so they stay in the new deck. The exclusion (§9.3) tests, without decrypting anything, whether a card of the new deck equals one of those cards, and burns it unopened if it does.
+
+### 9.1 Generations and holders
+
+- The hand's first deck is generation `deckGen = 0`; its holders are all participants, its key `J = Σ pk_i` (§6.1).
+- A community failure (§8.6 step 3) starts generation `deckGen + 1`. Its holders are the holders of the current deck without its offenders: every participant that has not failed in the hand, folded or not, `m` of them in roster order; at least two of them are not folded (§8.6). Its key is `J' = Σ pk_i` over them — their hand keys of §6.1, no new keys. If `J' = O` (possible only when one party knows every holder's key, since each key comes with a proof of knowledge), the hand is voided (§8.8).
+- The offenders hold no share of the new deck and owe nothing for it. Its **shufflers** are the holders that are not folded (the contenders), `c ≥ 2` of them; the folded holders do not shuffle (one honest shuffler makes the deck random, §6.2), but re-encrypt their hole cards and take part in the exclusion like every holder.
+- Every folded holder is unreleased for the new deck (§6.5): it owes its release, the shares of every community card still empty, in the first phase A after the exclusion (§6.6), and nothing after that. A holder that folds later carries releases like any folded holder.
+
+### 9.2 Hole re-encryption and shuffle
+
+State `Redeal`, in steps.
+
+1. **Re-encryption** (the reveal timeout). Every holder submits `submitReencrypt(holeH1, holeH2, holeProof)`: its two hole cards (deck indices `i` and `i + n`, §6.3) re-encrypted under `J'`, with a re-encryption proof (§2.5) against their first-deck ciphertexts and accumulators. The holders submit in parallel. A holder that misses the step fails before anything is shuffled (§9.4).
+2. **Shuffle**, rounds `r = 0 .. c−1`, one per shuffler in roster order, each under the `Shuffle` timeout. Round `r` is one transaction `submitRedeal(X, Y, proof)` of shuffler `r`: a shuffle round as §6.2, with the new key `J'` and a deck chain that starts at `D0` (the new deck is a full 52-card deck).
+
+The last round stores the first `K = 5 + 2m` cards of its output deck, the **candidates** `Y_0 .. Y_(K−1)`; the rest of the deck is never used.
+
+### 9.3 Exclusion
+
+**Targets:** the `2m` re-encrypted hole cards of the holders (the folded ones included), and for each card `M_b` already on the board the ciphertext `(O, M_b)`. **Needed:** the number of empty board positions, `5 − |board|`. Candidates are tested in order, in passes; a pass takes the next `q` untested candidates, where `q` is the number still needed minus the candidates already found clean. For candidate `k` and target `t` the contract computes the difference `Δ_kt = Y_k − T_t` (both components).
+
+1. **Blind.** Every holder submits (`submitBlinds`), for every candidate of the pass and every target, `B_kt = (a·Δ1_kt, a·Δ2_kt)` with a fresh secret `a` per pair, and a blinding proof (§2.8). A transaction covers one or more candidates of the pass that the holder has not covered yet, each with all targets; the obligation is fulfilled when all are covered. The contract keeps the sums `S_kt = Σ B_kt` over the holders.
+2. **Open.** When every holder has blinded the whole pass: every holder submits (`submitOpenings`) `e_kt = sk_i·S1_kt` for every pair of the pass with a share proof (§2.3, `P = pk_i`, `c1 = S1_kt`), again in one or more transactions. The contract keeps `Z_kt = S2_kt − Σ e_kt`.
+3. **Result.** When every holder has opened the whole pass: `Z_kt = A·(M_k − M_t)` with `A` the sum of the holders' secrets, so `Z_kt = O` exactly when candidate `k` holds the card of target `t` (unless `A = 0`, probability `1/r`). A candidate with `Z_kt = O` for some target is **burned**; otherwise it is **clean**. Another pass follows while fewer candidates are clean than needed. `K` candidates always suffice: at most `2m + |board|` are burned.
+
+The clean candidates, in candidate order, become the community cards of the empty board positions in board order (flop, turn, river): their ciphertexts replace those of the first deck at the community indices (§6.3), with empty accumulators. Then the hand resumes: `Runout` (step 1) if betting is closed (§7.5), otherwise `Reveal[s]` of the street whose reveal failed. With three or more players left, the designation of §6.11 applies with the new `deckGen`.
+
+What the exclusion reveals: for each tested candidate, whether it equals the card of a target and of which one. A burned candidate is never opened, so nobody learns its card; a clean candidate is a card nobody holds. The blinding sum `A` is uniform as long as one holder is honest, so `Z_kt` for a clean pair is a uniform point that says nothing about either card; a secret `a` shared by two pairs would break this (§2.8).
+
+### 9.4 Failures in `Redeal`
+
+Every holder with an unfulfilled obligation at the deadline (its re-encryption, its shuffle round, or blinds or openings of the current pass) is an offender: penalty `P_mid`, and it folds if it was not folded. Then §8.6 applies: one player left → `Settle`; none → `Settle` with the pot forfeited; otherwise a new generation starts with the holders that have not failed. A failure in the re-encryption step costs only that step: nothing has been shuffled yet.
+
+### 9.5 Cost
+
+A hand without a failure pays nothing for this section. After a failure: one parallel re-encryption step, one shuffle round per player left in the pot (one after the other), then two parallel steps per pass, usually one pass; the folded holders' releases come in the first phase A after it, and the streets run as before. The re-encryption proof costs about as much as a share proof; a blinding proof is one multi-scalar multiplication over `6q` points.
+
+---
+
+## 10. Settlement
+
+### 10.1 Hole cards
+
+Skipped when one non-folded player is left. Otherwise, for each of the two hole cards of every non-folded player: `M = c2 − acc[idx]` → `CardTable`. By then `acc[idx]` holds the shares of all `n` participants, the owner's included: the owner adds its own in `Runout` step 2 (§6.7) or with its reveal at `Showdown` (§6.8). This differs from `DealHole`, where the owner's share is left out of `acc` and the owner subtracts `sk_i·c1` locally (§6.4). All revealed cards (board and hands) must be distinct, also when part of the board comes from a new deck (§9.3 excludes the cards in play). A point that is not a card or a repeated card is a protocol fault (§8.8).
+
+### 10.2 Pots
+
+- Contribution = all chips a player put in during the hand, except a dead small blind (below).
+- Levels are the distinct contribution amounts of non-folded players, ascending.
+- Every participant, folded or not, pays into each level up to the level cap. Chips of a folded player above the highest level go into the highest level.
+- Non-folded players with a contribution of at least the level are eligible.
+- A level is split equally among the best eligible hands.
+- Odd chips of a level go one each to its winners in clockwise order starting after `buttonSeat`.
+
+A level with a single eligible player returns to that player; this is how an uncalled bet comes back.
+
+**Dead blinds.** The posters' dead small blinds (§5 step 7) are not contributions and make no level. They are added to the lowest level and won with it, so they never come back to a poster as an uncalled bet. In a pot nobody can win (§8.6) they are forfeited with the rest.
+
+### 10.3 Hand strength
+
+The best five-card hand out of the seven cards (two hole cards, five board cards), ranked by the standard order: straight flush, four of a kind, full house, flush, straight, three of a kind, two pair, pair, high card; ties within a category are broken by the ranks that define it, then by the side cards. A–2–3–4–5 is the lowest straight; suits never break ties. Equal hands split the pot (§10.2). Implementation: `contracts/src/lib/HandRank.sol` (a score whose integer order is this order).
+
+### 10.4 Penalties and forfeited chips
+
+**Penalty pool.** A penalty (§8) is taken from the offender when it is charged and held in the hand's penalty pool. It never enters a pot.
+
+**Sharing.** At the end of the hand (§10.5), whatever its outcome (settled, cancelled by §8.1 or §8.2, voided by §8.8), the pool is shared equally among the hand's **recipients**: its participants that were not penalized in this hand, folded ones included. Each share is added to the recipient's stack. Odd chips go one each to the recipients in clockwise order starting after `buttonSeat`, as in §10.2. An offender receives nothing from the pool of a hand in which it was penalized, so it loses at least its own penalty (§13 inv. 4).
+
+**Forfeit.** Chips that nobody can receive are **forfeited** (`bank.forfeit`) and credited to the free balance of the bank's **treasury**:
+- the pool, if every participant was penalized in the hand;
+- a pot that nobody can win (§8.6), at settlement.
+
+The treasury is one address per bank, a constructor immutable, public. It is not a table parameter and nobody at a table chooses it, so no player can route a forfeit to themselves by creating a table. Nothing is burned: the treasury holder can pay forfeited chips back (for example to players hit by a fault) at its own discretion, off-protocol.
+
+**Why the participants of the same hand.** Paying the honest parties out of the deviator's deposit is the penalty rule of Kumaresan, Moran and Bentov, *How to Use Bitcoin to Play Decentralized Poker* (CCS 2015, §3 and Figure 2, §4), and of Bentov, Kumaresan and Miller, *Instantaneous Decentralized Poker* (arXiv:1701.06726); sources in `docs/references/`. Everybody in the hand lost the time and work the failure wasted, folded seats included (they owe releases). Two differences from those papers:
+- There every honest party receives a fixed `q` and the violator's deposit covers `(n − 1)·q`. Here the penalty is a fixed table parameter (§4.1) split among the recipients, so each share is the penalty divided by their number. Consequence: a player with `k` of the `n` seats gets `(k − 1)/(n − 1)` of a penalty of one of its seats back (`docs/THREAT_MODEL.md` §5, risk 3).
+- There an abort ends the game and returns the deposits. Here the hand goes on without the offender: the players left finish it with a new deck (§9).
+
+No chips are carried between hands. A penalty credited to a later pot could be collected by the offender's opponent, or by a second account of the opponent that joins for it, in the next hand; paying it to the last leaver could be exploited by evicting the offender. The pool is shared only within the hand in which it was charged, among the seats that were dealt into it.
+
+### 10.5 End of hand
+
+In order: stack updates (pots, refunds, then the penalty pool, §10.4); position history (§5); strike accounting (§8.9); forced removals; deferred `leaveTable`; seats with `stack = 0`, short `bond`, or `sitOutNext` move to `SittingOut` with `established = false`; state `Idle`. A recipient whose stack the pool raised above 0 is not busted. Bank calls (releases of vacated seats, the forfeit) come after all of these (checks-effects-interactions).
+
+---
+
+## 11. Client key derivation (interoperability norm)
+
+All keys derive from a master secret `S` (32 bytes) of the seat **owner**.
+
+**Master secret.** `S = keccak256(sig)`, where `sig` is the 65-byte `r ‖ s ‖ v` encoding (`v ∈ {27, 28}`; clients normalize `v ∈ {0, 1}` and expand 64-byte compact signatures first) of the owner wallet's EIP-712 signature over `MasterKey(string purpose)` with `purpose = "Trust Poker master key v1. Sign this only in the Trust Poker app: the signature unlocks your cards and your session keys."` (exact ASCII string), in the core contract's domain. The wallet shows this text: the signature *is* the master secret, so a page that obtains it can read the owner's cards and use the session keys within the grant (`docs/THREAT_MODEL.md`). ECDSA signatures from standard wallets are deterministic (RFC 6979), so the same wallet re-derives `S` on any device. Clients must request the signature twice on first use and compare; if they differ (some contract wallets), use a random `S` with an encrypted backup instead.
+
+**Derived keys.** `HKDF-SHA256(ikm = S, salt, info)`, 64 bytes of output read as a big-endian integer and reduced modulo the target order; if the result is 0, increment `counter` and repeat.
+
+| Key | `salt` | `info` = `abi.encode(...)` | Order |
+|---|---|---|---|
+| Hand key `sk` | `"TrustPoker/v2/hand"` | `chainId, core, tableId, handId, seat, owner, counter` | `r` |
+| Prepared hand key `sk` (§6.10) | `"TrustPoker/v2/prepared/"` ‖ `F` | `chainId, core, tableId, handId, seat, owner, counter` (`handId` = the prepared hand) | `r` |
+| Session key number `k` (secp256k1) | `"TrustPoker/v1/session"` | `chainId, core, 0, k, 0, owner, counter` | secp256k1 `n` |
+
+Types in `abi.encode`: `uint256 chainId, address core, uint256 tableId, uint64 handId, uint8 seat, address owner, uint32 counter` (224 bytes); `counter` starts at 0 and is used only to retry a zero result. Salts are UTF-8 bytes. For session keys the `handId` slot carries the key number `k`. `F` in the prepared-key salt is the participants' fingerprint of §6.10 as lowercase `0x`-hex (66 characters).
+
+- Permutations, re-encryption scalars (§2.4, §2.5), blinding scalars (§2.8), every random value of a proof and `ρ` come from a CSPRNG, are fresh for every hand, round, pass and pair, and are never stored. A proof's random values reused across two proofs reveal the witness (`sk`). The `v2` in the salts of the hand and prepared keys keeps them apart from every salt used for keys in another group: the same bytes must never serve two groups.
+- `handId` is unique per hand start, so the key of a cancelled hand is never reused. A key prepared for a hand (§6.10) is the prepared hand key for the preparation's participants `F`, never the hand key: if the preparation is discarded, or opened again for other participants, the key the seat submits in that hand is a different one, so one key never serves two participant sets. The client tells which of the two keys a hand holds by comparing with the key on chain.
+- Private state is recoverable from `S` and chain data: own cards from `deck_N`, `acc` and `sk`; the session key itself.
+- A new session key (for `setOperator`) uses the next key number `k`.
+
+---
+
+## 12. Transparent parameters (no trusted setup)
+
+Nothing needs a ceremony or a secret: the proofs are Σ-protocols whose soundness rests on the discrete-logarithm problem in `G1` and on keccak256 behaving as a random oracle (Fiat–Shamir), and the only parameters are the group (BLS12-381 `G1`), the constants of this document (`D0`, the transcript tags) and the commitment key of §2.6, which anyone recomputes from public strings. A deployment can be checked from its bytecode alone (the verifiers' commitment key is compared with the recomputed one).
+
+---
+
+## 13. Invariants (mandatory tests)
+
+1. **Chip conservation.** `Σ stack + Σ bond + Σ hand contributions + Σ dead blinds + penalty pool = Σ lock − Σ release − Σ forfeit` at all times, and no chip is destroyed: `Σ free + custody` changes only by deposits (claims) and withdrawals. With `TokenBank`, every chip is backed: the bank's token balance is at least `UNIT · (Σ free + custody)` (§3.1).
+2. **No deadlock.** From any reachable state the hand reaches `Idle` through `timeout()` and `settle()` calls alone.
+3. **Deadlines cannot be armed externally.** A deadline changes only on a state change, a change of the player to act, or the opening of a phase or step (§6, §6.7, §9).
+4. **Failure is never free.** Every offender loses at least `P_pre`, and receives no share of the penalties of a hand in which it was penalized (§10.4).
+5. **Folded and busted players receive no chips** from a pot in any settlement. The only exception is the refund on a protocol fault (§8.8). A share of the penalty pool (§10.4) is no pot chip.
+6. **A card is revealed only when `acc` includes every holder of its deck:** all `n` participants for hole cards and the first deck's community cards, the holders of the new deck (every participant that has not failed) for its cards (§9.1).
+7. **A share for one's own hole card** is accepted only in `Showdown` and `Runout` step 2.
+8. **Hand keys are unique** within a hand; `J ≠ O`.
+9. **The deck is bound to `D0`:** the first round is accepted only with an input deck whose `DeckHash` is `D0`, and every later round only with the previous round's output deck.
+10. **A new deck never repeats a card in play** (§9.3): no community card of a new deck equals a card on the board or a hole card of one of its holders (every participant that has not failed, folded or not), and the exclusion opens no hole card and no burned candidate.
+11. **Three attacks on naive table designs do not reproduce:** a pre-armed deadline, a busted seat returning to play, a tagged initial deck.
+12. **Funds are released only to the seat owner.** The only other credit is a forfeit, which goes to the treasury (§10.4). A penalty share stays in custody on the recipient's stack.
+13. **Locks initiated by an operator never exceed the grant's `maxLock` in total.**
+14. **Every point is valid (§2.7):** a point taken from calldata enters a `G1MSM` (canonical, on the curve, in `G1`) before it is stored, added with `G1ADD` or used in a reveal; points in state were valid when stored. No entry point may store or add a calldata point that skipped this check — `G1ADD` alone would accept points outside `G1` (torsion tagging of cards).
+15. **Preparing the next hand never blocks the current one:** it arms no deadline, creates no obligation, moves no chips and changes nothing of the current hand; it is adopted only by `startHand` of the hand it was opened for, with the same participants (seat, owner), and discarded otherwise (§6.10). An adopted preparation satisfies inv. 8, 9 and 14 like a hand's own key generation and shuffle.
+16. **The designated contender is drawn, not chosen** (§6.11): it is a function of the hash of the block that opened the phase and of the hand's data only; it is a non-folded seat; its shares are accepted only in phase B; with fewer than three contenders nobody is designated.
+17. **A community failure never splits the pot** (§8.6): it folds the offenders and nobody else; with two or more players left the hand goes on with a new deck, and their claims, hole cards and contributions are unchanged.
+18. **Penalties go only to participants that were not penalized** (§10.4). The pool is 0 whenever the hand is `Idle`. At the end of a hand it is credited, in equal shares (odd chips clockwise after the button), to the stacks of exactly the participants without a penalty in that hand. It is forfeited only when every participant was penalized.
+19. **The set of open tables is exact** (§4.6): after every transaction it holds each table with at least one seat that is not `Empty`, once, and no other table.
+
+---
+
+## 14. Open questions
+
+| Question | Status |
+|---|---|
+| Storing `deck_N` as a commitment instead of storage | Open |
+| Time bank | Open |
+| 10 seats | Open (gas at 9 seats: `docs/ARCHITECTURE.md` §10) |
+| Hands face up at an all-in, as at live tables (TDA "Face Up for All-Ins"): in `Runout`, releases first (phase A), then the contenders' hole cards, then the board. Safe with two contenders (a seat that withholds a board share only forfeits its claim). With three or more, the designated contender (§6.11) would know every hand and the board before its share, and could fail on purpose so that its losing partner gets a new board (§9) for one `P_mid` | Deferred; §6.7 applies |
+| The designated contender decodes a community card before anyone else and may fail on purpose when the card is bad for a partner, which gives the players left a new deck (`docs/THREAT_MODEL.md`, the last submitter). A fair exchange without an honest majority is impossible (Cleve, STOC 1986); options: a penalty near the pot (a bond near the buy-in), shares locked by time (a time-lock puzzle, or a beacon such as drand) | Open |
+
+---
+
+## 15. Scenario matrix
+
+Each row is a required test: exactly one test named `test_<ID>_...` in `contracts/test/` (checked by `contracts/script/check-scenarios.sh`). Stage: the implementation stage whose tests cover the scenario.
+
+### 15.1 Positions and roster
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| P1 | First hand, 2 ready seats | Lower seat is button/SB, higher is BB | 3 |
+| P2 | First hand, 4 ready seats | Button, SB, BB = three lowest seats in order | 4 |
+| P3 | Heads-up, consecutive hands | BB alternates | 3 |
+| P4 | 3-handed, SB player busts | Next hand: BB advances one seat, dead small blind, button on the previous SB seat | 4 |
+| P5 | 3-handed → heads-up | BB advances; other player is SB/button | 4 |
+| P6 | Heads-up → third player joins behind the BB | Joins only when `bbSeat` reaches the seat | 4 |
+| P7 | One established player plus two newcomers, BB lands on the established one | Rule 3: all ready seats play; fresh-start positions: button, SB, BB on three different seats | 4 |
+| P8 | Hand cancelled in `KeyGen` | Next hand has the same `bbSeat` unless that player was the offender | 3 |
+| P9 | Blind larger than stack | Player is all-in for the stack; `currentBet = BB` | 3 |
+| P10 | Three established players, a newcomer with `postToEnter` the big blind would reach only later | Dealt in at the next `startHand`, positions unchanged; posts `BB` live and `SB` dead (pot `2·SB + 2·BB` with a small blind); acts in seat order and, with no raise, may check; flag cleared, seat established, plays the next hand without posting | 17 |
+| P11 | Poster on `sbSeat` or `buttonSeat` (a newcomer on the seat of the last big or small blind) | Not dealt in, flag kept; dealt in by posting once the positions moved on | 17 |
+| P12 | `postToEnter(true)` with strikes; poster with `stack < BB + SB`; poster sits out | Rejected; not dealt in (it waits for the big blind or a top-up); flag cleared | 17 |
+| P13 | Heads-up plus a poster | Hand of three, the heads-up positions kept (`sbSeat = buttonSeat`); next hand rotates from them | 17 |
+| P14 | Poster with the largest contribution at showdown; poster folds; nobody can win | Its dead small blind is in the lowest level: won with the main pot, never returned to the poster; forfeited with an unwinnable pot | 17 |
+| P15 | Hand with a poster cancelled in `KeyGen`; voided by a protocol fault | Both blinds returned to the poster; the poster stays established | 17 |
+| P16 | `postToEnter` on the seat the big blind reaches; in a first hand; under rule 3 | That seat is the big blind and posts only it; every ready seat plays and nobody posts; the flags are cleared | 17 |
+
+### 15.2 Betting
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| B1 | Preflop limp around, BB checks | BB gets the option; round completes after BB acts | 3 |
+| B2 | Raise below `raiseIncrement`, not all-in | Rejected | 3 |
+| B3 | Short all-in raise after a player acted | That player may only call or fold | 3 |
+| B4 | Two short all-ins adding up to a full raise | Raising reopens for the earlier actor | 4 |
+| B5 | Heads-up: SB all-in from the blind, BB covers | Betting closed on entering `Bet[Preflop]` → `Runout` | 3 |
+| B6 | Heads-up: BB all-in for less than SB | Betting closed; SB excess returned by pot rules | 3 |
+| B7 | 3-handed: BB all-in short, two players active | `currentBet = BB`; both must match `BB` | 4 |
+| B8 | All fold to one player | `Settle`, no cards revealed | 3 |
+| B9 | Action timeout facing a bet | Fold; `sitOutNext`; no penalty | 3 |
+| B10 | Action timeout with check available | Check | 3 |
+| B11 | All-in called, one active player covers | `Runout` | 3 |
+| B12 | An action names another hand, street or `currentBet` than the current turn (a delayed call meant for a smaller bet); a muck names another hand | Rejected (§7.2) | 3 |
+
+### 15.3 Settlement
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| T1 | Three all-ins of different size | Three levels; each level to the best eligible hand | 4 |
+| T2 | Split pot with an odd chip | Odd chip to the first winner clockwise after the button | 3 |
+| T3 | Folded player contributed more than the lowest all-in | Folded chips fill the levels up to their amount | 4 |
+| T4 | A penalty in an earlier hand | Shared at the end of that hand (§10.4); the next hand's pot holds the contributions only | 3 |
+| T5 | Showdown: one player mucks in heads-up | Other wins without revealing | 3 |
+| T6 | Showdown: all reveal | Best hand wins; chips conserved | 3 |
+
+### 15.4 Failures before betting
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| F1 | One player misses `KeyGen` | Cancel; blinds back; `P_pre`; offender sits out | 3 |
+| F2 | Shuffler misses the round | Same | 3 |
+| F3 | A round whose input deck does not hash to the chain (a changed previous deck, another hand's deck) | Rejected | 16 |
+| F5 | One player misses `DealHole` | Cancel; blinds back; `P_deal` | 3 |
+| F6 | Duplicate `pk`; `pk = O`; last key with `J = O` | Transaction rejected | 3 |
+| F7 | First shuffle with an input deck other than `deck_0` | Rejected | 3 |
+| F8 | Penalties out of order or above the bond at `createTable` | Rejected (§4.1); with all equal, a penalty takes the bond and leaves the stack | 3 |
+| F9 | Third strike | Seat vacated at hand end; stack and bond released | 3 |
+| F10 | Any submission with a point whose encoding is not canonical, a point off the curve or outside `G1` (deck, proof, key, share, re-encrypted hole card, blinded difference), or a proof scalar `≥ r` | Rejected | 16 |
+| F11 | Shuffle round whose proof was made for another `J` (valid proof, other hand key) | Rejected | 16 |
+| F12 | Shuffle proof copied from another seat's or hand's round (other `ctx`) | Rejected | 16 |
+| F13 | Shuffle round with a non-permutation, a substituted card or a wrong re-randomization (a cheating prover), or any proof element changed | Rejected; chain and round unchanged | 16 |
+| F14 | Key proof or share proof made for another `ctx`, key, card or share | Rejected | 16 |
+
+### 15.5 Failures after the deal
+
+| ID | n | Scenario | Expected | Stage |
+|---|---|---|---|---|
+| D1 | 2 | Active player misses flop shares | Offender folded, `P_mid`; one player left → `Settle`; opponent wins | 3 |
+| D2 | 2 | Both miss flop shares | Both folded, `P_mid` each; nobody can win or receive: the pot and both penalties are forfeited to the treasury | 3 |
+| D3 | 3 | Folded unreleased player (timeout fold) misses its release on the flop | `P_mid`; the two others make a new deck (§9) and the flop comes from it; the hand goes on and the best hand wins | 21 |
+| D4 | 3 | Active player misses turn shares, two non-folded remain | Offender folded, `P_mid`; new deck; turn and river from it; betting continues | 21 |
+| D5 | 3 | All-in player misses its street shares | Folded: it forfeits its claim and its chips stay in the pot; new deck among the other two | 21 |
+| D6 | any | Player misses `Showdown` | Forced muck, no penalty | 3 |
+| D7 | any | Every non-folded player misses `Showdown` | Pot split among them as equal hands (split settle, §8.5) | 3 |
+| D8 | any | All-in player misses `Runout` step 2 (its hole cards) | Forced muck | 4 |
+| D17 | any | Revealed point is not a card | Protocol fault: all contributions returned, no penalties | 3 |
+
+### 15.6 Table and seats
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| S1 | `join` on a private table without a valid signature | Rejected | 5 |
+| S2 | Invite signed for another address | Rejected | 5 |
+| S3 | `setInviteSigner` then old invite | Rejected | 5 |
+| S4 | `leaveTable` during a hand | Deferred to hand end; obligations remain | 5 |
+| S5 | `evict` before / after `maxSitOutTime` | Rejected / seat vacated, chips released | 5 |
+| S6 | Both players leave after a penalty, the offender last | The penalty was shared at the end of its hand and left with the other player's stack; the last leaver receives its own stack and bond, nothing else | 5 |
+| S7 | `topUp` during a hand; above `maxBuyIn` | Rejected | 5 |
+| S8 | Busted player | `SittingOut`; cannot `sitIn` with `stack = 0` | 3 |
+| S9 | `timeout()` before the deadline | Rejected | 3 |
+| S10 | Any share submitted by a non-obligated seat or beyond the obligation | Rejected | 3 |
+| S11 | `join` with a valid grant | Funds locked from the owner; owner and operator recorded | 5 |
+| S12 | Grant expired, for another table, for another session, revoked, or signed by someone else | `join` rejected | 5 |
+| S13 | Grant budget used up across two tables | Second `join` or `topUp` rejected | 5 |
+| S14 | Operator leaves | Funds released to the owner, not the operator | 5 |
+| S15 | `setOperator` mid-hand | New operator fulfils the pending obligation; old operator rejected | 5 |
+| S16 | Operator calls `setOperator` or `revokeGrant` for the owner | Rejected | 5 |
+| S17 | Grant signed by an ERC-1271 contract wallet | Accepted | 5 |
+| S18 | Owner already seated; second `join` through another session | Rejected | 5 |
+| S19 | Private-table invite issued to the owner, `join` sent by the session | Accepted; invite for another owner rejected | 5 |
+| S20 | Owner with strikes leaves and rejoins; owner removed at the strike limit rejoins | Strikes kept; after removal the owner rejoins at `strikeLimit − 1` and the next offence removes it (§8.9) | 5 |
+| S21 | `createTable` directly; through a valid grant; through a grant that is expired, revoked, for another session, signed by someone else, or for another table id | `host` = caller; `host` = grant owner and `hostOperator` = session, nothing locked; rejected | 19 |
+| S22 | `name` of 20 characters of up to 4 bytes each; 21 characters; 81 bytes | Accepted and shown by `tableView`; rejected; rejected | 19 |
+| S23 | `maxMediumBots + maxStrongBots` above `maxSeats − 1` at creation or in `setTableRules` | Rejected | 19 |
+| S24 | Bots declaring `Medium` join up to `maxMediumBots`, then one more; a `Strong` one with `maxStrongBots = 0`; a `None` player at a full bot quota | Accepted; rejected; rejected; accepted | 19 |
+| S25 | A seated bot leaves; another bot of its kind joins | The vacated seat no longer counts: accepted | 19 |
+| S26 | `setTableRules` on a private table by `host`, by `hostOperator`, by anyone else; limits lowered below the seated bots | Accepted, event, later joins follow the new limits; accepted; rejected; seated bots stay, the next bot of that kind is rejected | 19 |
+| S27 | `setTableRules` or `setInviteSigner` on a public table by its host | Rejected: a public table never changes | 19 |
+| S28 | A table is created; a first `join`; a second; the first player leaves; the second leaves; a new `join` | Not in `openTables`; in it once; once; still in it; out of it; in it once again | 20 |
+| S29 | The last seat is vacated by a leave executed at the end of a hand, by `evict`, by removal at the strike limit; one table of three leaves | The table leaves the set in that transaction; the other two stay, each once | 20 |
+| S30 | `openTables` mid-hand at a private table with changed rules, a seat sitting out and owners in seats 0, 3 and 8; pages of the set, a `start` past the end | The record of §4.6 field by field; the pages together list every open table once; no entries, `total` still right | 20 |
+| S31 | `tableInfos` of a public and a private table; with an id of no table | The creation values, `createdBlock` = the block of `createTable`, the current rules; rejected | 20 |
+
+### 15.7 Bank (`TokenBank`, §3.1)
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| U1 | `deposit(amount)` with an allowance | `amount · UNIT` tokens pulled, `amount` chips credited to the caller | 11 |
+| U2 | `deposit(0)`, a deposit without allowance, a native transfer to the bank | Rejected | 11 |
+| U3 | `withdraw(to, amount)` to an address other than the caller | `to` receives `amount · UNIT`; the caller's free balance drops by `amount` | 11 |
+| U4 | `withdraw` above the free balance, to address 0, or to a recipient the token refuses | Rejected; balances unchanged | 11 |
+| U5 | A token with transfer hooks re-enters `withdraw`, `sweep` or `deposit` during a transfer | The inner call reverts; the outer call completes; the backing stays exact | 11 |
+| U6 | `lock`, `release` or `forfeit` called by anyone but the core | Rejected | 11 |
+| U7 | Join, penalty, settlement and leave at a table of a `TokenBank` core; a hand where both players fail | Chips conserved; token balance = `UNIT · (free + custody)`; the penalty is in the opponent's stack and withdrawn with it; the forfeit of the hand where both failed is in the treasury's free balance and the treasury withdraws it; the bank ends empty | 11 |
+| U8 | `forfeit` by the core | Custody drops and the treasury's free balance and `totalForfeited` grow by the amount; no token moves | 12 |
+| U9 | Tokens reach the bank without a deposit (a plain transfer); `sweep()` by anyone | Whole chips of the surplus are credited to the treasury; a remainder below `UNIT` stays; a second `sweep()` changes nothing; no player balance changes | 12 |
+| U10 | Bank deployed with a zero treasury | Rejected | 12 |
+| U11 | `depositWithPermit` with a valid permit; with a permit someone submitted first; with a permit for another amount | Deposited; deposited (the allowance is there); rejected | 13 |
+| U12 | Bank deployed with a token address without code, or a token with fewer than 2 decimals | Rejected | 13 |
+| U13 | A token that delivers less than the amount pulled (fee on transfer) | Rejected; nothing credited | 13 |
+
+### 15.8 Preparing the next hand (§6.10)
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| N1 | Stable heads-up table; both prepare keys and both rounds during hand `h` | `startHand` enters `DealHole` with the prepared deck; cards decode as dealt; no `KeyGen` or `Shuffle` transaction in hand `h+1` | 15 |
+| N2 | 3 seats; keys and round 0 prepared | Hand `h+1` starts in `Shuffle[1]` with the preparation's deck chain; deadline armed by `startHand`; rounds 1 and 2 as usual | 15 |
+| N3 | Some keys prepared, others not | Hand `h+1` starts in `KeyGen`; only the missing keys are obligations | 15 |
+| N4 | The participant set of `h+1` differs (bust, leave, a new seat, a sit-out) | Preparation discarded; normal `KeyGen`; prepared keys are not keys of the hand | 15 |
+| N5 | Same seats, but another owner took a seat after some submissions | Discarded at `startHand`; before it, a later `submitNextKey` for the new fingerprint opens the preparation again, one for the old fingerprint and a later shuffle submission are rejected | 15 |
+| N6 | Preparation calls from a seat outside `P`, during `KeyGen`/`Shuffle`/`DealHole` of `h`, a key with the ctx of another hand, a duplicate key, a round out of turn, a shuffle proof for another `J`, an input deck that does not hash to the preparation's chain | Rejected | 15 |
+| N7 | A participant never submits its prepared round | After adoption it is its ordinary round; at the timeout the hand is cancelled and it pays `P_pre` (as F2) | 15 |
+| N10 | A preparation exists while hand `h` times out, settles, or is voided | Hand `h` proceeds exactly as without it; invariants hold | 15 |
+| N11 | Preparation calls for hand `h+1` after `startHand(h+1)` | Rejected; a preparation for `h+2` opens only in the post-deal states of `h+1` | 15 |
+| N12 | A preparation opened more than 10,000 blocks before `startHand` | Discarded; normal `KeyGen` | 15 |
+
+### 15.10 Penalty sharing (§10.4)
+
+| ID | n | Scenario | Expected | Stage |
+|---|---|---|---|---|
+| C1 | 3 | One player misses `KeyGen` | Cancel; its `P_pre` is shared equally by the other two (added to their stacks); nothing forfeited; event lists both in clockwise order after the button | 18 |
+| C2 | 3 | A penalty that does not divide by the number of recipients | Odd chip to the first recipient clockwise after the button | 18 |
+| C3 | 3 | One player folds preflop; on the flop an active player misses its shares | The offender's `P_mid` is shared by the folded player and the one left, who also takes the pot (§8.6 step 1) | 18 |
+| C4 | 3 | Every participant misses `KeyGen` (n=2 with a pot: D2) | Nobody to share with: all penalties forfeited to the treasury; the event lists no seats | 18 |
+| C5 | 3 | A community offender, then a holder misses its redeal shuffle round | Both penalties go to the one seat never penalized, which also takes the pot; neither offender receives any of them | 21 |
+| C6 | 3 | A seat fails on the flop, then the new deck reveals a point that is not a card (§8.8) | Contributions refunded; the earlier penalty stands and is shared by the other two | 21 |
+| C7 | 3 | A timeout-folded seat misses its release (as D3); of the two recipients one asked to leave during the hand, the other loses its whole stack at the showdown | The leaver's share is released with its stack and bond; the other keeps its share and is not busted | 21 |
+| C8 | any | The pool during a hand and in `Idle` | `HandView.penaltyPool` shows the penalties charged so far in the hand; 0 in `Idle`; it never counts towards `pot` | 18 |
+
+### 15.11 New deck after a community failure (§9)
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| R1 | n=3: an active player misses its flop shares | Offender folded, `P_mid`; `Redeal`: the re-encryption step (both players left at once), two shuffle rounds, one exclusion pass (blind, open); the flop comes from the new deck; betting continues; at the showdown the first deck's hole cards decide | 21 |
+| R2 | A new deck rigged so that early candidates hold a holder's hole card and a card on the board | Those candidates are burned unopened, a second pass tests more; the board never repeats a card and never shows a holder's hole card; the exclusion opens no hole card | 21 |
+| R3 | A shuffler misses its round, with three players left; with two | Offender folded, `P_mid`; a new deck among the two left; `Settle`, the last player wins | 21 |
+| R4 | A holder misses its blinds; in another hand a holder misses its openings | Offender folded, `P_mid`; a new generation among the players left, or `Settle` | 21 |
+| R5 | A second community failure after a new deck (n=4) | Generation 2 among the two left; the hand completes | 21 |
+| R6 | After a new deck: a holder folds; a holder times out facing a bet | The fold carries releases for the new deck's unrevealed cards; the timed-out holder owes its release in the next phase A | 21 |
+| R7 | `Runout` with three all-in players; one misses its board shares | Folded, `P_mid`; new deck among the two; the rest of the board from it; then step 2 and settlement | 21 |
+| R8 | A re-encryption of another card or under another key; a blinding proof for other differences; an opening share for another point; any proof element changed | Rejected | 21 |
+| R9 | Redeal submissions by a seat that is not a holder (an offender), out of turn, with an input deck other than `deck_0`, with a shuffle proof for the first deck's `J`; a shuffle round by a folded holder; a second re-encryption; a re-encryption or a round outside its step; blinds or openings for a candidate outside the pass or already covered | Rejected | 21 |
+| R10 | The failure leaves one active player against all-in players (betting closed) | After the exclusion the hand resumes in `Runout`, not `Reveal` | 21 |
+| R11 | Blinds and openings of a pass sent one candidate per transaction, at 9 seats with eight holders | Accepted; the open step starts after the last blinds; every transaction under 10M gas | 21 |
+| R12 | n=4: a player folds before the flop; an active player misses its flop shares | The folded seat holds the new deck: it re-encrypts its hole cards with the two players left, does not shuffle, blinds and opens; a candidate rigged to hold its hole card is burned; it releases the new flop in phase A and owes nothing after that; the offender's cards are not targets | 21 |
+| R13 | A folded holder misses the re-encryption step | Offender, `P_mid`, stays folded; a new generation without it starts at once with its own re-encryption step (nothing was shuffled); its hole cards are not targets | 21 |
+| R14 | One of three players left misses the re-encryption step | Offender, `P_mid`, folded; a new generation among the two left starts at once | 21 |
+| R15 | A folded holder of a new deck misses its release in the phase A after the exclusion | Offender, `P_mid`, stays folded; another new deck among the others | 21 |
+
+### 15.12 Designated contender (§6.11)
+
+| ID | Scenario | Expected | Stage |
+|---|---|---|---|
+| L1 | Four non-folded players at a flop reveal | The designated seat is the draw of §6.11 for the block that entered `Reveal` (event, view); phase A: the other three and the folded holders' releases; the designated seat's share in phase A rejected; phase B: the designated seat alone | 21 |
+| L2 | A contender's share in the block that opened the phase; a folded holder's release in that block | `DesignationPending`; accepted | 21 |
+| L3 | Two non-folded players (heads-up, or after folds) | Nobody designated; phase A the releases, phase B both contenders | 21 |
+| L4 | The designated seat misses phase B | Offender folded, `P_mid`; new deck among the others | 21 |
+| L5 | The draw fixed more than 256 blocks after the phase opened | The hash is taken as 0; the same seat in every later call | 21 |
+| L6 | All-in players at a `Reveal` | They owe the street's shares like active players, not a release | 21 |
+
+---
+
+## 16. Changes
+
+### v2.0 → v2.1
+
+Folded hands out of the new deck. In v2.0 only the players left in the pot held a new deck, so the folded hands were not excluded and could come back on the board: a dealer never deals the muck again, and a folded player could see its own card turn up. Only a folded player's own key still locks its hole cards (every other share was delivered in `DealHole`), so it has to take part: it holds the new deck for the re-encryption and the exclusion, and releases its community cards at once. It does not shuffle: one honest shuffler among the players left makes the deck random. The re-encryption moves out of the shuffle rounds into a first step that all holders run in parallel, so an absent holder costs that step only. The offenders' cards still cannot be excluded.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §1 notation, §6 holders, §9.1 | A new deck's holders are the current deck's holders without its offenders: the folded participants stay holders. Its shufflers are the holders that are not folded. A new deck makes every folded holder unreleased |
+| 2 | §4.4, §9.2 | `Redeal` starts with the re-encryption step (`submitReencrypt`, every holder in parallel, reveal timeout); `submitRedeal` is a shuffle round only, by the shufflers |
+| 3 | §8.6, §8.7, §9.4 | A folded holder that fails pays `P_mid` and stays folded; a failure in the re-encryption step costs only that step |
+| 4 | §9.3, §13 inv. 6, 10 | The targets include the folded holders' hole cards; `K = 5 + 2m` counts every holder |
+| 5 | §15 | R1, R3, R6, R9 adjusted; new R12–R15 |
+
+### v1.6 → v2.0
+
+Failures without `FailSettle`. A strict hand ended a community failure in `FailSettle`, which treated the remaining hands as equal, so a seat could fail on purpose to protect a partner's chips: blind, after the partner's bad all-in was called (a free bluff), or knowing the card when it submitted the last share. A resilient hand avoided the split once per hand, at the price of a key escrow that all other players together could open. Now the offender only folds and the players left finish the hand with a new deck, so a failure before a card is decoded protects nobody; the last share of a community card comes from a contender drawn from a block hash. The designated contender can still fail after decoding a card (§14, open). Breaking change: new core, new ABI, new proof tags.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §1, §4.1, §4.2, §4.6, §5, §11 | No table mode, no seat key: `join` takes neither `encPk` nor a key proof; `tableInfos` and the views carry no mode; the hand has no mode; the `seat` and `escrow` proof domains and the seat-key derivation are gone |
+| 2 | §2.3 | Share proofs without `λ` (tag `TrustPoker/v3/shares`); the same proof opens blinded differences |
+| 3 | §2.5, §2.8 | New proofs: hole re-encryption under a new deck's key; blinded differences. The escrow-complaint proof is gone |
+| 4 | §4.4 | No recovery timeout; `Redeal` rounds use the shuffle timeout, the exclusion steps the reveal timeout |
+| 5 | §6 | Holders of a deck; contenders are the non-folded seats, and all-in players owe each street's shares like active ones (release only for folded holders); phases with a designated contender when three or more are left (§6.11); state `Redeal` (§6.12) |
+| 6 | §6.10 | Preparation without escrow and complaints; fingerprint of `(seat, owner)` |
+| 7 | §8 | Community failure: offenders fold (all-in ones too) and pay `P_mid`; one left → `Settle`, none → forfeit, otherwise a new deck. Hole failure: forced muck; all failing → split settle. Recovery and `FailSettle` removed |
+| 8 | §9 | Resilient mode replaced by the new deck: generations and holders, shuffle with hole re-encryption, exclusion by blinded differences, resumption, failures |
+| 9 | §10, §13, §14 | Hole cards at settlement without recovery; penalties without `FailSettle`; inv. 3, 6, 7 adjusted, inv. 10, 16, 17 replaced (new deck, designation, no split); open question: the designated contender |
+| 10 | §15 | D3–D5, C5–C7 rewritten; D9–D16, D18, D19, E1–E9, N9 removed; new R1–R11, L1–L6 |
+
+### v1.5 → v1.6
+
+Lobby views. A lobby found tables by reading `TableCreated` and `SeatLeft` logs from the deployment's first block and then read the full `tableView` and `handView` of every table ever created, every few seconds: the first load grew with the age of the deployment (about 520 log requests after a month of one-second blocks) and every refresh with the number of tables, including abandoned ones and any an attacker creates for a fraction of a cent. The core now keeps the set of tables where someone sits and serves it in a compact form; a lobby needs one call per refresh, whatever the age of the deployment and however many empty tables exist. Closing tables on chain was considered and rejected: an empty table holds no chips and no obligations, so there is nothing to close, and a closed table would break the invite links of private tables. Nothing here touches the hand, the chips or the proofs.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §4.1 | A table records `createdBlock` |
+| 2 | §4.6 | The set of open tables; views `openTables(start, count)` (compact records) and `tableInfos(ids)` |
+| 3 | §13 | Inv. 19: the set of open tables is exact |
+| 4 | §15 | Scenarios S28–S31 |
+
+### v1.4 → v1.5
+
+Table profile and bot declaration. Players see who created a table, its name, and whether bots and chat are allowed there before they sit down; bot programs that honour the rules declare themselves, and the core enforces each table's limits for them. Nothing here touches the hand, the chips or the proofs.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §4.1 | `host` is recorded for every table (was: private tables only), as the grant owner when `createTable` is sent with a session grant; `hostOperator` is the caller. New parameters `name` (≤ 20 characters, ≤ 80 bytes), `maxMediumBots`, `maxStrongBots` (sum ≤ `maxSeats − 1`) and `chat` |
+| 2 | §4.1, §4.3 | A public table never changes after creation; the host's rights (`setInviteSigner`, new `setTableRules`) exist only on a private table and belong to `host` and `hostOperator` |
+| 3 | §4.2 | `join` takes `botKind` (`None`, `Medium`, `Strong`); a declared bot is rejected when its kind's limit is reached; the seat keeps the kind |
+| 4 | §15 | Scenarios S21–S27 |
+
+### v1.3 → v1.4
+
+Penalty sharing. Penalties compensate the players whose hand was disrupted instead of going to the treasury, the standard rule of the decentralized-poker literature (Kumaresan–Moran–Bentov, CCS 2015; §10.4). The treasury holder no longer gains from other players' failures, apart from the rare case where nobody can receive (`docs/THREAT_MODEL.md` risk 16). The fixed table penalty is split equally instead of the papers' fixed compensation for each honest player (that needs a bond of `(seats − 1)` times the compensation); the cost is that colluding seats get part of a partner's penalty back (risk 3).
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §8, §10.4 | A penalty is held in the hand's penalty pool when charged; at the end of the hand the pool is shared equally among the participants not penalized in it (odd chips clockwise after the button); forfeited only when every participant was penalized |
+| 2 | §8.8, §10.5 | A void keeps the penalties charged earlier in the hand and shares them; sharing is a stack update before the sit-out checks |
+| 3 | §3 | The treasury receives only penalties nobody can receive and pots nobody can win |
+| 4 | §13 | Inv. 1 counts the pool; inv. 4, 5 and 12 restated; new inv. 18 |
+| 5 | §15 | T4, D2, S6, U7 updated; scenarios C1–C8 |
+
+### v1.2 → v1.3
+
+Editorial correction from an independent review (2026-12-02). The contracts already behaved as the corrected text says and were not changed.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §10.1 | Hole cards at settlement: `M = c2 − acc[idx]`. The former `M = c2 − acc[idx] − ownerShare` subtracted the owner's share a second time, since `acc[idx]` already includes it then (`Runout` step 2, `revealHole`, or recovery); the subtraction belongs only to the owner's local decryption in `DealHole` (§6.4) |
+
+### v1.1 → v1.2
+
+Posting to enter. A newcomer or a player back from sitting out waited for the big blind, up to an orbit; now it may post both blinds and be dealt in at the next hand. The cryptography is untouched: the roster is fixed at `startHand` as before and nothing in key generation, the shuffle or the escrow depends on how a seat entered.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §4.2 | Seat flag `postToEnter` and the operation `postToEnter(on)` (requires `strikes = 0`; cleared when the seat is dealt in or sits out) |
+| 2 | §5 | Rule 5a: posters join the participants after the positions are set and move none of them; not on `sbSeat` or `buttonSeat`, not with strikes, only with `stack ≥ BB + SB`. Step 7: a poster posts the big blind live and the small blind dead. The deviation from live poker is restated; a cancelled or voided hand returns dead blinds and leaves posters established |
+| 3 | §8.1, §8.8, §10.2 | Dead blinds return with the blinds on a cancel or void; otherwise they go into the lowest pot level and never come back as an uncalled bet |
+| 4 | §13 inv. 1, §14 | Chip conservation counts dead blinds; the open question "posting out of turn" is closed |
+| 5 | §15.1 | Scenarios P10–P16 |
+
+### v1.0 → v1.1
+
+Findings of an independent security review of v1.0 (2026-12-01).
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §2.5, §9.1, §13 inv. 17 | Critical: an escrow complaint was a decryption oracle on the recipient's seat key (a dealer could choose `R_ij` as another dealer's, and the complaint published `sk_enc_j·R_ij`). The escrow has no `R` any more: `K_ij = sk_i·encPk_j`, the complaint proves `K` against the dealer's key `pk_i` from the contract's state; the escrow is `(A, ct)` and `escrowHash = keccak256(abi.encode(pk_i, A, ct))`; the pad binds `pk_i` and the commitments. Scenario E9 |
+| 2 | §9.1 | A recipient's client sends its `DealHole` shares, which end its complaint window, only after it has checked every escrow addressed to it, with their hashes confirmed by independent endpoints; a client does not prepare again a hand whose preparation a complaint discarded |
+| 3 | §6.10 | A seat may escrow the same prepared key again after a discard (the client always did); the threshold argument is stated |
+| 4 | §6.4, §9.1, §15 E4 | Re-review: a `DealHole` complaint is accepted only while another participant's `DealHole` shares are missing too; before, the last recipient to deliver could read its hole cards and, holding a wrong share, cancel a hand it did not like at the dealer's expense |
+| 5 | §13 inv. 17 | Re-review: the invariant behind row 1 is stated; a regression test covers the attack on the preparation path |
+
+### v0.20 → v1.0
+
+Transparent Σ-protocols over BLS12-381 replace Groth16 over BN254 and ElGamal on BabyJubJub. Why: the Groth16 keys needed a trusted setup (the beta keys had one private contribution), and BN254 gives at most about 100 bits of security against the exTNFS attacks, where BLS12-381 is the IETF's 128-bit choice (draft-irtf-cfrg-pairing-friendly-curves). Σ-protocols need no setup and no proving key, and proving is faster (a shuffle round about 0.2 s in a browser instead of 1.6 s); a shuffle round costs more gas (about 2.4M instead of 0.6M), which the beta network makes negligible. The game — states, betting, phases, deadlines, penalties, treasury, preparation of the next hand — is unchanged.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §1 | Group `G1` of BLS12-381 (order `r`), EIP-2537 point encoding and the 4-word `Point`; decks as `Point[104]`; `DeckHash` (keccak256) and `D0` replace Poseidon `DeckCommit` and `C0`; `ctx` is a full 32-byte hash |
+| 2 | §2 | Proofs: Fiat–Shamir transcript and batch check; Schnorr key proof; batched Chaum–Pedersen share proof (any number of cards, no `K` sizes); Bayer–Groth shuffle argument (`m = 1`, `n = 52`) replacing the mask and apply proofs; complaint proof; transparent commitment key (RFC 9380); validity of points and scalars |
+| 3 | §3 | Two verifier contracts instead of one per circuit; `CardTable` keyed by point hash |
+| 4 | §6.1, §6.2 | Keys with Schnorr proofs; a round re-supplies its input deck and is checked against the deck chain; the deck-commitment circuit, `maskCommit`, field checks and the data-availability fault (`reportDAFault`) are removed |
+| 5 | §6.10 | Prepared rounds against the preparation's chain; complaints about prepared escrows discard the preparation |
+| 6 | §9.1 | Key escrow: Feldman commitments and hashed-ElGamal encryption to the seat keys, enforced by complaints with a Chaum–Pedersen proof instead of the `key_escrow` circuit (v1.1 changed the ephemeral key, see above) |
+| 7 | §9.2 | Recovery shares with share proofs against `P_ij` computed from the commitments; `λ_j` mod `r` |
+| 8 | §11 | Keys mod `r`; salts of hand, prepared and seat keys `v2` |
+| 9 | §12 | Trusted setup replaced by transparent parameters |
+| 10 | §13 | Invariants 9 and 14 restated; invariant 16 |
+| 11 | §15 | F3, F4, F7, F10–F14, N6, N8 restated or removed; scenarios E1–E8 |

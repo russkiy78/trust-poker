@@ -1,0 +1,731 @@
+// SPDX-License-Identifier: UNLICENSED
+// Automation planner (TEST_UI.md §5, §7): a pure function of the chain snapshot,
+// the tab identity, the switches and the tab's local facts → the next transaction
+// to send, or null. It performs no I/O and no cryptography; the executor builds the
+// actual calldata (shares, proofs) for the returned action.
+//
+// Rules:
+// - Offline: nothing is ever sent (also no manual action).
+// - Betting is always manual: `Action` obligations are never automated.
+// - Auto protocol: own non-betting obligations (key, shuffle, hole shares, street shares,
+//   release, runout shares; showdown reveal only with Auto reveal) and the steps of a new deck
+//   after a community failure (PROTOCOL §9: the hole re-encryption of every holder, folded or
+//   not; the shuffle rounds of the players left in the pot; blinds and openings of every holder).
+//   A contender's community shares wait while the designated contender is not drawn yet (§6.11).
+// - Auto settle: `settle()` in `Settle`. Auto start: `startHand()` in `Idle` with ≥ 2
+//   ready seats. Both are permissionless races between tabs; the executor treats a
+//   `WrongState` revert of these two as benign.
+// - An action whose key is pending is never attempted again; a key that failed is
+//   paused until "Do it now" (planForObligation) is used.
+import { holeIndices, maskToIndices } from '../protocol/cards';
+import { MAX_EXCLUSION_PAIRS } from '../protocol/redeal';
+import { exclusionGuard, exclusionTargetCount, keyGuard, redealGuard, reencryptGuard, shareGuard } from './guards';
+import {
+  HandState,
+  NONE,
+  ObligationKind,
+  RedealStep,
+  SeatStatus,
+  enumName,
+  sameAddress,
+  type Address,
+  type HandView,
+  type NextHandView,
+  type Obligation,
+  type TableView,
+} from '../chain/types';
+
+export interface Switches {
+  autoProtocol: boolean;
+  autoReveal: boolean;
+  autoStart: boolean;
+  autoSettle: boolean;
+  /** Permissionless `timeout()` after the deadline (docs/CLIENT.md §4 trigger rule). */
+  autoTimeout?: boolean;
+  /** Permissionless `evict()` of seats sitting out longer than maxSitOutTime. */
+  autoEvict?: boolean;
+  /**
+   * PROTOCOL §6.10: prepare the next hand's key and shuffle round while the current hand is
+   * played (with Auto protocol; default on). Optional work, never ahead of an obligation.
+   */
+  prepareNext?: boolean;
+  offline: boolean;
+}
+
+/** Test UI defaults (TEST_UI §5); the beta client also turns on autoStart, autoTimeout, autoEvict. */
+export const DEFAULT_SWITCHES: Switches = {
+  autoProtocol: true,
+  autoReveal: true,
+  autoStart: false,
+  autoSettle: true,
+  autoTimeout: false,
+  autoEvict: false,
+  offline: false,
+};
+
+/** The tab's player. Seats are matched by owner (PROTOCOL.md §4.5). */
+export interface PlannerIdentity {
+  owner: Address;
+}
+
+/**
+ * Status of the deck emitted by shuffle round r-1, checked locally before shuffling round r ≥ 1:
+ * DeckHash(event deck) vs handView.deckChain (§6.2; the rounds of a new deck alike, §9.2).
+ * 'mismatch' means no event deck hashes to the chain (the endpoint's data is wrong: the core
+ * verified exactly that deck), so the round waits.
+ */
+export type PreviousDeckStatus = 'loading' | 'valid' | 'mismatch' | 'unavailable';
+
+/** Local facts of the tab (secrets stay outside the planner; only their status). */
+export interface LocalSecrets {
+  /** Master secret S derived for this chain and core (§11). */
+  masterReady: boolean;
+  /** Derived hand pk equals our on-chain pk (null: not yet comparable). */
+  handKeyMatchesChain: boolean | null;
+  previousDeck: PreviousDeckStatus;
+  /**
+   * PROTOCOL §6.10: status of the deck emitted by the preparation's last round, checked
+   * before this seat shuffles its prepared round (`preparedDeck`). Absent: 'loading'.
+   */
+  nextDeck?: PreviousDeckStatus;
+  /** Action keys with a transaction in flight. */
+  pending: ReadonlySet<string>;
+  /** Action keys paused after a failed transaction. */
+  paused: ReadonlySet<string>;
+}
+
+interface ActionBase {
+  /** Stable identity of the attempt, used for pending / paused bookkeeping. */
+  key: string;
+  tableId: bigint;
+  handId: bigint;
+  reason: string;
+}
+
+export type PlannedAction = ActionBase &
+  (
+    | { type: 'startHand' }
+    | { type: 'settle' }
+    | { type: 'timeout' }
+    | { type: 'evict'; seat: number }
+    | { type: 'submitKey'; seat: number }
+    | { type: 'submitShuffle'; seat: number; round: number; last: boolean }
+    | {
+        type: 'submitShares';
+        seat: number;
+        kind: ObligationKind;
+        /** Deck indices, ascending. */
+        cards: number[];
+      }
+    // PROTOCOL §9.2 step 1: the seat's hole cards re-encrypted under the new deck `deckGen`'s key.
+    | { type: 'submitReencrypt'; seat: number; deckGen: number }
+    // PROTOCOL §9.2 step 2: shuffle round `round` of the new deck of generation `deckGen`.
+    | { type: 'submitRedeal'; seat: number; deckGen: number; round: number }
+    // PROTOCOL §9.3: blinds (step 1, blindChunk candidates at most) or openings (step 2,
+    // the whole pass) of exclusion `candidates` (ascending) of the pass of deck `deckGen`.
+    | { type: 'submitBlinds'; seat: number; deckGen: number; candidates: number[] }
+    | { type: 'submitOpenings'; seat: number; deckGen: number; candidates: number[] }
+    // PROTOCOL §6.10: preparation of hand `nextHandId` (= handId + 1); optional work.
+    | { type: 'submitNextKey'; seat: number; nextHandId: bigint }
+    | { type: 'submitNextShuffle'; seat: number; nextHandId: bigint; round: number; last: boolean }
+  );
+
+export interface PlanResult {
+  action: PlannedAction | null;
+  /** Why nothing (else) is sent right now; shown in the UI. */
+  waiting: string[];
+}
+
+export interface PlannerInput {
+  tableId: bigint;
+  hand: HandView;
+  table: TableView;
+  obligations: readonly Obligation[];
+  identity: PlannerIdentity;
+  switches: Switches;
+  local: LocalSecrets;
+  /** Chain time (latest block timestamp); needed for timeout / evict triggers. */
+  now?: bigint;
+}
+
+// ------------------------------------------------------------------ helpers
+
+export function mySeat(table: TableView, owner: Address): number | null {
+  const i = table.seats.findIndex((s) => s.status !== SeatStatus.Empty && sameAddress(s.owner, owner));
+  return i < 0 ? null : i;
+}
+
+export function rosterIndexOf(hand: HandView, seat: number): number | null {
+  const i = hand.players.findIndex((p) => p.seat === seat);
+  return i < 0 ? null : i;
+}
+
+/** §4.2: Ready, stack > 0, full bond. */
+export function readySeatCount(table: TableView): number {
+  return table.seats.filter(
+    (s, i) => i < table.params.maxSeats && s.status === SeatStatus.Ready && s.stack > 0n && s.bond >= table.params.bond,
+  ).length;
+}
+
+export function actionKey(tableId: bigint, handId: bigint, ...parts: (string | number | bigint)[]): string {
+  return [`t${tableId}`, `h${handId}`, ...parts.map(String)].join('/');
+}
+
+/**
+ * Most pairs (candidates × targets) of one `submitBlinds` transaction (PROTOCOL §9.3 allows any
+ * number of the pass). A blinded pair costs about 0.2M gas on fresh storage: 32 pairs, two candidates
+ * at nine seats (16 targets), measured 6.5M, keep a submission below the 10M limit.
+ */
+export const MAX_BLIND_PAIRS_PER_TX = 32;
+
+/**
+ * Candidates of one `submitBlinds` transaction: as many as fit in MAX_BLIND_PAIRS_PER_TX pairs, at
+ * least one (2 at 16 targets, 5 at up to 6 targets).
+ */
+export function blindChunk(targets: number): number {
+  return Math.max(1, Math.floor(MAX_BLIND_PAIRS_PER_TX / Math.max(1, targets)));
+}
+
+/**
+ * Candidates of one `submitOpenings` transaction: the whole pass (at most 5 candidates × 16 targets
+ * = 80 pairs, measured 3.5M gas at nine seats), unless it would exceed one proof's pairs (§2.3).
+ */
+export function openChunk(targets: number): number {
+  return Math.max(1, Math.floor(MAX_EXCLUSION_PAIRS / Math.max(1, targets)));
+}
+
+/**
+ * PROTOCOL §6.11: the current phases have a designated contender that is not drawn yet. Its
+ * draw needs the hash of block `phaseBlock`: a contender's share in that block reverts
+ * `DesignationPending`, so contenders wait for a later block (the view shows the draw then).
+ */
+export function designationPending(hand: HandView): boolean {
+  return hand.designating === true && hand.designatedSeat === NONE;
+}
+
+type Candidate = { action: PlannedAction } | { wait: string };
+
+/**
+ * The action that fulfils one obligation, or why it cannot be sent. `manual` = the
+ * "Do it now" path: Auto reveal does not apply.
+ */
+function actionFor(input: PlannerInput, o: Obligation, manual: boolean): Candidate {
+  const { hand, tableId, local } = input;
+  const handId = hand.handId;
+  const kindName = enumName(ObligationKind, o.kind);
+  const base = { tableId, handId };
+
+  switch (o.kind) {
+    case ObligationKind.Action:
+      return { wait: 'your turn to bet (betting is always manual)' };
+
+    case ObligationKind.Key: {
+      const bad = keyGuard(hand, o.seat);
+      if (bad) return { wait: `Key obligation refused: ${bad}` };
+      if (!local.masterReady) return { wait: 'master secret not derived yet' };
+      return {
+        action: {
+          ...base,
+          type: 'submitKey',
+          seat: o.seat,
+          key: actionKey(tableId, handId, 'key', o.seat),
+          reason: 'KeyGen: submit hand key',
+        },
+      };
+    }
+
+    case ObligationKind.ShuffleRound: {
+      if (hand.state !== HandState.Shuffle) return { wait: 'ShuffleRound obligation outside Shuffle' };
+      const r = hand.shuffleRound;
+      const last = r === hand.n - 1;
+      if (r >= 1) {
+        switch (local.previousDeck) {
+          case 'loading':
+            return { wait: `loading the deck emitted in round ${r - 1}` };
+          case 'unavailable':
+            return { wait: `deck of round ${r - 1} not found in events` };
+          case 'mismatch':
+            return { wait: `no event deck of round ${r - 1} matches the deck chain (endpoint data?)` };
+          case 'valid':
+            break;
+        }
+      }
+      return {
+        action: {
+          ...base,
+          type: 'submitShuffle',
+          seat: o.seat,
+          round: r,
+          last,
+          key: actionKey(tableId, handId, 'shuffle', r),
+          reason: `Shuffle round ${r}${last ? ' (last)' : ''}`,
+        },
+      };
+    }
+
+    case ObligationKind.HoleShares:
+    case ObligationKind.StreetShares:
+    case ObligationKind.Release:
+    case ObligationKind.RunoutShares:
+    case ObligationKind.ShowdownReveal: {
+      const phase = phaseGate(hand, o.kind, o.seat);
+      if (phase) return { wait: phase };
+      if (o.kind === ObligationKind.ShowdownReveal && !manual && !input.switches.autoReveal) {
+        return { wait: 'showdown: choose Reveal or Muck (Auto reveal is off)' };
+      }
+      if (local.handKeyMatchesChain === null) return { wait: 'hand key not yet checked against the on-chain pk' };
+      if (!local.handKeyMatchesChain) return { wait: 'derived hand key does not match the on-chain pk: not sending shares' };
+      let cards = maskToIndices(o.cardMask);
+      // §6.7: in Runout step 1 (board) own hole-card shares are never sent, whatever the
+      // mask says; they follow in step 2 once the whole board is public.
+      if (o.kind === ObligationKind.RunoutShares && hand.runoutStep === 1) {
+        const ri = rosterIndexOf(hand, o.seat);
+        const own: number[] = ri === null ? [] : holeIndices(hand.n, ri);
+        cards = cards.filter((i) => !own.includes(i));
+        if (cards.length === 0) return { wait: 'Runout step 1: own hole shares only in step 2 (board first)' };
+      }
+      if (cards.length === 0 && o.kind === ObligationKind.ShowdownReveal) {
+        const ri = rosterIndexOf(hand, o.seat);
+        if (ri !== null) cards = holeIndices(hand.n, ri);
+      }
+      if (cards.length === 0) return { wait: `${kindName}: empty card mask` };
+      // THREAT_MODEL §4.5: never compute a share an honest chain cannot ask for (a forged
+      // obligation would otherwise extract a share of an own hole card).
+      const bad = shareGuard(hand, o.seat, o.kind, cards);
+      if (bad) return { wait: `${kindName} refused (inconsistent chain data): ${bad}` };
+      return {
+        action: {
+          ...base,
+          type: 'submitShares',
+          seat: o.seat,
+          kind: o.kind,
+          cards,
+          // A new deck (§9) may owe the same cards again: its generation keeps the keys apart.
+          key: actionKey(tableId, handId, kindName, o.seat, o.cardMask.toString(16), ...(hand.deckGen ? [`g${hand.deckGen}`] : [])),
+          reason: `${kindName}: ${cards.length} share(s) for deck ${cards.join(', ')}`,
+        },
+      };
+    }
+
+    case ObligationKind.Reencrypt: {
+      // PROTOCOL §9.2 step 1: every holder of the new deck, folded or not, in parallel.
+      const bad = reencryptGuard(hand, o.seat);
+      if (bad) return { wait: `Reencrypt refused (inconsistent chain data): ${bad}` };
+      if (local.handKeyMatchesChain === null) return { wait: 'hand key not yet checked against the on-chain pk' };
+      if (!local.handKeyMatchesChain) return { wait: 'derived hand key does not match the on-chain pk: not re-encrypting' };
+      return {
+        action: {
+          ...base,
+          type: 'submitReencrypt',
+          seat: o.seat,
+          deckGen: hand.deckGen,
+          key: actionKey(tableId, handId, 'reencrypt', hand.deckGen, o.seat),
+          reason: `New deck ${hand.deckGen}: re-encrypt the hole cards`,
+        },
+      };
+    }
+
+    case ObligationKind.RedealShuffle: {
+      // PROTOCOL §9.2 step 2: the seat's shuffle round of the new deck (players left in the pot).
+      const bad = redealGuard(hand, o.seat);
+      if (bad) return { wait: `RedealShuffle refused (inconsistent chain data): ${bad}` };
+      const r = hand.redealRound;
+      if (r >= 1) {
+        switch (local.previousDeck) {
+          case 'loading':
+            return { wait: `loading the deck emitted in round ${r - 1} of the new deck` };
+          case 'unavailable':
+            return { wait: `deck of round ${r - 1} of the new deck not found in events` };
+          case 'mismatch':
+            return { wait: `no event deck of round ${r - 1} of the new deck matches the deck chain (endpoint data?)` };
+          case 'valid':
+            break;
+        }
+      }
+      return {
+        action: {
+          ...base,
+          type: 'submitRedeal',
+          seat: o.seat,
+          deckGen: hand.deckGen,
+          round: r,
+          key: actionKey(tableId, handId, 'redeal', hand.deckGen, r),
+          reason: `New deck ${hand.deckGen}: round ${r}`,
+        },
+      };
+    }
+
+    case ObligationKind.Blind:
+    case ObligationKind.Open: {
+      // PROTOCOL §9.3: the candidates of the pass this seat (any holder, folded or not) has not
+      // covered yet. Blinds go in chunks (blindChunk) and the next one follows once a chunk is mined
+      // (the obligation shrinks); openings cover the whole pass at once (openChunk).
+      const blind = o.kind === ObligationKind.Blind;
+      if (hand.redealStep !== (blind ? RedealStep.Blind : RedealStep.Open)) return { wait: `${kindName}: not the current step of the exclusion` };
+      if (!blind) {
+        if (local.handKeyMatchesChain === null) return { wait: 'hand key not yet checked against the on-chain pk' };
+        if (!local.handKeyMatchesChain) return { wait: 'derived hand key does not match the on-chain pk: not opening' };
+      }
+      const owed = maskToIndices(o.cardMask);
+      if (owed.length === 0) return { wait: `${kindName}: empty candidate mask` };
+      const targets = exclusionTargetCount(hand);
+      const candidates = owed.slice(0, blind ? blindChunk(targets) : openChunk(targets));
+      const bad = exclusionGuard(hand, o.seat, o.kind, candidates);
+      if (bad) return { wait: `${kindName} refused (inconsistent chain data): ${bad}` };
+      return {
+        action: {
+          ...base,
+          type: blind ? 'submitBlinds' : 'submitOpenings',
+          seat: o.seat,
+          deckGen: hand.deckGen,
+          candidates,
+          key: actionKey(tableId, handId, blind ? 'blind' : 'open', hand.deckGen, hand.passStart, candidates.join('+')),
+          reason: `New deck ${hand.deckGen}: ${blind ? 'blind' : 'open'} candidate(s) ${candidates.join(', ')}`,
+        },
+      };
+    }
+
+    default:
+      return { wait: `unknown obligation kind ${o.kind}` };
+  }
+}
+
+/**
+ * Two phases in Reveal, Runout and Showdown (PROTOCOL §6, §6.11, `HandView.sharePhase`).
+ * Without a designated contender phase A holds the folded holders' releases and phase B the
+ * contenders' shares. With one (community cards, three or more contenders) phase A holds every
+ * other obligation and phase B the designated contender's shares; until it is drawn (the block
+ * after `phaseBlock`) no contender shares, since its share would revert `DesignationPending` and
+ * the designated one does not belong to phase A. `obligations()` lists only the current phase, so
+ * this is also a guard against mixing a snapshot with a stale obligation list. `seat`: the seat that
+ * owes (without it the designated contender cannot be told apart). Returns why an obligation must
+ * wait, or null.
+ */
+export function phaseGate(hand: HandView, kind: ObligationKind, seat?: number): string | null {
+  const phase = hand.sharePhase ?? 0;
+  if (phase === 0) return null;
+  if (kind === ObligationKind.Release) return phase === 2 ? 'phase B: releases belong to phase A' : null;
+  const community = kind === ObligationKind.StreetShares || (kind === ObligationKind.RunoutShares && hand.runoutStep === 1);
+  if (community && hand.designating) {
+    if (designationPending(hand)) {
+      return `designated contender not drawn yet: contender shares wait for a block after ${hand.phaseBlock} (§6.11)`;
+    }
+    if (seat === undefined) return null;
+    const designated = seat === hand.designatedSeat;
+    if (phase === 1 && designated) return 'designated contender: own shares wait for phase B (§6.11)';
+    if (phase === 2 && !designated) return 'phase B belongs to the designated contender (§6.11)';
+    return null;
+  }
+  if (
+    phase === 1 &&
+    (kind === ObligationKind.StreetShares || kind === ObligationKind.RunoutShares || kind === ObligationKind.ShowdownReveal)
+  ) {
+    return 'phase A: own shares wait for phase B (releases first)';
+  }
+  return null;
+}
+
+/**
+ * The client must stay online while seated in a hand that has not returned to `Idle`: a folded
+ * holder that was not released (a timeout fold) owes its release, and a failure gives every holder
+ * that has not failed, folded or not, a new deck to make and release (docs/CLIENT.md §4,
+ * PROTOCOL §9).
+ */
+export function stayOnlineRequired(hand: HandView, table: TableView, owner: Address): boolean {
+  const seat = mySeat(table, owner);
+  return seat !== null && hand.state !== HandState.Idle && rosterIndexOf(hand, seat) !== null;
+}
+
+function gate(local: LocalSecrets, a: PlannedAction, honourPaused: boolean): string | null {
+  if (local.pending.has(a.key)) return `${a.reason}: transaction pending`;
+  if (honourPaused && local.paused.has(a.key)) return `${a.reason}: paused after a failed transaction (use "Do it now")`;
+  return null;
+}
+
+// ------------------------------------------------------------------ public API
+
+export function plan(input: PlannerInput): PlanResult {
+  const { hand, table, obligations, identity, switches, local, tableId } = input;
+  const waiting: string[] = [];
+  if (switches.offline) return { action: null, waiting: ['Offline: this tab sends nothing'] };
+
+  const seat = mySeat(table, identity.owner);
+  if (switches.autoProtocol && seat !== null) {
+    for (const o of obligations) {
+      if (o.seat !== seat || o.fulfilled) continue;
+      const c = actionFor(input, o, false);
+      if ('wait' in c) {
+        waiting.push(c.wait);
+        continue;
+      }
+      const blocked = gate(local, c.action, true);
+      if (blocked) {
+        waiting.push(blocked);
+        continue;
+      }
+      return { action: c.action, waiting };
+    }
+  } else if (!switches.autoProtocol && seat !== null) {
+    const own = obligations.filter((o) => o.seat === seat && !o.fulfilled && o.kind !== ObligationKind.Action);
+    if (own.length) waiting.push(`Auto protocol is off: ${own.length} obligation(s) need "Do it now"`);
+    if (obligations.some((o) => o.seat === seat && !o.fulfilled && o.kind === ObligationKind.Action)) {
+      waiting.push('your turn to bet (betting is always manual)');
+    }
+  }
+
+  if (hand.state === HandState.Settle && switches.autoSettle) {
+    const a: PlannedAction = {
+      type: 'settle',
+      tableId,
+      handId: hand.handId,
+      key: actionKey(tableId, hand.handId, 'settle'),
+      reason: 'Settle: settle()',
+    };
+    const blocked = gate(local, a, true);
+    if (!blocked) return { action: a, waiting };
+    waiting.push(blocked);
+  }
+
+  if (hand.state === HandState.Idle && switches.autoStart) {
+    const ready = readySeatCount(table);
+    if (ready >= 2) {
+      const a: PlannedAction = {
+        type: 'startHand',
+        tableId,
+        handId: table.handId,
+        key: actionKey(tableId, table.handId, 'startHand'),
+        reason: `Idle with ${ready} ready seats: startHand()`,
+      };
+      const blocked = gate(local, a, true);
+      if (!blocked) return { action: a, waiting };
+      waiting.push(blocked);
+    } else {
+      waiting.push(`Auto start: ${ready} ready seat(s), need 2`);
+    }
+  }
+
+  const own = seat !== null && obligations.some((o) => o.seat === seat && !o.fulfilled);
+  if (switches.autoTimeout && input.now !== undefined && seat !== null) {
+    const live = hand.state !== HandState.Idle && hand.state !== HandState.Settle;
+    if (live && input.now > hand.deadline) {
+      if (own) {
+        waiting.push('deadline passed, but this seat still owes an obligation: never time out yourself');
+      } else {
+        const a: PlannedAction = {
+          type: 'timeout',
+          tableId,
+          handId: hand.handId,
+          key: actionKey(tableId, hand.handId, 'timeout', hand.deadline),
+          reason: 'deadline passed: timeout()',
+        };
+        const blocked = gate(local, a, true);
+        if (!blocked) return { action: a, waiting };
+        waiting.push(blocked);
+      }
+    }
+  }
+
+  if (switches.autoEvict && input.now !== undefined && seat !== null) {
+    const limit = BigInt(table.params.maxSitOutTime);
+    for (let s = 0; s < table.params.maxSeats; s++) {
+      const v = table.seats[s]!;
+      if (s === seat || v.status !== SeatStatus.SittingOut || v.sitOutSince + limit >= input.now) continue;
+      const a: PlannedAction = {
+        type: 'evict',
+        seat: s,
+        tableId,
+        handId: table.handId,
+        key: actionKey(tableId, table.handId, 'evict', s, v.sitOutSince),
+        reason: `seat ${s} sat out longer than ${limit} s: evict()`,
+      };
+      if (!gate(local, a, true)) return { action: a, waiting };
+    }
+  }
+
+  return { action: null, waiting };
+}
+
+// ------------------------------------------------------------------ next hand (PROTOCOL §6.10)
+
+/** States of the current hand in which the next one may be prepared (§6.10 "When"). */
+export function preparationWindow(hand: HandView): boolean {
+  return (
+    hand.handId > 0n &&
+    hand.state !== HandState.KeyGen &&
+    hand.state !== HandState.Shuffle &&
+    hand.state !== HandState.DealHole
+  );
+}
+
+/**
+ * The participants `startHand` would choose for the next hand if it ran now (PROTOCOL §5 rules 1
+ * to 5a, as HandLib), with the seats of the current hand that cannot play it removed: leaving, sitting
+ * out next, short of bond, or holding no chips once the hand ends (an all-in seat with an empty
+ * stack may bust). Seat indices, ascending. A guess: readiness may still change before `startHand`.
+ */
+export function predictNextRoster(hand: HandView, table: TableView): number[] {
+  const p = table.params;
+  const live = hand.state !== HandState.Idle;
+  const inHand = (s: number) => live && hand.players.some((x) => x.seat === s);
+  const ready: number[] = [];
+  for (let s = 0; s < p.maxSeats; s++) {
+    const v = table.seats[s]!;
+    if (v.status !== SeatStatus.Ready || v.leaveRequested || v.sitOutNext || v.bond < p.bond) continue;
+    // A seat of the hand in progress keeps its chips unless it is all-in with nothing behind.
+    if (v.stack === 0n && !(inHand(s) && !hand.players.find((x) => x.seat === s)!.allIn)) continue;
+    ready.push(s);
+  }
+  if (ready.length < 2) return [];
+  // While the hand runs, its blinds become the position history at settlement.
+  const hasHistory = live || table.hasHistory;
+  const lastBB = live ? hand.bbSeat : table.lastBBSeat;
+  if (!hasHistory) return ready;
+  const bb = ready.find((s) => s > lastBB) ?? ready[0]!;
+  const established = (s: number) => inHand(s) || table.seats[s]!.established;
+  const players = ready.filter((s) => s === bb || established(s));
+  if (players.length < 2) return ready;
+  // Rule 5a: posters join after the positions are set and take none of them. While a hand runs,
+  // its small blind becomes the last small-blind seat (a dead one is the table's last big blind,
+  // rule 5), and its big blind the last big-blind seat.
+  const lastSB = live ? (hand.sbSeat !== NONE ? hand.sbSeat : table.lastBBSeat) : table.lastSBSeat;
+  const { sb, button } = nextBlindSeats(players, bb, lastBB, lastSB);
+  const need = p.bigBlind + p.smallBlind;
+  const posters = ready.filter((s) => {
+    const v = table.seats[s]!;
+    return !players.includes(s) && s !== sb && s !== button && v.postToEnter === true && !v.established && v.strikes === 0 && v.stack >= need;
+  });
+  return [...players, ...posters].sort((a, b) => a - b);
+}
+
+/** Small-blind and button seats of the next hand (PROTOCOL §5 rules 4, 5 and the fresh start, as HandLib) once rules 1–3 left at least two `players`. */
+function nextBlindSeats(players: readonly number[], bb: number, lastBB: number, lastSB: number): { sb: number; button: number } {
+  if (players.length === 2) {
+    const other = players.find((s) => s !== bb)!;
+    return { sb: other, button: other };
+  }
+  if (lastSB === bb) {
+    const sb = previousIn(players, bb);
+    return { sb, button: previousIn(players, sb) };
+  }
+  return { sb: lastBB, button: lastSB };
+}
+
+/** First seat of `players` counter-clockwise from `seat` (descending, wrapping). */
+function previousIn(players: readonly number[], seat: number): number {
+  const below = players.filter((s) => s < seat);
+  return below.length ? below[below.length - 1]! : players[players.length - 1]!;
+}
+
+/**
+ * The preparation of the next hand this seat would do now, or why not (PROTOCOL §6.10):
+ * its key, then — once every key is in — its shuffle round in roster order. Asked only when `plan`
+ * finds nothing to send: an obligation always comes first. Nothing here is an obligation; a step
+ * that cannot be made is skipped, and `startHand` starts whatever is missing the normal way.
+ */
+export function planNext(input: PlannerInput & { next: NextHandView | undefined }): PlanResult {
+  const { hand, table, next, identity, switches, local, tableId } = input;
+  const none = (why?: string): PlanResult => ({ action: null, waiting: why ? [why] : [] });
+  if (switches.offline || !switches.autoProtocol || switches.prepareNext === false) return none();
+  if (!next || !preparationWindow(hand)) return none();
+  const seat = mySeat(table, identity.owner);
+  const ri = seat === null ? null : rosterIndexOf(hand, seat);
+  if (seat === null || ri === null) return none();
+  if (!local.masterReady) return none('next hand: master secret not derived yet');
+  const roster = hand.players.map((p) => p.seat);
+  const predicted = predictNextRoster(hand, table);
+  if (predicted.join(',') !== roster.join(',')) return none('next hand: other players expected, not prepared');
+  const nextHandId = hand.handId + 1n;
+  const base = { tableId, handId: hand.handId };
+  const open = next.handId === nextHandId && next.fingerprintMatches && next.roster.join(',') === roster.join(',');
+  const candidate = (a: PlannedAction): PlanResult => {
+    const blocked = gate(local, a, true);
+    return blocked ? none(blocked) : { action: a, waiting: [] };
+  };
+  if (!open || (next.keyMask & (1 << ri)) === 0) {
+    return candidate({
+      ...base,
+      type: 'submitNextKey',
+      seat,
+      nextHandId,
+      key: actionKey(tableId, nextHandId, 'nextKey', seat),
+      reason: `next hand ${nextHandId}: prepare the hand key`,
+    });
+  }
+  const n = roster.length;
+  if (next.keyMask !== (1 << n) - 1) return none('next hand: waiting for the other keys');
+  if (next.ready || next.round > ri) return none();
+  if (next.round < ri) return none(`next hand: waiting for prepared round ${next.round}`);
+  if (ri >= 1) {
+    const st = local.nextDeck ?? 'loading';
+    if (st === 'loading') return none(`next hand: loading the deck of prepared round ${ri - 1}`);
+    if (st === 'unavailable') return none(`next hand: deck of prepared round ${ri - 1} not found in events`);
+    if (st === 'mismatch') return none(`next hand: no event deck of prepared round ${ri - 1} matches the deck chain`);
+  }
+  const last = ri === n - 1;
+  return candidate({
+    ...base,
+    type: 'submitNextShuffle',
+    seat,
+    nextHandId,
+    round: ri,
+    last,
+    key: actionKey(tableId, nextHandId, 'nextShuffle', ri),
+    reason: `next hand ${nextHandId}: prepare shuffle round ${ri}`,
+  });
+}
+
+/** Preparation of the next hand: optional work (no obligation, no deadline). */
+export function isPreparation(a: PlannedAction): boolean {
+  return a.type === 'submitNextKey' || a.type === 'submitNextShuffle';
+}
+
+/** Permissionless triggers (startHand, settle, timeout, evict): several clients may race. */
+export function isTrigger(a: PlannedAction): boolean {
+  return a.type === 'startHand' || a.type === 'settle' || a.type === 'timeout' || a.type === 'evict';
+}
+
+/**
+ * The seat that sends `settle` / `startHand` at once (docs/CLIENT.md §4): the roster seat at
+ * index `handId mod n` of the current (or, in `Idle`, the last) hand. Every other client waits as
+ * a backup (`triggerWaitMs`), so a table does not pay the random wait of the trigger rule on
+ * every hand, and one absent seat costs only the backup wait.
+ */
+export function designatedTrigger(hand: HandView, seat: number | null): boolean {
+  if (seat === null || hand.players.length === 0) return false;
+  const i = Number(hand.handId % BigInt(hand.players.length));
+  return hand.players[i]!.seat === seat;
+}
+
+/**
+ * Wait before a permissionless trigger (CLIENT §4 trigger rule): none for the designated seat's
+ * `settle` / `startHand`, otherwise 1 s plus a random 0–2 s (the backup), and the random 0–3 s of
+ * the trigger rule for `timeout` and `evict`.
+ */
+export function triggerWaitMs(a: PlannedAction, hand: HandView, seat: number | null): number {
+  if (a.type === 'settle' || a.type === 'startHand') return designatedTrigger(hand, seat) ? 0 : 1000 + triggerDelayMs(undefined, 2000);
+  return triggerDelayMs();
+}
+
+/**
+ * docs/CLIENT.md §4 trigger rule: wait a random 0..maxMs (default 3 s) before a trigger, then
+ * re-read the state and simulate the call (sendContractTx simulates first) and send only if valid.
+ */
+export function triggerDelayMs(rng: { bytes(n: number): Uint8Array } = { bytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)) }, maxMs = 3000): number {
+  const b = rng.bytes(4);
+  return Math.floor((((b[0]! << 24) >>> 0) + (b[1]! << 16) + (b[2]! << 8) + b[3]!) / 2 ** 32 * (maxMs + 1));
+}
+
+/**
+ * "Do it now" for one of the tab's own obligations: ignores Auto protocol, Auto reveal
+ * and the paused state, but never sends while Offline or while the same action is pending.
+ */
+export function planForObligation(input: PlannerInput, o: Obligation): PlanResult {
+  if (input.switches.offline) return { action: null, waiting: ['Offline: this tab sends nothing'] };
+  const seat = mySeat(input.table, input.identity.owner);
+  if (seat === null || o.seat !== seat) return { action: null, waiting: ['not this tab\'s obligation'] };
+  if (o.fulfilled) return { action: null, waiting: ['already fulfilled'] };
+  const c = actionFor(input, o, true);
+  if ('wait' in c) return { action: null, waiting: [c.wait] };
+  const blocked = gate(input.local, c.action, false);
+  return blocked ? { action: null, waiting: [blocked] } : { action: c.action, waiting: [] };
+}

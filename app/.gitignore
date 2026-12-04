@@ -1,0 +1,5 @@
+dist/
+screenshots/
+node_modules/
+.dev/
+e2e-results/

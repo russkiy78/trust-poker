@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: UNLICENSED */
+/* Minimal plain layout for the test UI (TEST_UI.md §4: text, tables, buttons). */
+:root {
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #d2d2d7;
+  --bg: #ffffff;
+  --panel: #f5f5f7;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+  --bad: #cf222e;
+  --me: #fff8c5;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--fg);
+  background: var(--bg);
+}
+body { margin: 0; }
+main { padding: 8px 16px 32px; }
+h2 { font-size: 18px; margin: 12px 0 6px; }
+h3 { font-size: 15px; margin: 14px 0 6px; }
+h4 { font-size: 13px; margin: 10px 0 4px; }
+table { border-collapse: collapse; }
+th, td { border-bottom: 1px solid var(--line); padding: 3px 8px; text-align: left; white-space: nowrap; }
+th { font-weight: 600; }
+button { margin: 1px 2px; padding: 2px 8px; }
+button.link { background: none; border: none; color: #0969da; padding: 0; cursor: pointer; }
+input[type='number'] { width: 7em; }
+pre { max-height: 360px; overflow: auto; background: var(--panel); padding: 6px; font-size: 12px; }
+code, .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.app-header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.app-header .brand { font-weight: 700; color: inherit; text-decoration: none; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.switches { display: flex; flex-wrap: wrap; gap: 14px; }
+.columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; }
+tr.me { background: var(--me); }
+.cards span { display: inline-block; min-width: 2.6em; margin-right: 6px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 16px; }
+.betting { background: var(--me); padding: 4px 8px; }
+.log ol { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+.log li { border-bottom: 1px dotted var(--line); padding: 1px 0; }
+.log .log-error, .log .failed, .log .reverted { color: var(--bad); }
+.log .success { color: var(--ok); }
+.dev { background: var(--panel); padding: 4px 10px 10px; margin-top: 12px; }
+.log .harmless { color: var(--muted); }

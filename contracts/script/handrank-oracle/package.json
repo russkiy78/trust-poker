@@ -1,0 +1,9 @@
+{
+  "name": "@trust-poker/handrank-oracle",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Test-only oracle: ranks Hold'em situations with pokersolver for test/lib/HandRank.t.sol",
+  "devDependencies": {
+    "pokersolver": "2.1.4"
+  }
+}

@@ -1,0 +1,92 @@
+name: CI
+
+# Runs only when started by hand: Actions -> CI -> Run workflow, or `gh workflow run CI --ref <branch>`.
+# The same checks run locally (`make test`, contracts/script/check-*.sh).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install pinned tools
+        run: bash scripts/install-tools.sh
+      - name: Build (sizes)
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd contracts && forge build --sizes
+      - name: Format check
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd contracts && forge fmt --check
+      - name: Test
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd contracts && FOUNDRY_PROFILE=ci forge test
+      - name: Generated code, scenario coverage, sizes, gas tests
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd contracts
+          node script/gen-card-table.mjs --check
+          bash script/check-scenarios.test.sh
+          bash script/check-scenarios.sh 6
+          bash script/check-sizes.sh
+          FOUNDRY_PROFILE=gas forge test
+
+  core:
+    name: Client core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools
+        run: bash scripts/install-tools.sh
+      - name: npm ci, typecheck, unit tests (real Σ proofs and shuffle rounds)
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd client/core && npm ci && npm run typecheck && npm test
+
+  # web/, app/ and bots/ consume client/core as source through a file: dependency (an npm symlink).
+  # Its imports (viem, @noble/hashes, vite, ...) resolve from client/core/node_modules, which
+  # `npm ci` in the consumer does not fill, so every client job installs the core first.
+  web:
+    name: Web (test UI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools
+        run: bash scripts/install-tools.sh
+      - name: client/core npm ci, typecheck
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd client/core && npm ci && npm run typecheck
+      - name: npm ci, typecheck, unit tests (incl. client/core), build
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd web && npm ci && npm run typecheck && npm test && npm run build
+
+  app:
+    name: Beta client (app, bots)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools
+        run: bash scripts/install-tools.sh
+      - name: client/core npm ci
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd client/core && npm ci
+      - name: app npm ci, typecheck, tests, build
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd app && npm ci && npm run typecheck && npm test && npm run build
+      - name: bots npm ci, typecheck, tests
+        run: |
+          export PATH="$PWD/.tools/bin:$PATH"
+          cd bots && npm ci && npm run typecheck && npm test

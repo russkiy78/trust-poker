@@ -1,0 +1,621 @@
+// SPDX-License-Identifier: UNLICENSED
+// Executor argument building with the in-thread prover (real Σ proofs and shuffle rounds): the call
+// layouts of PROTOCOL §6, the deck-chain guard, the shuffle rounds prepared ahead, the local
+// guards of THREAT_MODEL §4.5, and the steps of a new deck after a community failure (§9).
+import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
+import { describe, expect, it } from 'vitest';
+import { iTrustPokerAbi } from '../chain/abi/ITrustPoker';
+import type { CardSnapshot } from '../chain/source';
+import { defaultParams, mockHand, mockTable } from '../chain/mock';
+import { Action, BotKind, HandState, ObligationKind, RedealStep, Street, type ChainPoint, type HandView, type RedealView, type ShareBatch, type TableView } from '../chain/types';
+import { D0, O, type Point } from '../protocol/constants';
+import { crypto, fromChainPoint, toChainPoint } from '../protocol/crypto';
+import { proofContext } from '../protocol/ctx';
+import { deckToChain, initialDeck } from '../protocol/deck';
+import { checkKeyProof, type ChainKeyProof } from '../protocol/keyproof';
+import { randomScalar } from '../protocol/random';
+import { checkBlinds, checkOpenings, checkReencryption, exclusionDifferences, exclusionTargets, reencryptHoleCards, type ChainBlindProof, type ChainReencProof } from '../protocol/redeal';
+import { checkShareBatch, type ChainDleqProof } from '../protocol/shares';
+import { checkShuffle, deckHashOfChain, prepareShuffle, proveShuffle } from '../protocol/shuffle';
+import { LocalProver } from '../prover/local';
+import type { JobKind, Prover, ProverJob } from '../prover/types';
+import { ShufflePrecomputer, prepareRounds, roundKeyFor } from './precompute';
+import type { CriticalInputs } from '../chain/quorum';
+import { BlockedActionError, buildCall, buildFoldCall, buildJoinCall, buildShuffleCall, isBenignRace, type ExecutorContext } from './executor';
+import { handKeyCheck, previousDeck, redealRoundEvents, shuffleRoundEvents } from './local';
+
+const c = crypto();
+const TABLE = { chainId: 31337n, core: '0x5FbDB2315678afecb367f032d93F642f64180aa3' as const, owner: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266' as const };
+
+/** The in-thread prover, recording the job kinds it ran. */
+function recProver(fail?: (kind: JobKind) => boolean): Prover & { calls: JobKind[] } {
+  const local = new LocalProver();
+  const calls: JobKind[] = [];
+  return {
+    calls,
+    run<J extends ProverJob>(job: J) {
+      calls.push(job.kind);
+      if (fail?.(job.kind)) return Promise.reject(new Error('worker crashed'));
+      return local.run(job);
+    },
+  };
+}
+
+/** A table view whose seats 0..n-1 have distinct owners. */
+function tableWith(n: number): TableView {
+  const owners = Array.from({ length: n }, (_, i) => `0x${(0xa1 + i).toString(16).padStart(40, '0')}` as const);
+  return mockTable(owners, {}, defaultParams({ maxSeats: Math.max(2, n) }));
+}
+
+function shuffleHand(n: number, over: Partial<HandView> = {}) {
+  const J = c.mulG(randomScalar());
+  const hand = mockHand(HandState.Shuffle, Array.from({ length: n }, (_, i) => i), { J: toChainPoint(J), deckChain: D0, shuffleRound: 0, ...over });
+  const tableView = tableWith(n);
+  return { J, hand, tableView };
+}
+
+const shuffleCtx = (tableView: TableView, tableId: bigint, handId: bigint, seat: number) =>
+  proofContext({ domain: 'shuffle', chainId: TABLE.chainId, core: TABLE.core, tableId, handId, seat, owner: tableView.seats[seat]!.owner });
+
+describe('shuffle calls (PROTOCOL §2.4, §6.2)', () => {
+  it('round 0: submitShuffle(tableId, deckIn = deck_0, deckOut, proof) with a valid proof for the seat\'s context', async () => {
+    const { J, hand, tableView } = shuffleHand(3);
+    const prover = recProver();
+    const call = await buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView }, 5n, 0, false);
+    expect(call.functionName).toBe('submitShuffle');
+    const [tableId, deckIn, deckOut, proof] = call.args as [bigint, ChainPoint[], ChainPoint[], `0x${string}`];
+    expect(tableId).toBe(5n);
+    expect(deckHashOfChain(deckIn)).toBe(D0);
+    expect(deckOut).toHaveLength(104);
+    expect((proof.length - 2) / 2).toBe(6272);
+    expect(checkShuffle(shuffleCtx(tableView, 5n, hand.handId, 0), J, deckIn, deckOut, proof)).toBe(true);
+    expect(checkShuffle(shuffleCtx(tableView, 5n, hand.handId, 1), J, deckIn, deckOut, proof)).toBe(false);
+    // Without a precomputer the round prepares its deck-independent part first.
+    expect(prover.calls).toEqual(['shufflePrep', 'shuffle']);
+  });
+
+  it('last round: submitShuffleLast from the previous deck', async () => {
+    const { J, hand: h0, tableView } = shuffleHand(2);
+    const prev = proveShuffle(shuffleCtx(tableView, 5n, h0.handId, 0), deckToChain(initialDeck(c)), prepareShuffle(J)).deck;
+    const hand = { ...h0, shuffleRound: 1, deckChain: deckHashOfChain(prev) };
+    const call = await buildShuffleCall({ crypto: c, prover: recProver(), hand, table: TABLE, tableView, previousDeck: prev }, 5n, 1, true);
+    expect(call.functionName).toBe('submitShuffleLast');
+    expect(call.args[1]).toEqual(prev);
+    expect(checkShuffle(shuffleCtx(tableView, 5n, hand.handId, 1), J, prev, call.args[2] as ChainPoint[], call.args[3] as `0x${string}`)).toBe(true);
+    await expect(buildShuffleCall({ crypto: c, prover: recProver(), hand, table: TABLE, tableView, previousDeck: prev }, 5n, 1, false)).rejects.toThrow(/last/);
+  });
+
+  it('refuses an input deck that does not hash to the deck chain, without consuming a prepared round', async () => {
+    const { hand, tableView } = shuffleHand(2, { deckChain: `0x${'12'.repeat(32)}` });
+    const prover = recProver();
+    await expect(buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView }, 1n, 0, false)).rejects.toThrow(/deck chain/);
+    expect(prover.calls).toHaveLength(0);
+  });
+
+  it('uses the round prepared ahead: only the deck-dependent part in the turn, each prepared round once', async () => {
+    const { hand, tableView } = shuffleHand(3);
+    const prover = recProver();
+    const rounds = new ShufflePrecomputer(prover);
+    const key = roundKeyFor(hand, 5n, hand.players[0]!.seat)!;
+    rounds.prepare(roundKeyFor(hand, 5n, hand.players[2]!.seat)!); // another seat's round is not used for round 0
+    rounds.prepare(key);
+    rounds.prepare(key); // idempotent
+    expect(rounds.has(key)).toBe(true);
+    await buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView, rounds }, 5n, 0, false);
+    expect(prover.calls).toEqual(['shufflePrep', 'shufflePrep', 'shuffle']);
+    expect(rounds.has(key)).toBe(false); // taken once
+    // A retry of the round draws a new one.
+    await buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView, rounds }, 5n, 0, false);
+    expect(prover.calls.slice(3)).toEqual(['shufflePrep', 'shuffle']);
+  });
+
+  it('a taken round is not prepared again while it runs; the next hand drops the tombstone', async () => {
+    const { hand, tableView } = shuffleHand(3, { handId: 3n });
+    const prover = recProver();
+    const rounds = new ShufflePrecomputer(prover);
+    const seats = hand.players.map((p) => p.seat);
+    prepareRounds(rounds, hand, 5n, seats);
+    const call = buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView, rounds }, 5n, 0, false);
+    prepareRounds(rounds, hand, 5n, seats); // the snapshot loop while round 0 runs
+    prepareRounds(rounds, hand, 5n, seats);
+    await call;
+    expect(prover.calls).toEqual(['shufflePrep', 'shufflePrep', 'shufflePrep', 'shuffle']);
+    const next = { ...hand, handId: 4n };
+    prepareRounds(rounds, next, 5n, [seats[0]!]);
+    expect(rounds.has(roundKeyFor(next, 5n, seats[0]!)!)).toBe(true);
+    expect(rounds.has(roundKeyFor(hand, 5n, seats[1]!)!)).toBe(false);
+  });
+
+  it('a failed background preparation is replaced by a fresh one in the turn', async () => {
+    const { hand, tableView } = shuffleHand(2);
+    let failures = 1;
+    const prover = recProver((k) => k === 'shufflePrep' && failures-- > 0);
+    const rounds = new ShufflePrecomputer(prover);
+    rounds.prepare(roundKeyFor(hand, 1n, hand.players[0]!.seat)!);
+    const call = await buildShuffleCall({ crypto: c, prover, hand, table: TABLE, tableView, rounds }, 1n, 0, false);
+    expect(call.functionName).toBe('submitShuffle');
+    expect(rounds.stats.failed).toBe(1);
+  });
+
+  it('roundKeyFor: only in Shuffle, only for rounds not yet submitted; retain drops other hands', () => {
+    const { hand: base } = shuffleHand(3, { handId: 7n, shuffleRound: 1 });
+    const seats = base.players.map((p) => p.seat);
+    expect(roundKeyFor(base, 1n, seats[0]!)).toBeNull();
+    expect(roundKeyFor(base, 1n, seats[1]!)).not.toBeNull();
+    expect(roundKeyFor(base, 1n, seats[2]!)?.handId).toBe(7n);
+    expect(roundKeyFor(base, 1n, 8)).toBeNull();
+    expect(roundKeyFor({ ...base, state: HandState.KeyGen }, 1n, seats[2]!)).toBeNull();
+    const rounds = new ShufflePrecomputer(recProver());
+    rounds.prepare(roundKeyFor(base, 1n, seats[2]!)!);
+    rounds.retain([{ tableId: 1n, handId: 8n }]);
+    expect(rounds.has(roundKeyFor(base, 1n, seats[2]!)!)).toBe(false);
+  });
+});
+
+describe('previous deck from ShuffleRound events (§6.2)', () => {
+  function shuffleLog(handId: bigint, round: number, deck: ChainPoint[]): Log {
+    const topics = encodeEventTopics({ abi: iTrustPokerAbi, eventName: 'ShuffleRound', args: { tableId: 1n, handId, round } });
+    const data = encodeAbiParameters(
+      [{ type: 'tuple[104]', components: [{ name: 'xHi', type: 'uint256' }, { name: 'xLo', type: 'uint256' }, { name: 'yHi', type: 'uint256' }, { name: 'yLo', type: 'uint256' }] }],
+      [deck as never],
+    );
+    return { topics, data } as unknown as Log;
+  }
+
+  it('valid when the event deck hashes to the deck chain; mismatch; unavailable', () => {
+    const J = c.mulG(randomScalar());
+    const d1 = proveShuffle(`0x${'00'.repeat(32)}`, deckToChain(initialDeck(c)), prepareShuffle(J)).deck;
+    const events = shuffleRoundEvents([shuffleLog(4n, 0, d1)]);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.deck).toEqual(d1);
+    const hand = mockHand(HandState.Shuffle, [0, 1, 2], { handId: 4n, shuffleRound: 1, deckChain: deckHashOfChain(d1) });
+    expect(previousDeck(hand, events)).toEqual({ status: 'valid', deck: d1 });
+    expect(previousDeck({ ...hand, deckChain: D0 }, events).status).toBe('mismatch');
+    expect(previousDeck({ ...hand, handId: 5n }, events).status).toBe('unavailable');
+    expect(previousDeck({ ...hand, shuffleRound: 0 }, events).status).toBe('valid');
+  });
+});
+
+describe('keys, shares and the local guards', () => {
+  const base = { key: 'k', tableId: 2n, handId: 1n, reason: '' };
+  const ctx0 = () => ({ crypto: c, prover: recProver(), hand: mockHand(HandState.KeyGen, [0, 1]) });
+
+  it('startHand / settle; benign races', async () => {
+    expect(await buildCall(ctx0(), { ...base, type: 'startHand' })).toEqual({ functionName: 'startHand', args: [2n] });
+    expect(await buildCall(ctx0(), { ...base, type: 'settle' })).toEqual({ functionName: 'settle', args: [2n] });
+    expect(isBenignRace({ ...base, type: 'settle' }, 'WrongState')).toBe(true);
+    expect(isBenignRace({ ...base, type: 'settle' }, 'InvalidProof')).toBe(false);
+    // PROTOCOL §6.11: a share sent in the block that opened the phases; the next one draws.
+    expect(isBenignRace({ ...base, type: 'submitShares', seat: 0, kind: ObligationKind.StreetShares, cards: [5] }, 'DesignationPending')).toBe(true);
+    expect(isBenignRace({ ...base, type: 'submitShares', seat: 0, kind: ObligationKind.StreetShares, cards: [5] }, 'InvalidProof')).toBe(false);
+  });
+
+  it('without a hand key, key and share actions are blocked', async () => {
+    await expect(buildCall({ ...ctx0(), table: TABLE }, { ...base, type: 'submitKey', seat: 0 })).rejects.toBeInstanceOf(BlockedActionError);
+    await expect(buildCall(ctx0(), { ...base, type: 'submitShares', seat: 0, kind: 2, cards: [1] })).rejects.toBeInstanceOf(BlockedActionError);
+  });
+
+  it('submitKey(tableId, pk, key proof) with a hand-domain ctx of the owner', async () => {
+    const sk = randomScalar();
+    const hand = mockHand(HandState.KeyGen, [0, 3], { handId: 6n });
+    const call = await buildCall({ crypto: c, prover: recProver(), hand, handKey: { sk, pk: c.mulG(sk) }, table: TABLE }, { ...base, type: 'submitKey', seat: 3 });
+    expect(call.functionName).toBe('submitKey');
+    expect(call.args).toHaveLength(3);
+    expect(call.args[1]).toEqual(toChainPoint(c.mulG(sk)));
+    const proof = call.args[2] as ChainKeyProof;
+    expect(checkKeyProof(proofContext({ domain: 'hand', ...TABLE, tableId: 2n, handId: 6n, seat: 3 }), c.mulG(sk), proof)).toBe(true);
+    expect(checkKeyProof(proofContext({ domain: 'hand', ...TABLE, tableId: 2n, handId: 6n, seat: 0 }), c.mulG(sk), proof)).toBe(false);
+  });
+
+  it('submitShares: 16 hole cards of nine players in one batch, d = sk·c1, proof valid', async () => {
+    const sk = randomScalar();
+    const prover = recProver();
+    const c1 = new Map(Array.from({ length: 26 }, (_, i) => [i, c.mulG(BigInt(i + 100))] as const));
+    const others = Array.from({ length: 18 }, (_, i) => i).filter((i) => i !== 0 && i !== 9);
+    const call = await buildCall(
+      { crypto: c, prover, hand: mockHand(HandState.DealHole, [0, 1, 2, 3, 4, 5, 6, 7, 8]), handKey: { sk, pk: c.mulG(sk) }, readC1: async (i) => c1.get(i)! },
+      { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.HoleShares, cards: others },
+    );
+    const batches = call.args[1] as ShareBatch[];
+    expect(batches.map((b) => b.cards.length)).toEqual([16]);
+    expect(prover.calls).toEqual(['shares']);
+    expect(batches[0]!.d[0]).toEqual(toChainPoint(c.mul(c1.get(1)!, sk)));
+    expect(checkShareBatch(c.mulG(sk), others.map((i) => c1.get(i)!), batches[0]!)).toBe(true);
+  });
+
+  describe('THREAT_MODEL §4.5: no share of an own hole card outside the showdown', () => {
+    const sk = 777n;
+    const c1 = () => new Map<number, Point>(Array.from({ length: 14 }, (_, i) => [i, c.mulG(BigInt(i + 100))] as const));
+    const ctx = (hand: HandView, read: Map<number, Point>, over: Partial<ExecutorContext> = {}): ExecutorContext => ({
+      crypto: c,
+      prover: recProver(),
+      hand,
+      handKey: { sk, pk: c.mulG(sk) },
+      readC1: async (i) => read.get(i)!,
+      ...over,
+    });
+
+    it('refuses own hole indices in DealHole', async () => {
+      await expect(
+        buildCall(ctx(mockHand(HandState.DealHole, [0, 1]), c1()), { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.HoleShares, cards: [1, 2] }),
+      ).rejects.toThrow(/refused/);
+    });
+
+    it('refuses an own hole card read under another index (forged card().c1)', async () => {
+      const read = c1();
+      read.set(1, read.get(0)!);
+      await expect(
+        buildCall(ctx(mockHand(HandState.DealHole, [0, 1]), read), { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.HoleShares, cards: [1, 3] }),
+      ).rejects.toThrow(/own hole card/);
+      const own = [read.get(0)!, read.get(2)!];
+      const liar = c1();
+      liar.set(0, c.mulG(999n));
+      liar.set(1, own[0]!);
+      await expect(
+        buildCall(ctx(mockHand(HandState.DealHole, [0, 1]), liar, { ownHoleC1: own }), { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.HoleShares, cards: [1, 3] }),
+      ).rejects.toThrow(/own hole card/);
+    });
+
+    it('refuses a forged showdown reveal mid-hand and an identity c1', async () => {
+      await expect(
+        buildCall(ctx(mockHand(HandState.Bet, [0, 1]), c1()), { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.ShowdownReveal, cards: [0, 2] }),
+      ).rejects.toThrow(/refused/);
+      const read = c1();
+      read.set(5, c.O);
+      await expect(
+        buildCall(ctx(mockHand(HandState.Reveal, [0, 1]), read), { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.StreetShares, cards: [5, 6, 7] }),
+      ).rejects.toThrow(/not a valid deck point/);
+    });
+
+    it('reveals own hole cards at the showdown, after the quorum confirmed them', async () => {
+      const seen: unknown[] = [];
+      const call = await buildCall(
+        ctx(mockHand(HandState.Showdown, [0, 1]), c1(), { confirmInputs: async (x) => void seen.push(x) }),
+        { ...base, type: 'submitShares', seat: 0, kind: ObligationKind.ShowdownReveal, cards: [0, 2] },
+      );
+      expect(call.functionName).toBe('submitShares');
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ obligation: { seat: 0, kind: ObligationKind.ShowdownReveal }, cards: [{ index: 0 }, { index: 2 }] });
+    });
+
+    it('a failed quorum check stops the computation before any share', async () => {
+      const prover = recProver();
+      await expect(
+        buildCall(ctx(mockHand(HandState.Reveal, [0, 1]), c1(), { prover, confirmInputs: async () => Promise.reject(new Error('not confirmed')) }), {
+          ...base,
+          type: 'submitShares',
+          seat: 0,
+          kind: ObligationKind.StreetShares,
+          cards: [5, 6, 7],
+        }),
+      ).rejects.toThrow(/not confirmed/);
+      expect(prover.calls).toHaveLength(0);
+    });
+
+    it('a fold names its turn and releases exactly the unrevealed community cards', async () => {
+      const hand = mockHand(HandState.Bet, [0, 1], { handId: 9n, street: Street.Flop, currentBet: 40n, toAct: 0, board: [17, 30, 44, 0, 0] });
+      const call = await buildFoldCall(ctx(hand, c1()), 2n, 0);
+      expect(call.args.slice(0, 6)).toEqual([2n, 9n, 1, 40n, Action.Fold, 0n]);
+      expect((call.args[6] as ShareBatch[]).flatMap((b) => b.cards)).toEqual([9, 11]);
+      await expect(buildFoldCall(ctx({ ...hand, toAct: 1 }, c1()), 2n, 0)).rejects.toThrow(/turn/);
+    });
+
+    it('a fold releases the current deck: after a new deck its cards (§6.5, §9)', async () => {
+      // The community cards of the new deck replaced those of the first deck at the same indices.
+      const hand = mockHand(HandState.Bet, [0, 1, 2], { handId: 9n, street: Street.Turn, toAct: 0, deckGen: 1, board: [17, 30, 44, 9, 0] });
+      const fresh = c1();
+      fresh.set(13, c.mulG(4242n));
+      const call = await buildFoldCall(ctx(hand, fresh), 2n, 0);
+      const [batch] = call.args[6] as ShareBatch[];
+      expect(batch!.cards).toEqual([13]);
+      expect(batch!.d[0]).toEqual(toChainPoint(c.mul(c.mulG(4242n), sk)));
+      // A seat that holds no share of the current deck folds without a release.
+      const noShare = { ...hand, players: hand.players.map((p) => (p.seat === 0 ? { ...p, holder: false } : p)) };
+      expect((await buildFoldCall(ctx(noShare, fresh), 2n, 0)).args[6]).toEqual([]);
+    });
+  });
+
+  it('hand-key check', () => {
+    const pk = c.mulG(5n);
+    const hand = mockHand(HandState.DealHole, [0, 1]);
+    const withPk = { ...hand, players: hand.players.map((p, i) => (i === 0 ? { ...p, pk: toChainPoint(pk) } : p)) };
+    expect(handKeyCheck(withPk, 0, pk)).toBe(true);
+    expect(handKeyCheck(withPk, 0, c.mulG(6n))).toBe(false);
+    expect(handKeyCheck(withPk, null, pk)).toBeNull();
+    expect(handKeyCheck(mockHand(HandState.KeyGen, [0, 1], { players: [] }), 0, pk)).toBeNull();
+  });
+});
+
+describe('join (direct mode)', () => {
+  it('join(tableId, seat, buyIn, botKind, inviteSig, zero grant, empty grantSig)', async () => {
+    const join = iTrustPokerAbi.find((x) => x.type === 'function' && x.name === 'join') as { inputs: readonly unknown[] };
+    expect(join.inputs).toHaveLength(7);
+    const call = await buildJoinCall({ crypto: c, prover: recProver() }, { tableId: 4n, seat: 2, buyIn: 100n, inviteSig: '0x' });
+    expect(call.functionName).toBe('join');
+    expect(call.args).toHaveLength(7);
+    expect(call.args.slice(0, 5)).toEqual([4n, 2, 100n, BotKind.None, '0x']);
+    expect(call.args[5]).toEqual({ owner: '0x0000000000000000000000000000000000000000', session: '0x0000000000000000000000000000000000000000', tableId: 0n, maxLock: 0n, expiry: 0n, salt: 0n });
+    expect(call.args[6]).toBe('0x');
+  });
+
+  it('a bot declares its kind (PROTOCOL §4.2)', async () => {
+    const call = await buildJoinCall({ crypto: c, prover: recProver() }, { tableId: 4n, seat: 1, buyIn: 100n, botKind: BotKind.Strong, inviteSig: '0x' });
+    expect(call.args[3]).toBe(BotKind.Strong);
+  });
+});
+
+describe('new deck after a community failure (PROTOCOL §9)', () => {
+  const base = { key: 'k', tableId: 3n, handId: 4n, reason: '' };
+  const n = 4;
+  const sk = Array.from({ length: n }, () => randomScalar());
+  const pk = sk.map((k) => c.mulG(k));
+  const J0 = pk.reduce((a, b) => c.add(a, b), c.O);
+  // Seat 3 folded before the failure, seat 1 failed: seats 0, 2 and 3 hold the new deck (the folded
+  // seat too, §9.1); seats 0 and 2, the players left in the pot, shuffle it.
+  const J = c.add(c.add(pk[0]!, pk[2]!), pk[3]!);
+  const tableView = tableWith(n);
+  const board = [17, 30, 44, 0, 0];
+  // First-deck hole cards (deck index → card id): roster i holds indices i and i + n.
+  const holeIds = new Map([[0, 12], [4, 40], [1, 2], [5, 3], [2, 7], [6, 51], [3, 20], [7, 21]]);
+  const cards = new Map<number, CardSnapshot>();
+  for (const [index, id] of holeIds) {
+    const owner = index % n;
+    const rho = randomScalar();
+    const c1 = c.mulG(rho);
+    const acc = [0, 1, 2, 3].filter((j) => j !== owner).reduce((a, j) => c.add(a, c.mul(c1, sk[j]!)), c.O);
+    cards.set(index, {
+      c1: toChainPoint(c1),
+      c2: toChainPoint(c.add(c.mulG(BigInt(id)), c.mul(J0, rho))),
+      acc: toChainPoint(acc),
+      mask: 0b1111 & ~(1 << owner),
+      cardId: 0,
+    });
+  }
+  const hole = (index: number) => {
+    const x = cards.get(index)!;
+    return { c1: fromChainPoint(x.c1), c2: fromChainPoint(x.c2), acc: fromChainPoint(x.acc) };
+  };
+  const handFor = (over: Partial<HandView> = {}): HandView => {
+    const h = mockHand(HandState.Redeal, [0, 1, 2, 3], { handId: 4n, street: Street.Turn, board, deckGen: 1, redealStep: RedealStep.Reencrypt, J: toChainPoint(J), deckChain: D0, ...over });
+    return {
+      ...h,
+      players: h.players.map((p, i) => ({
+        ...p,
+        pk: toChainPoint(pk[i]!),
+        ...(i === 1 ? { folded: true, holder: false, penalized: true } : i === 3 ? { folded: true } : {}),
+      })),
+    };
+  };
+  const ctxFor = (seat: number, hand: HandView, over: Partial<ExecutorContext> = {}): ExecutorContext => ({
+    crypto: c,
+    prover: recProver(),
+    hand,
+    handKey: { sk: sk[seat]!, pk: pk[seat]! },
+    table: { ...TABLE, owner: tableView.seats[seat]!.owner },
+    tableView,
+    readCard: async (i) => cards.get(i)!,
+    readC1: async (i) => fromChainPoint(cards.get(i)!.c1),
+    ...over,
+  });
+  const decryptUnderJ = (H1: ChainPoint, H2: ChainPoint) => c.sub(fromChainPoint(H2), c.mul(fromChainPoint(H1), sk[0]! + sk[2]! + sk[3]!));
+  const P = [{ name: 'xHi', type: 'uint256' }, { name: 'xLo', type: 'uint256' }, { name: 'yHi', type: 'uint256' }, { name: 'yLo', type: 'uint256' }] as const;
+
+  it('re-encryption: every holder, the folded one too, re-encrypts its own hole cards under the new key', async () => {
+    for (const [seat, ids] of [[0, [12, 40]], [3, [20, 21]]] as const) {
+      const seen: unknown[] = [];
+      const prover = recProver();
+      const ctx = ctxFor(seat, handFor(), { prover, confirmInputs: async (x) => void seen.push(x) });
+      const call = await buildCall(ctx, { ...base, type: 'submitReencrypt', seat, deckGen: 1 });
+      expect(call.functionName).toBe('submitReencrypt');
+      expect(call.args).toHaveLength(4);
+      const [tableId, holeH1, holeH2, holeProof] = call.args as [bigint, ChainPoint[], ChainPoint[], ChainReencProof];
+      expect(tableId).toBe(3n);
+      expect(checkReencryption(pk[seat]!, J, [hole(seat), hole(seat + n)], holeH1, holeH2, holeProof)).toBe(true);
+      // The holders of the new deck open them together: the seat's own cards.
+      expect(c.eq(decryptUnderJ(holeH1[0]!, holeH2[0]!), c.mulG(BigInt(ids[0])))).toBe(true);
+      expect(c.eq(decryptUnderJ(holeH1[1]!, holeH2[1]!), c.mulG(BigInt(ids[1])))).toBe(true);
+      expect(seen[0]).toMatchObject({ obligation: { seat, kind: ObligationKind.Reencrypt }, cards: [{ index: seat }, { index: seat + n }] });
+      // No shuffle in this step: the re-encryption alone.
+      expect(prover.calls).toEqual(['reencrypt']);
+    }
+  });
+
+  it('round 0: a shuffle round from deck_0 under the new key, without the hole cards', async () => {
+    const prover = recProver();
+    const call = await buildCall(ctxFor(0, handFor({ redealStep: RedealStep.Shuffle }), { prover }), { ...base, type: 'submitRedeal', seat: 0, deckGen: 1, round: 0 });
+    expect(call.functionName).toBe('submitRedeal');
+    expect(call.args).toHaveLength(4);
+    const [tableId, deckIn, deckOut, proof] = call.args as [bigint, ChainPoint[], ChainPoint[], `0x${string}`];
+    expect(tableId).toBe(3n);
+    expect(deckHashOfChain(deckIn)).toBe(D0);
+    expect(checkShuffle(shuffleCtx(tableView, 3n, 4n, 0), J, deckIn, deckOut, proof)).toBe(true);
+    expect(prover.calls).not.toContain('reencrypt');
+  });
+
+  it('round 1 is the second shuffler\'s (the folded holder is skipped) and continues from the RedealRound deck of round 0', async () => {
+    const first = await buildCall(ctxFor(0, handFor({ redealStep: RedealStep.Shuffle })), { ...base, type: 'submitRedeal', seat: 0, deckGen: 1, round: 0 });
+    const deck0 = first.args[2] as ChainPoint[];
+    const log = {
+      topics: encodeEventTopics({ abi: iTrustPokerAbi, eventName: 'RedealRound', args: { tableId: 3n, handId: 4n, round: 0 } }),
+      data: encodeAbiParameters([{ type: 'uint8' }, { type: 'tuple[104]', components: P }], [1, deck0 as never]),
+    } as unknown as Log;
+    const events = redealRoundEvents([log]);
+    expect(events).toMatchObject([{ handId: 4n, deckGen: 1, round: 0 }]);
+    const hand = handFor({ redealStep: RedealStep.Shuffle, redealRound: 1, deckChain: deckHashOfChain(deck0) });
+    const prev = previousDeck(hand, [], events);
+    expect(prev.status).toBe('valid');
+    // Another generation's round 0 is not this deck's.
+    expect(previousDeck({ ...hand, deckGen: 2 }, [], events).status).toBe('unavailable');
+    const call = await buildCall(ctxFor(2, hand, { previousDeck: prev.deck! }), { ...base, type: 'submitRedeal', seat: 2, deckGen: 1, round: 1 });
+    expect(call.args[1]).toEqual(deck0);
+    expect(checkShuffle(shuffleCtx(tableView, 3n, 4n, 2), J, deck0, call.args[2] as ChainPoint[], call.args[3] as `0x${string}`)).toBe(true);
+  });
+
+  it('refuses a key that is not the holders\' sum, a forged hole card, a step that is not current and a seat that holds no share', async () => {
+    const act = { ...base, type: 'submitReencrypt' as const, seat: 0, deckGen: 1 };
+    // THREAT_MODEL §4.5: a J someone else knows would show the re-encrypted cards; the folded
+    // holder's key belongs to the sum.
+    await expect(buildCall(ctxFor(0, handFor({ J: toChainPoint(c.add(pk[0]!, pk[2]!)) })), act)).rejects.toThrow(/sum of the holders/);
+    await expect(buildCall(ctxFor(0, handFor({ J: toChainPoint(c.add(J, pk[1]!)) })), act)).rejects.toThrow(/sum of the holders/);
+    await expect(buildCall(ctxFor(0, handFor({ J: toChainPoint(c.mulG(5n)) })), act)).rejects.toThrow(/sum of the holders/);
+    const lacking = new Map(cards);
+    lacking.set(0, { ...cards.get(0)!, mask: 0b0010 });
+    await expect(buildCall(ctxFor(0, handFor(), { readCard: async (i) => lacking.get(i)! }), act)).rejects.toThrow(/lacks shares/);
+    await expect(buildCall(ctxFor(0, handFor(), { ownHoleC1: [c.mulG(9n), hole(4).c1] }), act)).rejects.toThrow(/differs from the dealt/);
+    await expect(buildCall(ctxFor(0, handFor({ redealStep: RedealStep.Shuffle })), act)).rejects.toThrow(/outside the Redeal re-encryption/);
+    await expect(buildCall(ctxFor(0, handFor({ deckGen: 2 })), act)).rejects.toThrow(/not due/);
+    // The offender holds no share of the new deck.
+    await expect(buildCall(ctxFor(1, handFor()), { ...act, seat: 1 })).rejects.toThrow(/holds no share/);
+    // The tab's key must be the seat's key on chain.
+    await expect(buildCall(ctxFor(0, handFor(), { handKey: { sk: sk[2]!, pk: pk[2]! } }), act)).rejects.toThrow(/not this hand key/);
+  });
+
+  it('shuffle rounds: only the players left in the pot, each in its turn', async () => {
+    const shuffle = handFor({ redealStep: RedealStep.Shuffle });
+    const act = { ...base, type: 'submitRedeal' as const, deckGen: 1, round: 0 };
+    await expect(buildCall(ctxFor(0, { ...shuffle, redealRound: 1 }), { ...act, seat: 0, round: 1 })).rejects.toThrow(/another shuffler/);
+    await expect(buildCall(ctxFor(3, shuffle), { ...act, seat: 3 })).rejects.toThrow(/folded holder does not shuffle/);
+    await expect(buildCall(ctxFor(3, { ...shuffle, redealRound: 2 }), { ...act, seat: 3, round: 2 })).rejects.toThrow(/folded holder does not shuffle/);
+    await expect(buildCall(ctxFor(1, shuffle), { ...act, seat: 1 })).rejects.toThrow(/holds no share/);
+    await expect(buildCall(ctxFor(0, handFor()), { ...act, seat: 0 })).rejects.toThrow(/outside the Redeal shuffle/);
+    await expect(buildCall(ctxFor(0, shuffle), { ...act, seat: 0, round: 1 })).rejects.toThrow(/not due/);
+  });
+
+  it('roundKeyFor prepares the shufflers\' rounds under the new key from the re-encryption step on', () => {
+    const reenc = handFor();
+    expect(roundKeyFor(reenc, 3n, 0)).toMatchObject({ handId: 4n, seat: 0, J: toChainPoint(J) });
+    expect(roundKeyFor(reenc, 3n, 2)).toMatchObject({ handId: 4n, seat: 2, J: toChainPoint(J) });
+    expect(roundKeyFor(reenc, 3n, 3)).toBeNull(); // a folded holder does not shuffle
+    expect(roundKeyFor(reenc, 3n, 1)).toBeNull(); // not a holder
+    const hand = handFor({ redealStep: RedealStep.Shuffle, redealRound: 1 });
+    expect(roundKeyFor(hand, 3n, 0)).toBeNull(); // done
+    expect(roundKeyFor(hand, 3n, 2)).toMatchObject({ handId: 4n, seat: 2, J: toChainPoint(J) });
+    expect(roundKeyFor(hand, 3n, 3)).toBeNull();
+    expect(roundKeyFor({ ...hand, redealStep: RedealStep.Blind }, 3n, 2)).toBeNull();
+  });
+
+  it('a folded holder releases the new deck\'s community cards after the exclusion (§9.1)', async () => {
+    // The new deck's cards sit at the community indices 9, 10, 11 (flop), 13, 15 (n = 4); seat 3
+    // folded and is unreleased for them.
+    const fresh = new Map<number, Point>([[9, c.mulG(301n)], [10, c.mulG(302n)], [11, c.mulG(303n)], [13, c.mulG(304n)], [15, c.mulG(305n)]]);
+    const h = handFor({ state: HandState.Reveal, redealStep: RedealStep.None, street: Street.Flop, board: [0, 0, 0, 0, 0], sharePhase: 1 });
+    const hand = { ...h, players: h.players.map((p, i) => (i === 3 ? { ...p, released: false } : p)) };
+    const seen: CriticalInputs[] = [];
+    const call = await buildCall(
+      ctxFor(3, hand, { readC1: async (i) => fresh.get(i) ?? fromChainPoint(cards.get(i)!.c1), confirmInputs: async (x) => void seen.push(x) }),
+      { ...base, type: 'submitShares', seat: 3, kind: ObligationKind.Release, cards: [9, 10, 11, 13, 15] },
+    );
+    const batches = call.args[1] as ShareBatch[];
+    expect(batches.flatMap((b) => b.cards)).toEqual([9, 10, 11, 13, 15]);
+    expect(batches[0]!.d[0]).toEqual(toChainPoint(c.mul(c.mulG(301n), sk[3]!)));
+    expect(seen[0]).toMatchObject({ obligation: { seat: 3, kind: ObligationKind.Release } });
+    // Released already: nothing more is owed.
+    const released = { ...hand, players: hand.players.map((p, i) => (i === 3 ? { ...p, released: true } : p)) };
+    await expect(buildCall(ctxFor(3, released), { ...base, type: 'submitShares', seat: 3, kind: ObligationKind.Release, cards: [9, 10, 11] })).rejects.toThrow(/already released/);
+  });
+
+  it('exclusion: blinds and openings of two candidates by every holder, the folded one too; a candidate equal to a target opens to O there only', async () => {
+    // The holders' re-encrypted hole cards: the first targets (holder roster order, the folded
+    // holder's included), then the board.
+    const r0 = reencryptHoleCards(c, sk[0]!, [hole(0), hole(4)], J);
+    const r2 = reencryptHoleCards(c, sk[2]!, [hole(2), hole(6)], J);
+    const r3 = reencryptHoleCards(c, sk[3]!, [hole(3), hole(7)], J);
+    const holeH1 = [...r0.holeH1, ...r2.holeH1, ...r3.holeH1];
+    const holeH2 = [...r0.holeH2, ...r2.holeH2, ...r3.holeH2];
+    const enc = (id: number) => {
+      const rho = randomScalar();
+      return { c1: c.mulG(rho), c2: c.add(c.mulG(BigInt(id)), c.mul(J, rho)) };
+    };
+    // Candidate 0 is the folded seat 3's second hole card (target 5), candidate 1 the board's 30 (target 7).
+    const cand = [21, 30, 1, 4, 5, 6, 8, 10, 11, 13, 14].map(enc);
+    const view = (step: RedealStep, pairS1: ChainPoint[] = []): RedealView => ({
+      deckGen: 1,
+      step,
+      holders: 0b1101,
+      targets: 9,
+      passStart: 0,
+      passEnd: 2,
+      cleanMask: 0,
+      candC1: cand.map((x) => toChainPoint(x.c1)),
+      candC2: cand.map((x) => toChainPoint(x.c2)),
+      holeH1,
+      holeH2,
+      pairS1,
+      pairZ: [],
+    });
+    const blindHand = handFor({ redealStep: RedealStep.Blind, passStart: 0, passEnd: 2 });
+    const targets = exclusionTargets(c, holeH1.map(fromChainPoint), holeH2.map(fromChainPoint), board);
+    const delta = exclusionDifferences(cand.slice(0, 2), targets);
+    const S1 = Array.from({ length: 18 }, () => c.O);
+    const S2 = Array.from({ length: 18 }, () => c.O);
+    for (const seat of [0, 2, 3]) {
+      const call = await buildCall(ctxFor(seat, blindHand, { redeal: view(RedealStep.Blind) }), { ...base, type: 'submitBlinds', seat, deckGen: 1, candidates: [0, 1] });
+      expect(call.functionName).toBe('submitBlinds');
+      const [, candidates, b1, b2, proof] = call.args as [bigint, number[], ChainPoint[], ChainPoint[], ChainBlindProof];
+      expect(candidates).toEqual([0, 1]);
+      expect(b1).toHaveLength(18);
+      expect(checkBlinds(delta, b1, b2, proof)).toBe(true);
+      b1.forEach((x, k) => (S1[k] = c.add(S1[k]!, fromChainPoint(x))));
+      b2.forEach((x, k) => (S2[k] = c.add(S2[k]!, fromChainPoint(x))));
+    }
+    const openHand = { ...blindHand, redealStep: RedealStep.Open };
+    const openView = view(RedealStep.Open, S1.map(toChainPoint));
+    const Z = [...S2];
+    for (const seat of [0, 2, 3]) {
+      const seen: CriticalInputs[] = [];
+      const call = await buildCall(ctxFor(seat, openHand, { redeal: openView, confirmInputs: async (x) => void seen.push(x) }), {
+        ...base,
+        type: 'submitOpenings',
+        seat,
+        deckGen: 1,
+        candidates: [0, 1],
+      });
+      expect(call.functionName).toBe('submitOpenings');
+      const [, candidates, e, proof] = call.args as [bigint, number[], ChainPoint[], ChainDleqProof];
+      expect(candidates).toEqual([0, 1]);
+      expect(checkOpenings(pk[seat]!, S1, e, proof)).toBe(true);
+      expect(seen[0]).toMatchObject({ obligation: { seat, kind: ObligationKind.Open, candidates: [0, 1] }, cards: [] });
+      expect(seen[0]!.pairs).toHaveLength(18);
+      e.forEach((x, k) => (Z[k] = c.sub(Z[k]!, fromChainPoint(x))));
+    }
+    const zeros = Z.map((z, k) => (c.isZero(z) ? k : -1)).filter((k) => k >= 0);
+    expect(zeros).toEqual([5, 9 + 7]);
+  });
+
+  it('openings refuse an S1 that is a card\'s c1 or the identity, and a stale view', async () => {
+    const S1 = Array.from({ length: 18 }, (_, k) => toChainPoint(c.mulG(BigInt(1000 + k))));
+    const v = (pairS1: ChainPoint[], over: Partial<RedealView> = {}): RedealView => ({
+      deckGen: 1,
+      step: RedealStep.Open,
+      holders: 0b1101,
+      targets: 9,
+      passStart: 0,
+      passEnd: 2,
+      cleanMask: 0,
+      candC1: [toChainPoint(c.mulG(77n))],
+      candC2: [toChainPoint(c.mulG(78n))],
+      holeH1: [toChainPoint(c.mulG(88n))],
+      holeH2: [toChainPoint(c.mulG(89n))],
+      pairS1,
+      pairZ: [],
+      ...over,
+    });
+    const hand = handFor({ redealStep: RedealStep.Open, passStart: 0, passEnd: 2 });
+    const act = { ...base, type: 'submitOpenings' as const, seat: 0, deckGen: 1, candidates: [0, 1] };
+    const prover = recProver();
+    const withS1 = (k: number, p: ChainPoint) => S1.map((x, i) => (i === k ? p : x));
+    // THREAT_MODEL §4.5: sk·S1 for an own hole card's c1 would be a decryption share of it.
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(withS1(4, cards.get(4)!.c1)) }), act)).rejects.toThrow(/c1 of a card/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(withS1(4, toChainPoint(c.mulG(88n)))) }), act)).rejects.toThrow(/c1 of a card/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(withS1(4, toChainPoint(c.mulG(77n)))) }), act)).rejects.toThrow(/c1 of a card/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(withS1(4, toChainPoint(O))) }), act)).rejects.toThrow(/identity/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(S1.slice(0, 10)) }), act)).rejects.toThrow(/missing/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(S1, { step: RedealStep.Blind }) }), act)).rejects.toThrow(/not current/);
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(S1, { passEnd: 3 }) }), act)).rejects.toThrow(/differ/);
+    await expect(buildCall(ctxFor(0, hand, { prover }), act)).rejects.toThrow(/exclusion view unavailable/);
+    expect(prover.calls).toHaveLength(0);
+    // The quorum confirms the S1 before anything is computed.
+    await expect(buildCall(ctxFor(0, hand, { prover, redeal: v(S1), confirmInputs: async () => Promise.reject(new Error('not confirmed')) }), act)).rejects.toThrow(/not confirmed/);
+    expect(prover.calls).toHaveLength(0);
+  });
+});

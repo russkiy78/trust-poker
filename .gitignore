@@ -1,0 +1,17 @@
+# Build output
+contracts/out/
+contracts/cache/
+node_modules/
+.env
+# Pinned local toolchain and caches
+.tools/
+# Material moved out of the repository, kept locally only
+old/
+# Local deployments, rehearsal records, smoke proofs and Foundry broadcast logs. Records of
+# network deployments (<network>.json, <network>-names.json) are committed (docs/DEPLOYMENT.md).
+contracts/broadcast/
+contracts/deployments/local*.json
+contracts/deployments/*-rehearsal.json
+contracts/deployments/*.smoke.json
+contracts/deployments/*.dry-run.json
+contracts/deployments/bots-e2e-*.json

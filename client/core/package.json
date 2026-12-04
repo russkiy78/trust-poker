@@ -1,0 +1,36 @@
+{
+  "name": "@trust-poker/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Trust Poker client core (docs/CLIENT.md §2): protocol library, prover, chain module, automation, wallet and session. Framework-free TypeScript, consumed as source by Vite apps (web/, app/).",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./vite": "./vite.mjs",
+    "./abi/*": "./src/chain/abi/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:e2e": "bash scripts/e2e.sh",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "abi": "node scripts/copy-abi.mjs",
+    "abi:check": "node scripts/copy-abi.mjs --check"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

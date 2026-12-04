@@ -1,0 +1,50 @@
+# Deploys the Trust Poker beta web client to GitHub Pages.
+#
+# The repository holds only the built app (site/), deployed as it is; symbolic links are refused.
+#
+# Source: scripts/publish/pages.yml of the source repository; scripts/publish-beta.sh writes it
+# here on every publish.
+name: Deploy Pages
+
+on:
+  push:
+    branches: [main]
+    # README changes (download links of a new release) do not redeploy the site.
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Assemble site
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp -a site/. _site/
+          find _site -type l -print -quit | grep -q . && { echo "symlinks are not allowed"; exit 1; } || true
+          du -sh _site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

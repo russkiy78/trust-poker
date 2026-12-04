@@ -1,0 +1,31 @@
+{
+  "id": "anvil",
+  "name": "Anvil (local)",
+  "chainId": 31337,
+  "testnet": true,
+  "rpcUrls": ["http://127.0.0.1:8545"],
+  "rpcListUrl": null,
+  "explorerUrl": "",
+  "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+  "money": {
+    "token": null,
+    "symbol": "TUSD",
+    "decimals": 6,
+    "permit": { "name": "Test Dollar", "version": "1" },
+    "sharesNativeBalance": false
+  },
+  "fees": { "minMaxFeePerGasWei": "0", "priorityFeeWei": "0" },
+  "gasBudget": { "sessionTarget": "0.5", "sessionMin": "0.2", "ownerReserve": "1" },
+  "rpc": { "logsBlockRange": 9999, "retryCodes": [] },
+  "multicall3": null,
+  "gasUsdFeeds": [],
+  "faucets": [],
+  "tooling": { "hardfork": "prague" },
+  "verified": {
+    "date": "2026-12-01",
+    "notes": [
+      "Local development chain. The dollar token is the TestDollar that script/Deploy.s.sol deploys, so its address comes from deployments/local.json ('token: null' here); anyone may mint it."
+    ],
+    "sources": []
+  }
+}
