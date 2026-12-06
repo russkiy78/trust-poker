@@ -11,6 +11,7 @@ import {
   RedealStep,
   SeatStatus,
   Street,
+  TableMode,
   ZERO_ADDRESS,
   ZERO_HASH,
   ZERO_POINT,
@@ -26,6 +27,7 @@ import {
 export function defaultParams(over: Partial<TableParams> = {}): TableParams {
   const bigBlind = over.bigBlind ?? 2n;
   return {
+    mode: TableMode.Strict,
     maxSeats: 2,
     smallBlind: 1n,
     bigBlind,
@@ -62,6 +64,7 @@ export function emptySeat(): SeatView {
     sitOutNext: false,
     postToEnter: false,
     botKind: 0,
+    encPk: ZERO_POINT,
   };
 }
 
@@ -74,6 +77,7 @@ export function occupiedSeat(owner: Address, params: TableParams, over: Partial<
     stack: params.maxBuyIn,
     bond: params.bond,
     established: true,
+    encPk: { xHi: 0n, xLo: 1n, yHi: 0n, yLo: 2n },
     ...over,
   };
 }
@@ -130,6 +134,8 @@ export function idleHand(handId = 0n): HandView {
     passStart: 0,
     passEnd: 0,
     cleanMask: 0,
+    resilient: false,
+    recoveredSeat: NONE,
   };
 }
 
@@ -148,6 +154,7 @@ export function handPlayer(seat: number, over: Partial<HandPlayerView> = {}): Ha
     holder: true,
     posted: false,
     penalized: false,
+    escrowHash: ZERO_HASH,
     ...over,
   };
 }

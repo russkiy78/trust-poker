@@ -2,14 +2,16 @@
 // Writes contracts/test/fixtures/sigma/*.json from the client library (deterministic), so the
 // Solidity verifiers are tested against proofs made by the independent TypeScript implementation:
 //   shuffle.json  commitment key, J, ctx, a chain of three rounds from deck_0, cheating provers
-//   sigma.json    a key proof
+//   sigma.json    a key proof, an escrow complaint proof, an escrow pad and an escrow hash
 // The share, re-encryption and blinding vectors (v3 transcript tags) are in sigma/v3/, written by
 // src/protocol/bls/fixtures.ts.
 // Usage: node --import ./scripts/ts-resolve.mjs scripts/contract-fixtures.ts   (Node ≥ 26 strips the types)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { G, R, encode, mul, mulG, readBig } from '../src/protocol/bls/group.ts';
 import { keccak } from '../src/protocol/bls/transcript.ts';
-import { proveKey } from '../src/protocol/bls/sigma.ts';
+import { escrowPad, proveComplaint, proveKey } from '../src/protocol/bls/sigma.ts';
+import { commitmentsHash, escrowHash } from '../src/protocol/escrow.ts';
+import { toChainPoint } from '../src/protocol/crypto.ts';
 import {
   type Ct,
   commitmentKey,
@@ -95,8 +97,32 @@ function seeded(seed: string) {
   const ctx = keccak(te.encode('ctx/key'));
   const sk = rnd();
   const kp = proveKey(ctx, sk, rnd);
+  // Escrow complaint (§2.9): the complainer's seat key E = sk_enc·G, the dealer's key B, K = sk_enc·B.
+  const skEnc = rnd();
+  const B = mulG(rnd());
+  const cp = proveComplaint(skEnc, B, rnd);
+  const dleq = (p: { T0: any; T1: any; z: bigint }) => ({ T0: pt(p.T0), T1: pt(p.T1), z: p.z.toString() });
+  // Escrow pad and hash (§6.13), n = 3: one commitment, two ciphertexts.
+  const ctxDealer = keccak(te.encode('ctx/escrow'));
+  const a1 = mulG(rnd());
+  const A = [toChainPoint(a1)];
+  const aHash = commitmentsHash(A);
+  const pad = escrowPad(ctxDealer, 2, B, cp.K, aHash);
+  const ct = [rnd(), rnd()];
   const fx = {
     key: { ctx: hex(ctx), pk: pt(mulG(sk)), proof: { R: pt(kp.R), z: kp.z.toString() } },
+    complaint: { E: pt(mulG(skEnc)), B: pt(B), K: pt(cp.K), proof: dleq(cp.proof) },
+    escrow: {
+      ctx: hex(ctxDealer),
+      x: 2,
+      pk: pt(B),
+      K: pt(cp.K),
+      A: [pt(a1)],
+      aHash: hex(aHash),
+      pad: pad.toString(),
+      ct: ct.map(String),
+      hash: escrowHash(toChainPoint(B), { A, ct }),
+    },
     encodedG: hex(encode(G)),
   };
   writeFileSync(new URL('sigma.json', out), JSON.stringify(fx));

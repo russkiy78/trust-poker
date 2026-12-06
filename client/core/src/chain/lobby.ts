@@ -6,13 +6,15 @@
 import { bytesToHex, getAddress, hexToBytes, type Address, type Chain, type Hex, type PublicClient, type Transport } from 'viem';
 import { iTrustPokerAbi } from './abi/ITrustPoker';
 import { MAX_SEATS } from '../protocol/constants';
-import { SeatStatus, type HandState, type Street } from './types';
+import { SeatStatus, type HandState, type Street, type TableMode } from './types';
 
 /** PROTOCOL §4.6: what a lobby shows of a table and what never changes after creation. */
 export interface TableInfo {
   /** The block of `createTable` (where the table's history starts). */
   createdBlock: bigint;
   maxSeats: number;
+  /** §4.1: `Resilient` (escrow and recovery) or `Strict`; never changes. */
+  mode: TableMode;
   /** `inviteSigner ≠ 0`; never changes (§4.3). */
   isPrivate: boolean;
   /** Seconds (§4.4). */
@@ -104,6 +106,7 @@ export function normalizeTableInfo(raw: Record<string, unknown>): TableInfo {
   return {
     createdBlock: raw.createdBlock as bigint,
     maxSeats: Number(raw.maxSeats),
+    mode: Number(raw.mode) as TableMode,
     isPrivate: raw.isPrivate as boolean,
     actionTimeout: Number(raw.actionTimeout),
     smallBlind: raw.smallBlind as bigint,

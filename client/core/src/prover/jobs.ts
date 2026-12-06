@@ -3,6 +3,7 @@
 // Every point of a job's input is decoded with the checks of PROTOCOL §2.7 before it meets a secret.
 import { commitmentKey } from '../protocol/bls/bgshuffle';
 import { crypto, fromChainPoint } from '../protocol/crypto';
+import { buildKeyEscrow } from '../protocol/escrow';
 import { blindPairs, exclusionDifferences, openPairs, reencryptHoleCards } from '../protocol/redeal';
 import { shareBatch } from '../protocol/shares';
 import { prepareShuffle, proveShuffle } from '../protocol/shuffle';
@@ -37,6 +38,14 @@ export function runJob<J extends ProverJob>(job: J): JobResult<J> {
       if (!c.eq(c.mulG(job.secret), P)) throw new Error('openings: the secret is not the key of P');
       return openPairs(c, job.secret, job.S1.map(fromChainPoint)) as JobResult<J>;
     }
+    case 'escrow':
+      return buildKeyEscrow(c, {
+        ctxDealer: job.ctxDealer,
+        sk: job.sk,
+        n: job.n,
+        selfIndex: job.selfIndex,
+        encPks: job.encPks.map(fromChainPoint),
+      }).escrow as JobResult<J>;
     default:
       throw new Error(`unknown prover job ${(job as { kind: string }).kind}`);
   }

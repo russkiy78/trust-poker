@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: UNLICENSED
 // Derives the planner's LocalSecrets facts from chain data and the tab's secrets: the input deck of
 // the next shuffle round (from the previous round's event, checked against the deck chain,
-// PROTOCOL §6.2; the shuffle rounds of a new deck alike, §9.2) and the hand-key check.
+// PROTOCOL §6.2; the shuffle rounds of a new deck alike, §9.2), the hand-key check, and the escrow
+// shares addressed to this seat with the recipient check of §6.13 (a wrong share becomes a
+// complaint).
 import { decodeEventLog, type Log } from 'viem';
 import { iTrustPokerAbi } from '../chain/abi/ITrustPoker';
 import { HandState, RedealStep, isZeroPoint, samePoint, type ChainPoint, type HandView, type NextHandView, type TableView } from '../chain/types';
-import type { Hex } from 'viem';
-import { toChainPoint, type Crypto } from '../protocol/crypto';
+import type { Address, Hex } from 'viem';
+import { fromChainPoint, toChainPoint, type Crypto } from '../protocol/crypto';
+import { proofContext } from '../protocol/ctx';
+import { escrowHash, openEscrowShare, parseEscrow, type ChainKeyEscrow } from '../protocol/escrow';
 import type { Point } from '../protocol/constants';
 import { handKeyPair, participantsFingerprint, preparedHandKeyPair, type HandKeyParams, type KeyPair } from '../protocol/keys';
 import { deckHashOfChain } from '../protocol/shuffle';
@@ -112,10 +116,15 @@ function emittedDeck(handId: bigint, round: number, chain: Hex, events: readonly
 
 /**
  * Fingerprint F (§6.10) of the participants of `hand` as seated in `table` now: the seats of its
- * roster with their owners.
+ * roster with their owners and seat keys.
  */
 export function rosterFingerprint(hand: HandView, table: TableView): Hex {
-  return participantsFingerprint(hand.players.map((p) => ({ seat: p.seat, owner: table.seats[p.seat]!.owner })));
+  return participantsFingerprint(
+    hand.players.map((p) => {
+      const s = table.seats[p.seat]!;
+      return { seat: p.seat, owner: s.owner, encPk: fromChainPoint(s.encPk) };
+    }),
+  );
 }
 
 /**
@@ -147,4 +156,156 @@ export function handKeyCheck(hand: HandView, rosterIndex: number | null, derived
   const onChain = hand.players[rosterIndex]?.pk;
   if (!onChain || isZeroPoint(onChain)) return null;
   return samePoint(onChain, toChainPoint(derivedPk));
+}
+
+// ------------------------------------------------------------------ key escrow (§6.13)
+
+/**
+ * Whether a complaint about a prepared escrow discarded the preparation of hand `nextHandId`
+ * (`EscrowComplaint` with `prepared`). The client then leaves that hand to start the normal way:
+ * preparing it again would let a cheating dealer make every seat re-key and re-escrow in a loop at
+ * no cost to itself.
+ */
+export function preparationDiscarded(logs: readonly Log[], nextHandId: bigint): boolean {
+  for (const log of logs) {
+    const ev = decode(log);
+    if (ev?.eventName !== 'EscrowComplaint') continue;
+    const a = ev.args as { handId: bigint; prepared: boolean };
+    if (a.prepared && a.handId === nextHandId) return true;
+  }
+  return false;
+}
+
+export interface KeySubmittedEvent {
+  handId: bigint;
+  /** Block of the event, when known (a log from the chain). */
+  block?: bigint;
+  seat: number;
+  pk: ChainPoint;
+  /** Empty in strict hands; slot order (n − 1 recipients). */
+  escrow: ChainKeyEscrow;
+}
+
+/** Decodes the `KeySubmitted` events (hand keys and prepared keys, with their escrows) among raw logs. */
+export function keySubmittedEvents(logs: readonly Log[]): KeySubmittedEvent[] {
+  const out: KeySubmittedEvent[] = [];
+  for (const log of logs) {
+    const ev = decode(log);
+    if (ev?.eventName !== 'KeySubmitted') continue;
+    const a = ev.args as { handId: bigint; seat: number; pk: ChainPoint; escrow: ChainKeyEscrow };
+    out.push({
+      handId: a.handId,
+      ...(log.blockNumber != null ? { block: log.blockNumber } : {}),
+      seat: Number(a.seat),
+      pk: a.pk,
+      escrow: { A: [...a.escrow.A], ct: [...a.escrow.ct] },
+    });
+  }
+  return out;
+}
+
+/** An escrow share this seat received from another seat of a hand. SECRET: `share`. */
+export interface ReceivedEscrowShare {
+  handId: bigint;
+  /** Seat index of the escrowing player (the recovered seat, should it fail). */
+  fromSeat: number;
+  fromRosterIndex: number;
+  /** The dealer's key in the hand. */
+  pk: ChainPoint;
+  /** s_ij, verified: s·G = P_ij (§6.13). */
+  share: bigint;
+  /** The dealer's escrow (re-supplied with recovery shares and complaints). */
+  escrow: ChainKeyEscrow;
+  /** keccak256(abi.encode(pk, A, ct)), to compare with the core's escrow hash. */
+  hash: Hex;
+}
+
+/** An escrow addressed to this seat that fails the recipient check: the seat must complain (§6.13). */
+export interface BadEscrow {
+  handId: bigint;
+  /** True for an escrow of the open preparation (§6.10). */
+  prepared: boolean;
+  dealerSeat: number;
+  dealerRosterIndex: number;
+  /** The dealer's key in that hand or preparation: the base of the complaint (bound by `hash`). */
+  pk: ChainPoint;
+  escrow: ChainKeyEscrow;
+  hash: Hex;
+  /** Block of the dealer's `KeySubmitted` event (a prepared escrow is confirmed by it, §6.10). */
+  block?: bigint;
+}
+
+export interface EscrowContext {
+  chainId: bigint;
+  core: Address;
+  tableId: bigint;
+  /** The table view: the dealers' owners (their escrow context). */
+  table: TableView;
+}
+
+/**
+ * The recipient check of §6.13 for every escrow addressed to `mySeat` in `hand` and, if open, in the
+ * preparation `next` (its roster is the hand's): opens each share with the seat key; a share that
+ * fails is reported in `bad`. The last event of a seat and hand counts (a preparation opened again,
+ * §6.10, may leave an older one). Keyed by the escrowing seat (`shares`: current hand only).
+ * `complete`: every escrow addressed to this seat in the current hand has been read and judged; its
+ * `DealHole` shares end its complaint window (§6.13), so they wait for it.
+ */
+export function receivedEscrowShares(
+  c: Crypto,
+  args: {
+    hand: HandView;
+    next?: NextHandView;
+    mySeat: number | null;
+    skEnc: bigint | null;
+    events: readonly KeySubmittedEvent[];
+    ctx: EscrowContext;
+  },
+): { shares: Map<number, ReceivedEscrowShare>; bad: BadEscrow[]; complete: boolean } {
+  const { hand, next, mySeat, skEnc } = args;
+  const shares = new Map<number, ReceivedEscrowShare>();
+  const bad: BadEscrow[] = [];
+  const complete = (): boolean => !hand.resilient || shares.size + bad.filter((b) => !b.prepared).length >= hand.n - 1;
+  if (mySeat === null || skEnc === null) return { shares, bad, complete: !hand.resilient };
+  const me = hand.players.findIndex((p) => p.seat === mySeat);
+  if (me < 0) return { shares, bad, complete: true };
+  // For each hand: its events from its first block on, and the roster bits whose key is in. A
+  // preparation opened again (or discarded by a complaint, §6.10) leaves older KeySubmitted events of
+  // the same hand id before its `startBlock`; they are not its escrows.
+  const hands: { handId: bigint; prepared: boolean; from: bigint; keys: number | null }[] = [];
+  if (hand.resilient && hand.state !== HandState.Idle) hands.push({ handId: hand.handId, prepared: false, from: hand.startBlock, keys: null });
+  if (next && next.resilient && next.handId === hand.handId + 1n && next.fingerprintMatches) {
+    hands.push({ handId: next.handId, prepared: true, from: next.startBlock, keys: next.keyMask });
+  }
+  for (const { handId, prepared, from, keys } of hands) {
+    const latest = new Map<number, KeySubmittedEvent>();
+    for (const ev of args.events) {
+      if (ev.handId !== handId || ev.seat === mySeat) continue;
+      if (ev.block !== undefined && ev.block < from) continue;
+      latest.set(ev.seat, ev);
+    }
+    for (const ev of latest.values()) {
+      const dealer = hand.players.findIndex((p) => p.seat === ev.seat);
+      if (dealer < 0) continue;
+      if (keys !== null && ((keys >> dealer) & 1) === 0) continue; // no prepared key of this dealer now
+      if (keys === null && !samePoint(hand.players[dealer]!.pk, ev.pk)) continue; // not the key on chain
+      const hash = escrowHash(ev.pk, ev.escrow);
+      const owner = args.ctx.table.seats[ev.seat]?.owner;
+      if (!owner) continue;
+      let share: bigint | null;
+      try {
+        const parsed = parseEscrow(ev.escrow, hand.n);
+        const ctxDealer = proofContext({ domain: 'escrow', chainId: args.ctx.chainId, core: args.ctx.core, tableId: args.ctx.tableId, handId, seat: ev.seat, owner });
+        share = openEscrowShare(c, { ctxDealer, pk: fromChainPoint(ev.pk), escrow: parsed, dealer, me, skEnc });
+      } catch {
+        continue; // malformed event data: the core accepts only well-formed escrows, so not on chain
+      }
+      if (share === null) {
+        bad.push({ handId, prepared, dealerSeat: ev.seat, dealerRosterIndex: dealer, pk: ev.pk, escrow: ev.escrow, hash, ...(ev.block !== undefined ? { block: ev.block } : {}) });
+      } else if (!prepared) {
+        shares.set(ev.seat, { handId, fromSeat: ev.seat, fromRosterIndex: dealer, pk: ev.pk, share, escrow: ev.escrow, hash });
+      }
+    }
+  }
+  return { shares, bad, complete: complete() };
 }

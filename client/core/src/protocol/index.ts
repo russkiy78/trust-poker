@@ -10,5 +10,6 @@ export * from './masterBackup';
 export * from './ctx';
 export * from './keyproof';
 export * from './shares';
+export * from './escrow';
 export * from './redeal';
 export * from './shuffle';

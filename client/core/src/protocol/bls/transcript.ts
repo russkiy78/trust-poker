@@ -17,6 +17,8 @@ export const TAG_SHARES = tag('TrustPoker/v3/shares');
 export const TAG_SHUFFLE = tag('TrustPoker/v2/shuffle');
 export const TAG_REENCRYPT = tag('TrustPoker/v3/reencrypt');
 export const TAG_BLIND = tag('TrustPoker/v3/blind');
+export const TAG_COMPLAINT = tag('TrustPoker/v2/complaint');
+export const TAG_ESCROW_PAD = tag('TrustPoker/v2/escrow-pad');
 
 export function keccak(...parts: Uint8Array[]): Uint8Array {
   return keccak_256(concatBytes(...parts));

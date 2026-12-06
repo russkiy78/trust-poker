@@ -9,16 +9,18 @@
 //   reencrypt    the holder's two hole cards re-encrypted under a new deck's key, with its proof (§2.5)
 //   blinds       blinded differences of exclusion pairs with their proof (§2.8, §9.3 step 1)
 //   openings     openings e = sk·S1 of exclusion pairs with a share proof (§2.3, §9.3 step 2)
+//   escrow       a resilient hand key's escrow: Feldman commitments and encrypted shares (§6.13)
 //
 // Implementations: `WorkerProver` (browsers: a Web Worker, ./worker-prover.ts) and `LocalProver`
 // (Node, tests and bots: the same code in the calling thread, ./local.ts). Key proofs take about a
-// millisecond and are made in place (protocol/keyproof.ts).
+// millisecond and are made in place (protocol/keyproof.ts, protocol/escrow.ts).
 //
 // Inputs and results are chain structs (`ChainPoint`, bigint scalars): they cross the worker
 // boundary by structured clone. Inputs hold secrets (keys, shares, a round's permutation); they
 // live in this tab's memory only.
 import type { Hex } from 'viem';
 import type { ChainPoint } from '../protocol/crypto';
+import type { ChainKeyEscrow } from '../protocol/escrow';
 import type { ChainBlindProof, ChainReencProof } from '../protocol/redeal';
 import type { ChainDleqProof, ChainShareBatch } from '../protocol/shares';
 import type { ShufflePrep } from '../protocol/shuffle';
@@ -58,6 +60,18 @@ export type ProverJob =
       secret: bigint;
       /** S1 of every pair of the submission, candidate-major. */
       S1: readonly ChainPoint[];
+    }
+  | {
+      kind: 'escrow';
+      /** The dealer's context in the escrow domain (§1). */
+      ctxDealer: Hex;
+      /** The hand key. SECRET. */
+      sk: bigint;
+      n: number;
+      /** The dealer's roster index. */
+      selfIndex: number;
+      /** The recipients' seat keys, in slot order. */
+      encPks: readonly ChainPoint[];
     };
 
 /** A ciphertext as two chain points. */
@@ -81,6 +95,7 @@ export interface JobResults {
   reencrypt: { holeH1: [ChainPoint, ChainPoint]; holeH2: [ChainPoint, ChainPoint]; proof: ChainReencProof };
   blinds: { b1: ChainPoint[]; b2: ChainPoint[]; proof: ChainBlindProof };
   openings: { e: ChainPoint[]; proof: ChainDleqProof };
+  escrow: ChainKeyEscrow;
 }
 
 export type JobResult<J extends ProverJob> = JobResults[J['kind']];

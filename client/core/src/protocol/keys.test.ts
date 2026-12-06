@@ -14,12 +14,14 @@ import {
   HAND_SALT,
   PREPARED_SALT_PREFIX,
   SECP256K1_N,
+  SEAT_SALT,
   SESSION_SALT,
   NonDeterministicSignerError,
   deriveHandKey,
   deriveMasterSecret,
   deriveScalar,
   derivePreparedHandKey,
+  deriveSeatKey,
   deriveSessionKey,
   handKeyPair,
   keyInfo,
@@ -108,8 +110,11 @@ describe('derived keys (§11)', () => {
     return bytesToBigInt(new Uint8Array(bits)) % order;
   };
 
-  it('hand, prepared and session keys match an independent WebCrypto HKDF', async () => {
+  it('hand, prepared, seat and session keys match an independent WebCrypto HKDF', async () => {
     expect(deriveHandKey(S, handParams)).toBe(await webCryptoKey(HAND_SALT, handParams, R));
+    expect(deriveSeatKey(S, { chainId: 31337n, core: CORE, tableId: 1n, seat: 0, owner: ADDR0 })).toBe(
+      await webCryptoKey(SEAT_SALT, { ...handParams, handId: 0n }, R),
+    );
     const F = GOLDEN.fingerprint2;
     expect(derivePreparedHandKey(S, { ...handParams, fingerprint: F })).toBe(await webCryptoKey(PREPARED_SALT_PREFIX + F, handParams, R));
     const session = deriveSessionKey(S, { chainId: 31337n, core: CORE, owner: ADDR0 });
@@ -121,6 +126,7 @@ describe('derived keys (§11)', () => {
 
   it('golden vectors (anvil account 0, chain 31337, core 0x5FbD…0aa3, table 1, hand 1, seat 0)', () => {
     expect(deriveHandKey(S, handParams).toString()).toBe(GOLDEN.handKey);
+    expect(deriveSeatKey(S, { chainId: 31337n, core: CORE, tableId: 1n, seat: 0, owner: ADDR0 }).toString()).toBe(GOLDEN.seatKey);
     const session = deriveSessionKey(S, { chainId: 31337n, core: CORE, owner: ADDR0 });
     expect(session.privateKey).toBe(GOLDEN.sessionKey);
     expect(session.k).toBe(0n);
@@ -165,17 +171,20 @@ describe('derived keys (§11)', () => {
     expect(all.size).toBe(variants.length + 1);
     // Same fields, different salt → different key.
     expect(deriveScalar(S, PREPARED_SALT_PREFIX + GOLDEN.fingerprint2, handParams, R).key).not.toBe(base);
+    expect(deriveScalar(S, SEAT_SALT, handParams, R).key).not.toBe(base);
   });
 
-  it('participants fingerprint (§6.10): keccak256 chain of abi.encode(f, uint8 seat, address owner)', () => {
+  it('participants fingerprint (§6.10): keccak256 chain of abi.encode(f, uint8 seat, address owner, Point encPk)', () => {
     expect(participantsFingerprint([])).toBe(`0x${'0'.repeat(64)}`);
-    expect(participantsFingerprint([{ seat: 1, owner: ADDR0 }])).toBe(GOLDEN.fingerprint1);
+    expect(participantsFingerprint([{ seat: 1, owner: ADDR0, encPk: c.mulG(2n) }])).toBe(GOLDEN.fingerprint1);
     const two = [
-      { seat: 1, owner: ADDR0 },
-      { seat: 4, owner: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Address },
+      { seat: 1, owner: ADDR0, encPk: c.mulG(2n) },
+      { seat: 4, owner: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Address, encPk: c.mulG(3n) },
     ];
     expect(participantsFingerprint(two)).toBe(GOLDEN.fingerprint2);
     expect(participantsFingerprint([two[1]!, two[0]!])).not.toBe(GOLDEN.fingerprint2);
+    // Another seat key at the same seat (a new occupant) is another set of participants.
+    expect(participantsFingerprint([two[0]!, { ...two[1]!, encPk: c.mulG(5n) }])).not.toBe(GOLDEN.fingerprint2);
   });
 
   it('pk = sk·G', () => {
@@ -185,9 +194,11 @@ describe('derived keys (§11)', () => {
 });
 
 describe('proof context (ARCHITECTURE §5.2)', () => {
-  it('domains are keccak256 of the v2 domain strings (contracts/src/core/Ctx.sol): hand and shuffle only', () => {
-    expect(Object.keys(DOMAINS).sort()).toEqual(['hand', 'shuffle']);
+  it('domains are keccak256 of the v2 domain strings (contracts/src/core/Ctx.sol)', () => {
+    expect(Object.keys(DOMAINS).sort()).toEqual(['escrow', 'hand', 'seat', 'shuffle']);
+    expect(DOMAINS.seat).toBe(keccak256(toBytes('TrustPoker.v2.seat')));
     expect(DOMAINS.hand).toBe(keccak256(toBytes('TrustPoker.v2.hand')));
+    expect(DOMAINS.escrow).toBe(keccak256(toBytes('TrustPoker.v2.escrow')));
     expect(DOMAINS.shuffle).toBe(keccak256(toBytes('TrustPoker.v2.shuffle')));
     // The values the contract tests pin (contracts/test/lib/Core.t.sol CtxTest).
     expect(DOMAINS.shuffle).toBe('0x4b48acde6fe277603f5dc9272f976fb5bb9ca34e797fe53adb131deaa7f5b91e');
@@ -201,22 +212,24 @@ describe('proof context (ARCHITECTURE §5.2)', () => {
     expect(
       proofContext({ domain: 'hand', chainId: 31337n, core: '0x00000000000000000000000000000000000c0de5', tableId: 7n, handId: 3n, seat: 2, owner: '0x000000000000000000000000000000000000beef' }),
     ).toBe('0xf3222ce722b14f4d46485b2166ec9136a473be0eb68c63eee5555235838ec5b4');
+    expect(() => proofContext({ domain: 'seat', ...handParams })).toThrow(/handId = 0/);
   });
 });
 
 // Frozen outputs of the encoding in README.md. Regenerate only with a protocol change.
 // Cross-checked independently with `cast wallet sign --data` (EIP-712), `cast keccak`,
 // `cast abi-encode` and a Python stdlib HMAC-SHA256 HKDF (hand key: salt "TrustPoker/v2/hand",
-// order r of BLS12-381; fingerprints: PROTOCOL §6.10,
-// `cast keccak (cast abi-encode "f(bytes32,uint8,address)" …)`).
+// order r of BLS12-381; fingerprints: PROTOCOL §6.10 with seat keys 2·G and 3·G,
+// `cast keccak (cast abi-encode "f(bytes32,uint8,address,uint256,uint256,uint256,uint256)" …)`).
 const GOLDEN = {
   masterKeyDigest: '0xcca92aa219c91b2eae3794e0d5113276004a84678ecafc8f2a897373a76c70ba' as Hex,
   masterKeySig:
     '0xfd65bf83bdb2aa826e05a166777c332d36e16392ed0f03319d8dece43b8373171fbb9454ae36b78147a519c2ef796c3a1d072e3046755cf135e62cf7c0b8625a1c' as Hex,
   master: '0x4244236a4c818e12f4653dc70ff6a9e91d9323feafbd996e4066562cce8ae37b',
   handKey: '17273873934568206493233370151792006344531061919038369988716573834787415304516',
-  fingerprint1: '0x2d2ba242a9b706887f639c73b92bd49d1e6d52259cb5b2059912641cdb6eef96' as Hex,
-  fingerprint2: '0x79d1ae71c6b94c38dc23b15706005bf1fb692c48e7c0f88bccc1164c94d58cee' as Hex,
+  seatKey: '26433184383913910866599978377585016375863360108566932205651115287478541867736',
+  fingerprint1: '0x3a8ddafb9f8f826f124152ffabc47d0cc6f844f72cd62f74c133b3a614d4eba1' as Hex,
+  fingerprint2: '0x98a548718f3e27a031c54026a3674810ab6f552daa3964480f562b774d32bfb9' as Hex,
   sessionKey: '0x5936ac47bee2f7172f50c1598c36d98e1a2207802d43eeabd9d0ee3d396d5adb' as Hex,
   sessionKey1: '0xf0b8905007db91437e9deef613abf001a7aae9e0fc66476aac2c5627bac9f1c1' as Hex,
 };

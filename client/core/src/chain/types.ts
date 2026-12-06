@@ -4,6 +4,7 @@
 // Seats follow PROTOCOL.md §4.5 (owner, operator, grantId).
 import type { Address, Hex } from 'viem';
 import type { ChainPoint } from '../protocol/crypto';
+import type { ChainKeyEscrow } from '../protocol/escrow';
 import type { ChainKeyProof } from '../protocol/keyproof';
 import type { ChainBlindProof, ChainReencProof } from '../protocol/redeal';
 import type { ChainDleqProof, ChainShareBatch } from '../protocol/shares';
@@ -16,6 +17,14 @@ const enumOf = <T extends Record<string, number>>(o: T) => o;
 
 export const SeatStatus = enumOf({ Empty: 0, Ready: 1, SittingOut: 2 } as const);
 export type SeatStatus = (typeof SeatStatus)[keyof typeof SeatStatus];
+
+/**
+ * PROTOCOL §4.1: `Resilient` (the default): a hand of three or more players escrows its keys, so the
+ * shares of one failed seat are recovered (§6.13, §8.10); `Strict`: no escrow, a community failure
+ * always gives a new deck (§9). A hand of two players is always strict.
+ */
+export const TableMode = enumOf({ Resilient: 0, Strict: 1 } as const);
+export type TableMode = (typeof TableMode)[keyof typeof TableMode];
 
 /** PROTOCOL §4.2: a seat's self-declaration at `join` (a person, or a bot of a kind). */
 export const BotKind = enumOf({ None: 0, Medium: 1, Strong: 2 } as const);
@@ -71,6 +80,8 @@ export const ObligationKind = enumOf({
   Open: 10,
   /** §9.2 step 1: the holder's two hole cards re-encrypted under the new deck's key (folded holders too). */
   Reencrypt: 11,
+  /** §8.11: recovery shares for `HandView.recoveredSeat`; `cardMask` = cards still owed. */
+  Recovery: 12,
 } as const);
 export type ObligationKind = (typeof ObligationKind)[keyof typeof ObligationKind];
 
@@ -88,7 +99,7 @@ export interface Timeouts {
   shuffleRound: number;
   dealHole: number;
   action: number;
-  /** Reveal, Runout, Showdown; each exclusion step of a new deck (§4.4). */
+  /** Reveal, Runout, Showdown, recovery shares; the re-encryption and each exclusion step of a new deck (§4.4). */
   reveal: number;
 }
 
@@ -105,6 +116,8 @@ export interface TableParams {
   minBuyIn: bigint;
   maxBuyIn: bigint;
   bond: bigint;
+  /** PROTOCOL §4.1: key escrow and recovery in hands of three or more players. */
+  mode: TableMode;
   timeouts: Timeouts;
   penalties: Penalties;
   strikeLimit: number;
@@ -127,6 +140,8 @@ export interface SeatView {
   operator: Address;
   /** EIP-712 hash of the SessionGrant used to join; zero in direct mode. */
   grantId: Hex;
+  /** PROTOCOL §4.2, §6.13: the seat key, given at `join`; escrow shares are encrypted to it. */
+  encPk: ChainPoint;
   status: SeatStatus;
   stack: bigint;
   bond: bigint;
@@ -162,6 +177,11 @@ export interface TableView {
 export interface HandPlayerView {
   seat: number;
   pk: ChainPoint;
+  /**
+   * PROTOCOL §6.13: keccak256(abi.encode(pk, A, ct)) of the player's escrow once its key is in;
+   * zero in a strict hand. The escrow data is in the `KeySubmitted` event.
+   */
+  escrowHash: Hex;
   contribution: bigint;
   streetAmount: bigint;
   /** currentBet at the player's last action in this round (§7.1). */
@@ -231,6 +251,14 @@ export interface HandView {
   sharePhase: number;
   /** PROTOCOL §9.1: the current deck's generation, 0 = the hand's first deck. `J` is its key. */
   deckGen: number;
+  /** PROTOCOL §6.1: a resilient hand, its keys carry escrows (three or more players at a resilient table). */
+  resilient: boolean;
+  /**
+   * PROTOCOL §8.11: seat of the recovered seat of a resilient hand, NONE (0xff) if none; set when its
+   * recovery starts and kept for the rest of the hand. While the recovery runs (`Reveal` or `Runout`
+   * step 1 with `deckGen` 0) the other participants owe `Recovery` obligations for it.
+   */
+  recoveredSeat: number;
   /**
    * PROTOCOL §6.11: the current phases have a designated contender (community cards with three
    * or more contenders). A contender's share in block `phaseBlock` itself reverts
@@ -294,6 +322,8 @@ export interface NextHandView {
   /** `prepBlock`: block of the first prepared key (the adopted hand's `startBlock`). */
   startBlock: bigint;
   n: number;
+  /** Prepared keys carry escrows (§6.10): a resilient table with three or more participants. */
+  resilient: boolean;
   /** Bit i = roster index i (of the participant set) prepared its key. */
   keyMask: number;
   /** Prepared shuffle rounds. */
@@ -321,6 +351,9 @@ export interface Obligation {
   cardMask: bigint;
   fulfilled: boolean;
 }
+
+/** `struct KeyEscrow { Point[] A; uint256[] ct; }` (empty in strict hands, §6.13). */
+export type KeyEscrow = ChainKeyEscrow;
 
 /** `struct ShareBatch { uint8[] cards; Point[] d; DleqProof proof; }` */
 export type ShareBatch = ChainShareBatch;

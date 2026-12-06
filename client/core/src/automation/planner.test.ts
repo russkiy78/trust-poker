@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Address } from 'viem';
 import { holeIndices, indicesToMask, streetIndices } from '../protocol/cards';
 import { idleHand, mockHand, mockScenario, mockTable, ob, defaultParams } from '../chain/mock';
-import { HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, type HandView, type Obligation, type TableView } from '../chain/types';
+import { HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, TableMode, type HandView, type Obligation, type TableView } from '../chain/types';
 import { exclusionTargetCount, holderIndices, shufflerIndices } from './guards';
 import {
   DEFAULT_SWITCHES,
@@ -20,6 +20,7 @@ import {
   phaseGate,
   isTrigger,
   readySeatCount,
+  recoveryPhaseGate,
   stayOnlineRequired,
   triggerDelayMs,
   type LocalSecrets,
@@ -181,6 +182,125 @@ describe('Shuffle', () => {
     const r = plan(input(hand, [ob(2, ObligationKind.ShuffleRound)], { table, owner: C, local: { previousDeck: 'mismatch' } }));
     expect(r.action).toBeNull();
     expect(r.waiting.join(' ')).toMatch(/deck chain/);
+  });
+});
+
+describe('escrow complaints (PROTOCOL §6.13)', () => {
+  const table = mockTable([A, B, C], {}, defaultParams({ maxSeats: 3, mode: TableMode.Resilient }));
+  const res = (state: HandState) => mockHand(state, [0, 1, 2], { handId: 3n, resilient: true });
+  const bad = { badEscrows: [{ handId: 3n, dealerSeat: 2, prepared: false }] };
+
+  it('complains first, in KeyGen, Shuffle and DealHole while the own DealHole shares are owed', () => {
+    for (const [state, obs] of [
+      [HandState.KeyGen, [ob(0, ObligationKind.Key)]],
+      [HandState.Shuffle, [ob(0, ObligationKind.ShuffleRound)]],
+      [HandState.DealHole, [ob(0, ObligationKind.HoleShares, { cardMask: 0b110110n }), ob(1, ObligationKind.HoleShares)]],
+    ] as const) {
+      const r = plan(input(res(state), [...obs], { table, owner: A, local: bad }));
+      expect(r.action).toMatchObject({ type: 'complainEscrow', seat: 0, dealerSeat: 2, complaintHandId: 3n, prepared: false, key: 't7/h3/complain/2' });
+    }
+  });
+
+  it('not after the own DealHole shares, nor once every other participant delivered, not in Bet, not about another hand, not in a strict hand', () => {
+    const done = plan(input(res(HandState.DealHole), [ob(0, ObligationKind.HoleShares, { fulfilled: true }), ob(1, ObligationKind.HoleShares)], { table, owner: A, local: bad }));
+    expect(done.action?.type).not.toBe('complainEscrow');
+    // Once every other participant delivered, the seat could open its hole cards, so the contract
+    // refuses the complaint; the shares go out instead.
+    const last = plan(
+      input(res(HandState.DealHole), [ob(0, ObligationKind.HoleShares, { cardMask: 0b110110n }), ob(1, ObligationKind.HoleShares, { fulfilled: true }), ob(2, ObligationKind.HoleShares, { fulfilled: true })], {
+        table,
+        owner: A,
+        local: { ...bad, escrowsChecked: true },
+      }),
+    );
+    expect(last.action).toMatchObject({ type: 'submitShares', kind: ObligationKind.HoleShares });
+    expect(plan(input(res(HandState.Bet), [], { table, owner: A, local: bad })).action).toBeNull();
+    expect(plan(input(res(HandState.Shuffle), [], { table, owner: A, local: { badEscrows: [{ handId: 2n, dealerSeat: 2, prepared: false }] } })).action).toBeNull();
+    expect(plan(input(mockHand(HandState.Shuffle, [0, 1, 2], { handId: 3n }), [], { table, owner: A, local: bad })).action).toBeNull();
+    // A complaint about the preparation is planNext's (next.test.ts), never plan's.
+    expect(plan(input(res(HandState.Shuffle), [], { table, owner: A, local: { badEscrows: [{ handId: 3n, dealerSeat: 2, prepared: true }] } })).action).toBeNull();
+  });
+
+  // DealHole shares end the complaint window, so they wait until every escrow addressed to the
+  // seat has been read and checked.
+  it('DealHole shares wait until every escrow to the seat is checked', () => {
+    const obs = [ob(0, ObligationKind.HoleShares, { cardMask: 0b110110n })];
+    const waiting = plan(input(res(HandState.DealHole), obs, { table, owner: A, local: { escrowsChecked: false } }));
+    expect(waiting.action).toBeNull();
+    expect(waiting.waiting.join(' ')).toMatch(/checking the escrow shares/);
+    expect(plan(input(res(HandState.DealHole), obs, { table, owner: A, local: { escrowsChecked: true } })).action).toMatchObject({ type: 'submitShares', kind: ObligationKind.HoleShares });
+    // Strict hands have no escrow.
+    const strict = plan(input(mockHand(HandState.DealHole, [0, 1, 2], { handId: 3n }), obs, { table, owner: A, local: { escrowsChecked: false } }));
+    expect(strict.action).toMatchObject({ type: 'submitShares' });
+  });
+
+  it('a pending complaint holds everything back; a paused one lets the obligations go on', () => {
+    const obs = [ob(0, ObligationKind.HoleShares, { cardMask: 0b110110n }), ob(1, ObligationKind.HoleShares)];
+    const pending = plan(input(res(HandState.DealHole), obs, { table, owner: A, local: { ...bad, pending: new Set(['t7/h3/complain/2']) } }));
+    expect(pending.action).toBeNull();
+    expect(pending.waiting[0]).toMatch(/pending/);
+    const paused = plan(input(res(HandState.DealHole), obs, { table, owner: A, local: { ...bad, paused: new Set(['t7/h3/complain/2']) } }));
+    expect(paused.action).toMatchObject({ type: 'submitShares' });
+  });
+});
+
+describe('recovery (PROTOCOL §8.11)', () => {
+  const table = mockTable([A, B, C, D], {}, defaultParams({ maxSeats: 4, mode: TableMode.Resilient }));
+  const flop = indicesToMask(streetIndices(4, Street.Flop));
+  /** Seat 3 failed on the flop and is recovered; `folded` seats folded before. */
+  const recovering = (over: Partial<HandView> = {}, folded: number[] = []) => {
+    const h = mockHand(HandState.Reveal, [0, 1, 2, 3], { handId: 3n, resilient: true, recoveredSeat: 3, sharePhase: 1, ...over });
+    return { ...h, players: h.players.map((p) => (p.seat === 3 ? { ...p, folded: true, penalized: true } : folded.includes(p.seat) ? { ...p, folded: true } : p)) };
+  };
+  const rec = (seat: number) => ob(seat, ObligationKind.Recovery, { cardMask: flop });
+  const shares = { escrowSharesFor: new Set([3]) };
+  const owner = [A, B, C];
+
+  it('a helper sends its recovery shares for the recovered seat with a verified escrow share', () => {
+    const hand = recovering({ sharePhase: 2 });
+    const r = plan(input(hand, [rec(0)], { table, local: shares }));
+    expect(r.action).toMatchObject({ type: 'submitRecoveryShares', seat: 0, cards: streetIndices(4, Street.Flop), key: `t7/h3/recovery/3/${flop.toString(16)}` });
+    expect(plan(input(hand, [rec(0)], { table })).waiting[0]).toMatch(/no verified escrow share of recovered seat 3/);
+    expect(plan(input({ ...hand, recoveredSeat: NONE }, [rec(0)], { table, local: shares })).waiting[0]).toMatch(/without a recovered seat/);
+    // Not a community card the hand can still owe: refused as inconsistent chain data.
+    const hole = ob(0, ObligationKind.Recovery, { cardMask: indicesToMask(holeIndices(4, 3)) });
+    expect(plan(input(hand, [hole], { table, local: shares })).waiting[0]).toMatch(/Recovery refused/);
+  });
+
+  it('without a designated contender: folded helpers in phase A, contenders in phase B', () => {
+    const hand = recovering({}, [1]);
+    expect(recoveryPhaseGate(hand, 1)).toBeNull();
+    expect(recoveryPhaseGate(hand, 0)).toMatch(/phase A/);
+    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 0)).toBeNull();
+    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 1)).toMatch(/phase B/);
+    expect(plan(input(hand, [rec(1)], { table, owner: owner[1], local: shares })).action?.type).toBe('submitRecoveryShares');
+    expect(plan(input(hand, [rec(0)], { table, local: shares })).action).toBeNull();
+  });
+
+  it('with a designated contender: every other helper in phase A, the designated one in phase B; contenders wait for its draw', () => {
+    const hand = recovering({ designating: true, designatedSeat: 0, phaseBlock: 40n }, [1]);
+    expect(recoveryPhaseGate(hand, 2)).toBeNull(); // a contender that is not designated
+    expect(recoveryPhaseGate(hand, 1)).toBeNull(); // folded
+    expect(recoveryPhaseGate(hand, 0)).toMatch(/designated contender/);
+    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 0)).toBeNull();
+    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 2)).toMatch(/phase B/);
+    const pending = { ...hand, designatedSeat: NONE };
+    expect(recoveryPhaseGate(pending, 2)).toMatch(/not drawn yet/);
+    expect(recoveryPhaseGate(pending, 1)).toBeNull(); // a folded helper's shares do not need the draw
+    expect(plan(input(pending, [rec(2)], { table, owner: owner[2], local: shares })).action).toBeNull();
+  });
+
+  it('own shares first, then recovery shares; both in the same phase', () => {
+    const hand = recovering({ sharePhase: 2 });
+    const own = ob(0, ObligationKind.StreetShares, { cardMask: flop });
+    const first = plan(input(hand, [own, rec(0)], { table, local: shares })).action!;
+    expect(first.type).toBe('submitShares');
+    const second = plan(input(hand, [own, rec(0)], { table, local: { ...shares, pending: new Set([first.key]) } })).action!;
+    expect(second.type).toBe('submitRecoveryShares');
+  });
+
+  it('a folded helper stays online until the hand ends', () => {
+    expect(stayOnlineRequired(recovering({}, [1]), table, B)).toBe(true);
   });
 });
 

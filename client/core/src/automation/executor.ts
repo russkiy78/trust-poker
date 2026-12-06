@@ -2,10 +2,14 @@
 // Turns a PlannedAction into a core transaction (function name + args), computing shares and proofs
 // where needed (PROTOCOL §2, §6, §9):
 //   startHand, settle, timeout, evict   no cryptography
-//   submitKey                           Schnorr key proof, hand-domain ctx with the seat owner (§2.2)
+//   join                                the seat key with a seat-domain key proof (§4.2)
+//   submitKey (strict)                  Schnorr key proof, hand-domain ctx with the seat owner (§2.2)
+//   submitKey (resilient)               escrow (§6.13: fresh polynomial) + escrow-domain key proof
 //   submitShuffle / submitShuffleLast   Bayer–Groth round (§2.4); the deck-independent part prepared
 //                                       ahead by ShufflePrecomputer, shuffle-domain ctx
 //   submitShares                        batches of ≤ 26 cards, one Chaum–Pedersen proof each (§2.3)
+//   submitRecoveryShares                d = λ_j·s_ij·c1 for P = λ_j·P_ij (§8.11); re-supplies the escrow
+//   complainEscrow                      K = sk_enc·pk_dealer with a complaint proof (§2.9, §6.13)
 //   submitReencrypt                     the seat's hole cards re-encrypted under a new deck's key
 //                                       (§9.2 step 1, §2.5; every holder, folded or not)
 //   submitRedeal                        a shuffle round of a new deck under its key from D0 (§9.2
@@ -23,6 +27,7 @@ import { fromChainPoint, toChainPoint, type Crypto } from '../protocol/crypto';
 import { proofContext } from '../protocol/ctx';
 import type { KeyPair } from '../protocol/keys';
 import { keyProof } from '../protocol/keyproof';
+import { NO_ESCROW, complaintEvidence, escrowRecipients, parseEscrow, recoveryStatement } from '../protocol/escrow';
 import { exclusionTargets, pairIndex } from '../protocol/redeal';
 import { splitIntoBatches } from '../protocol/shares';
 import { deckToChain, initialDeck } from '../protocol/deck';
@@ -49,7 +54,18 @@ import {
 } from '../chain/types';
 import type { CardSnapshot } from '../chain/source';
 import type { ConfirmInputs, CriticalInputs } from '../chain/quorum';
-import { exclusionGuard, foldReleaseGuard, holderIndices, redealGuard, reencryptGuard, shareGuard, unrevealedCommunity } from './guards';
+import {
+  exclusionGuard,
+  foldReleaseGuard,
+  holderIndices,
+  keyGuard,
+  recoveryGuard,
+  redealGuard,
+  reencryptGuard,
+  shareGuard,
+  unrevealedCommunity,
+} from './guards';
+import type { BadEscrow, ReceivedEscrowShare } from './local';
 import { preparationWindow, type PlannedAction } from './planner';
 
 export interface TxCall {
@@ -69,6 +85,8 @@ export interface ExecutorContext {
   previousDeck?: readonly ChainPoint[];
   /** Hand key of this tab's seat for the current hand (§11). */
   handKey?: KeyPair;
+  /** Seat key of this tab's seat (§4.2, §11): opens escrow shares, proves complaints (§2.9). */
+  seatKey?: KeyPair;
   /** ctx fields besides domain/handId/seat (§1, ARCHITECTURE §5.2). */
   table?: { chainId: bigint; core: Address; owner: Address };
   /** c1 of a used card (`card(tableId, idx).c1`), checked (§2.7). */
@@ -80,8 +98,12 @@ export interface ExecutorContext {
   readCard?: (deckIndex: number) => Promise<CardSnapshot>;
   /** PROTOCOL §9.3: the exclusion of the hand's new deck (snapshot `redeal`, in `Redeal`). */
   redeal?: RedealView;
-  /** Table view of the snapshot: the seats' owners for contexts. */
+  /** Table view of the snapshot: the seats' owners for contexts, the recipients' seat keys. */
   tableView?: TableView;
+  /** Escrow shares this seat received in the current hand, by escrowing seat (recovery, §8.11). */
+  escrow?: ReadonlyMap<number, ReceivedEscrowShare>;
+  /** Escrows addressed to this seat that failed the recipient check (complaints, §6.13). */
+  badEscrows?: readonly BadEscrow[];
   /**
    * THREAT_MODEL §4.5: confirms the chain data of a secret-dependent computation against
    * independent endpoints (chain/quorum.ts) before anything is computed or simulated. Clients
@@ -234,37 +256,96 @@ export async function buildNextShuffleCall(ctx: ExecutorContext, tableId: bigint
   };
 }
 
-// ------------------------------------------------------------------ keys (§2.2, §6.1)
+// ------------------------------------------------------------------ keys (§2.2, §6.1, §6.13)
 
-/** submitKey(tableId, pk, proof) (§6.1): the hand key with a hand-domain key proof. */
-export async function buildKeyCall(ctx: ExecutorContext, tableId: bigint, seat: number): Promise<TxCall> {
-  const { handKey } = ctx;
+/**
+ * A fresh escrow of `handKey.sk` to the other seats of the current roster (§6.13), with the key
+ * proof in the escrow domain of hand `handId` (the current hand, or the next one prepared with this
+ * roster, §6.10).
+ */
+async function escrowKey(ctx: ExecutorContext, args: { tableId: bigint; handId: bigint; seat: number; handKey: KeyPair; priority?: ProveOptions['priority'] }) {
+  const { tableView, hand } = ctx;
   const table = requireTable(ctx);
-  if (!handKey) throw new BlockedActionError('hand key not derived (master secret missing)');
-  const pctx = proofContext({ domain: 'hand', ...table, tableId, handId: ctx.hand.handId, seat });
-  return { functionName: 'submitKey', args: [tableId, toChainPoint(handKey.pk), keyProof(pctx, handKey.sk)] };
+  const { tableId, handId, seat, handKey } = args;
+  if (!tableView) throw new BlockedActionError('table view unavailable (recipient seat keys)');
+  const selfIndex = hand.players.findIndex((p) => p.seat === seat);
+  if (selfIndex < 0) throw new BlockedActionError(`seat ${seat} is not in the hand`);
+  const recipients = escrowRecipients(hand.n, selfIndex).map((r) => {
+    const s = hand.players[r.rosterIndex]!.seat;
+    const v = tableView.seats[s];
+    if (!v) throw new BlockedActionError(`seat ${s} missing from the table view`);
+    let encPk: Point;
+    try {
+      encPk = fromChainPoint(v.encPk);
+    } catch {
+      throw new BlockedActionError(`seat key of seat ${s} is not a valid key`);
+    }
+    if (ctx.crypto.isZero(encPk)) throw new BlockedActionError(`seat key of seat ${s} is the identity`);
+    return { seat: s, owner: v.owner, encPk };
+  });
+  // THREAT_MODEL §4.5: escrow shares encrypted to forged seat keys would give the hand key away.
+  // For a prepared key only the roster and the recipients matter (the turn may move meanwhile).
+  const which = handId === hand.handId ? { obligation: { seat, kind: ObligationKind.Key } } : { rosterOnly: true };
+  await confirm(ctx, { tableId, hand, ...which, cards: [], recipients });
+  const ctxDealer = proofContext({ domain: 'escrow', ...table, tableId, handId, seat });
+  const t0 = performance.now();
+  const { result: escrow } = await ctx.prover.run(
+    { kind: 'escrow', ctxDealer, sk: handKey.sk, n: hand.n, selfIndex, encPks: recipients.map((r) => toChainPoint(r.encPk)) },
+    args.priority ? { priority: args.priority } : undefined,
+  );
+  const proof = keyProof(ctxDealer, handKey.sk);
+  return { escrow, proof, ms: performance.now() - t0 };
 }
 
 /**
- * submitNextKey(tableId, handId, participants, pk, proof) (§6.10): the prepared hand key of this
- * seat for hand `nextHandId` = current hand + 1 and the current roster (fingerprint `participants`),
- * with a key proof in the hand domain of that hand.
+ * submitKey(tableId, pk, escrow, proof) (§6.1): in a strict hand an empty escrow and a hand-domain
+ * key proof; in a resilient hand the key's escrow (§6.13) and an escrow-domain key proof.
  */
-export async function buildNextKeyCall(ctx: ExecutorContext, tableId: bigint, seat: number, nextHandId: bigint): Promise<TxCall> {
+export async function buildKeyCall(ctx: ExecutorContext, tableId: bigint, seat: number): Promise<TxCall> {
+  const { handKey, hand } = ctx;
+  const table = requireTable(ctx);
+  if (!handKey) throw new BlockedActionError('hand key not derived (master secret missing)');
+  const bad = keyGuard(hand, seat);
+  if (bad) throw new BlockedActionError(`key refused: ${bad}`);
+  if (hand.resilient) {
+    const { escrow, proof, ms } = await escrowKey(ctx, { tableId, handId: hand.handId, seat, handKey });
+    return { functionName: 'submitKey', args: [tableId, toChainPoint(handKey.pk), escrow, proof], note: `key escrow in ${secs(ms)}` };
+  }
+  const pctx = proofContext({ domain: 'hand', ...table, tableId, handId: hand.handId, seat });
+  return { functionName: 'submitKey', args: [tableId, toChainPoint(handKey.pk), NO_ESCROW, keyProof(pctx, handKey.sk)] };
+}
+
+/**
+ * submitNextKey(tableId, handId, participants, pk, escrow, proof) (§6.10): the prepared hand key of
+ * this seat for hand `nextHandId` = current hand + 1 and the current roster (fingerprint
+ * `participants`): a hand-domain key proof and an empty escrow, or in a resilient preparation an
+ * escrow to the roster's other seats with an escrow-domain key proof.
+ */
+export async function buildNextKeyCall(ctx: ExecutorContext, tableId: bigint, seat: number, nextHandId: bigint, resilient: boolean): Promise<TxCall> {
   const { nextHandKey, hand } = ctx;
   const table = requireTable(ctx);
   if (!nextHandKey) throw new BlockedActionError('next hand key not derived (master secret missing)');
   if (!preparationWindow(hand) || hand.handId + 1n !== nextHandId) throw new BlockedActionError('outside the preparation window');
   if (!hand.players.some((p) => p.seat === seat)) throw new BlockedActionError(`seat ${seat} is not in the hand`);
+  const f = nextHandKey.fingerprint;
+  if (resilient) {
+    const { escrow, proof, ms } = await escrowKey(ctx, { tableId, handId: nextHandId, seat, handKey: nextHandKey, priority: 'low' });
+    return {
+      functionName: 'submitNextKey',
+      args: [tableId, nextHandId, f, toChainPoint(nextHandKey.pk), escrow, proof],
+      note: `next hand ${nextHandId}: key escrow in ${secs(ms)}`,
+    };
+  }
   const pctx = proofContext({ domain: 'hand', ...table, tableId, handId: nextHandId, seat });
-  return { functionName: 'submitNextKey', args: [tableId, nextHandId, nextHandKey.fingerprint, toChainPoint(nextHandKey.pk), keyProof(pctx, nextHandKey.sk)] };
+  return { functionName: 'submitNextKey', args: [tableId, nextHandId, f, toChainPoint(nextHandKey.pk), NO_ESCROW, keyProof(pctx, nextHandKey.sk)] };
 }
 
 /**
- * join(tableId, seat, buyIn, botKind, inviteSig, grant, grantSig). `botKind` (PROTOCOL §4.2):
- * what the joining program declares, `None` for a person. Direct mode (no `grant`): owner =
- * operator = sender, zero grant and empty signature. Grant mode: the session key sends it with the
- * owner's SessionGrant (§4.5).
+ * join(tableId, seat, buyIn, botKind, encPk, keyProof, inviteSig, grant, grantSig). `botKind`
+ * (PROTOCOL §4.2): what the joining program declares, `None` for a person. `encPk` is the seat key
+ * (§4.2, §11) with a key proof in the seat domain (handId = 0) of the seat's *owner*. Direct mode (no
+ * `grant`): owner = operator = sender, zero grant and empty signature. Grant mode: the session key
+ * sends it with the owner's SessionGrant (§4.5).
  */
 export async function buildJoinCall(
   _ctx: Pick<ExecutorContext, 'crypto' | 'prover'>,
@@ -274,14 +355,102 @@ export async function buildJoinCall(
     buyIn: bigint;
     /** PROTOCOL §4.2; default `BotKind.None` (a person). */
     botKind?: BotKind;
+    /** The seat key of the owner for this table and seat (§11). */
+    seatKey: KeyPair;
+    /** Chain, core and the seat's owner (the seat-domain context). */
+    table: { chainId: bigint; core: Address; owner: Address };
     inviteSig: Hex;
     /** Session grant signed by the owner (grant mode). */
     grant?: { grant: SessionGrant; signature: Hex };
   },
 ): Promise<TxCall> {
+  const pctx = proofContext({ domain: 'seat', ...args.table, tableId: args.tableId, handId: 0n, seat: args.seat });
   return {
     functionName: 'join',
-    args: [args.tableId, args.seat, args.buyIn, args.botKind ?? BotKind.None, args.inviteSig, args.grant?.grant ?? NO_GRANT, args.grant?.signature ?? '0x'],
+    args: [
+      args.tableId,
+      args.seat,
+      args.buyIn,
+      args.botKind ?? BotKind.None,
+      toChainPoint(args.seatKey.pk),
+      keyProof(pctx, args.seatKey.sk),
+      args.inviteSig,
+      args.grant?.grant ?? NO_GRANT,
+      args.grant?.signature ?? '0x',
+    ],
+  };
+}
+
+// ------------------------------------------------------------------ escrow complaints (§6.13)
+
+/**
+ * complainEscrow(tableId, handId, dealerSeat, escrow, K, proof): this seat's escrow share from
+ * `dealerSeat` failed the recipient check. The dealer's escrow is confirmed first, against the core's
+ * escrow hash (the current hand) or the core's `KeySubmitted` event (a prepared key): `K = sk_enc·B`
+ * for a base `B` from a lying endpoint would decrypt another share addressed to this seat
+ * (THREAT_MODEL §4.5). Confirmed, `B` is the dealer's own proven key, and `K` shows nothing the
+ * dealer does not know.
+ */
+export async function buildComplaintCall(ctx: ExecutorContext, tableId: bigint, seat: number, dealerSeat: number, handId: bigint, prepared: boolean): Promise<TxCall> {
+  const { hand, seatKey } = ctx;
+  if (!seatKey) throw new BlockedActionError('seat key not derived (master secret missing)');
+  const bad = ctx.badEscrows?.find((b) => b.dealerSeat === dealerSeat && b.handId === handId && b.prepared === prepared);
+  if (!bad) throw new BlockedActionError(`no failed escrow share from seat ${dealerSeat} in hand ${handId}`);
+  if (!hand.players.some((p) => p.seat === seat)) throw new BlockedActionError(`seat ${seat} is not in the hand`);
+  if (prepared) {
+    if (bad.block === undefined) throw new BlockedActionError('block of the prepared escrow unknown');
+    await confirm(ctx, { tableId, hand, rosterOnly: true, cards: [], preparedEscrow: { handId, seat: dealerSeat, block: bad.block, hash: bad.hash } });
+  } else {
+    await confirm(ctx, { tableId, hand, rosterOnly: true, cards: [], escrow: { rosterIndex: bad.dealerRosterIndex, hash: bad.hash } });
+  }
+  const { K, proof } = complaintEvidence(seatKey.sk, fromChainPoint(bad.pk));
+  return {
+    functionName: 'complainEscrow',
+    args: [tableId, handId, dealerSeat, bad.escrow, K, proof],
+    note: `complaint about the escrow of seat ${dealerSeat}${prepared ? ' (prepared hand)' : ''}`,
+  };
+}
+
+/**
+ * submitRecoveryShares(tableId, escrow, batches) (§8.11): for each owed card of the recovered seat
+ * `i`, d = λ_j·s_ij·c1 proven for P = λ_j·P_ij; `escrow` is seat `i`'s escrow from its KeySubmitted
+ * event (the core checks it against its escrow hash and computes P from it).
+ *
+ * THREAT_MODEL §4.5: recovery shares of every helper together decrypt the cards under the recovered
+ * seat's key. They are made only for unrevealed community cards whose c1, with the obligation and
+ * the escrow hash, the quorum confirms (never for a hole card of the recovered seat).
+ */
+export async function buildRecoveryCall(ctx: ExecutorContext, tableId: bigint, seat: number, cards: readonly number[]): Promise<TxCall> {
+  const { hand, crypto: c } = ctx;
+  const bad = recoveryGuard(hand, seat, cards);
+  if (bad) throw new BlockedActionError(`recovery refused: ${bad}`);
+  const rec = ctx.escrow?.get(hand.recoveredSeat);
+  if (!rec) throw new BlockedActionError(`no verified escrow share from seat ${hand.recoveredSeat}`);
+  const me = hand.players.findIndex((p) => p.seat === seat);
+  if (me < 0 || me === rec.fromRosterIndex) throw new BlockedActionError(`seat ${seat} is not a helper of the hand`);
+  if (!samePoint(hand.players[rec.fromRosterIndex]!.pk, rec.pk)) throw new BlockedActionError('the escrow is not of the recovered seat\'s key');
+  const withC1 = await readCards(ctx, cards);
+  await ownHoleCheck(ctx, seat, withC1, false);
+  await confirm(ctx, {
+    tableId,
+    hand,
+    obligation: { seat, kind: ObligationKind.Recovery },
+    cards: withC1,
+    escrow: { rosterIndex: rec.fromRosterIndex, hash: rec.hash },
+  });
+  const stmt = recoveryStatement(c, {
+    n: hand.n,
+    pk: fromChainPoint(rec.pk),
+    escrow: parseEscrow(rec.escrow, hand.n),
+    dropped: rec.fromRosterIndex,
+    helper: me,
+    share: rec.share,
+  });
+  const { batches, ms } = await proveBatches(ctx, withC1, stmt);
+  return {
+    functionName: 'submitRecoveryShares',
+    args: [tableId, rec.escrow, batches],
+    note: `${batches.length} recovery batch(es) for seat ${hand.recoveredSeat} in ${secs(ms)}`,
   };
 }
 
@@ -342,7 +511,18 @@ export async function buildShareBatches(
   if (bad) throw new BlockedActionError(`shares refused: ${bad}`);
   const withC1 = await readCards(ctx, cards);
   await ownHoleCheck(ctx, seat, withC1, ownHolesAllowed(ctx.hand, kind));
-  await confirm(ctx, { tableId, hand: ctx.hand, obligation: { seat, kind }, cards: withC1 });
+  // Resilient DealHole shares end the seat's complaint window (§6.13): every escrow it judged, the
+  // accepted and the wrong ones, must be the core's (a lying endpoint could otherwise hide a wrong
+  // share, or fake one the seat then does not complain about, until the window closed).
+  const handId = ctx.hand.handId;
+  const judged =
+    kind === ObligationKind.HoleShares && ctx.hand.resilient
+      ? [
+          ...[...(ctx.escrow?.values() ?? [])].filter((e) => e.handId === handId).map((e) => ({ rosterIndex: e.fromRosterIndex, hash: e.hash })),
+          ...(ctx.badEscrows ?? []).filter((b) => !b.prepared && b.handId === handId).map((b) => ({ rosterIndex: b.dealerRosterIndex, hash: b.hash })),
+        ]
+      : [];
+  await confirm(ctx, { tableId, hand: ctx.hand, obligation: { seat, kind }, cards: withC1, ...(judged.length ? { escrows: judged } : {}) });
   return proveRegular(ctx, withC1);
 }
 
@@ -570,6 +750,10 @@ export async function buildCall(ctx: ExecutorContext, a: PlannedAction): Promise
       const { batches, ms } = await buildShareBatches(ctx, a.tableId, a.seat, a.kind, a.cards);
       return { functionName: 'submitShares', args: [a.tableId, batches], note: `${batches.length} share batch(es) in ${secs(ms)}` };
     }
+    case 'submitRecoveryShares':
+      return buildRecoveryCall(ctx, a.tableId, a.seat, a.cards);
+    case 'complainEscrow':
+      return buildComplaintCall(ctx, a.tableId, a.seat, a.dealerSeat, a.complaintHandId, a.prepared);
     case 'submitReencrypt':
       return buildReencryptCall(ctx, a.tableId, a.seat, a.deckGen);
     case 'submitRedeal':
@@ -579,7 +763,7 @@ export async function buildCall(ctx: ExecutorContext, a: PlannedAction): Promise
     case 'submitOpenings':
       return buildOpeningsCall(ctx, a.tableId, a.seat, a.deckGen, a.candidates);
     case 'submitNextKey':
-      return buildNextKeyCall(ctx, a.tableId, a.seat, a.nextHandId);
+      return buildNextKeyCall(ctx, a.tableId, a.seat, a.nextHandId, a.resilient);
     case 'submitNextShuffle':
       return buildNextShuffleCall(ctx, a.tableId, a.nextHandId, a.round, a.last);
   }
@@ -600,8 +784,12 @@ export function isBenignRace(a: PlannedAction, errorName: string): boolean {
       // §6.10: the window closed (startHand), the participants changed, or the step was made.
       return ['WrongState', 'StaleAction', 'AlreadyFulfilled', 'NotYourTurn'].includes(errorName);
     case 'submitShares':
+    case 'submitRecoveryShares':
       // PROTOCOL §6.11: sent in the block that opened the phases; the next block draws.
       return errorName === 'DesignationPending';
+    case 'complainEscrow':
+      // §6.13: the window closed (the hand moved on, the preparation was discarded or adopted).
+      return errorName === 'WrongState';
     default:
       return false;
   }

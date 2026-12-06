@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 // A new deck after a community failure end to end (PROTOCOL §9, scenarios R1, R12 and R13 of
-// §15.11) with real proofs.
+// §15.11) with real proofs, on strict tables (a resilient table recovers a first failure, §8.10).
 //
 // R1: three players reach the flop, where the contenders' shares wait for the designated
 // contender's draw (§6.11); one player goes offline and misses its flop shares; the timeout folds
@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseDeployment } from '../chain/deployment';
 import type { Snapshot } from '../chain/source';
-import { Action, HandOutcome, HandState, Street } from '../chain/types';
+import { Action, HandOutcome, HandState, Street, TableMode } from '../chain/types';
 import { holeIndices, isCardId } from '../protocol/cards';
 import { getCrypto } from '../protocol/crypto';
 import { LocalProver } from '../prover/local';
@@ -50,7 +50,7 @@ describe.skipIf(!DEPLOYMENT)('new deck after a community failure (R1), real proo
     A = await d.player(4);
     B = await d.player(5);
     C = await d.player(6);
-    const t = await d.createTable(A, { maxSeats: 3 });
+    const t = await d.createTable(A, { maxSeats: 3, mode: TableMode.Strict });
     await d.join(A, t, 0, BUY_IN);
     await d.join(B, t, 1, BUY_IN);
     await d.join(C, t, 2, BUY_IN);
@@ -126,7 +126,7 @@ describe.skipIf(!DEPLOYMENT)('new deck after a community failure (R1), real proo
    */
   async function foldThenFail(D: DriverPlayer, players: DriverPlayer[], opts: { dOfflineInRedeal?: boolean } = {}) {
     const [a, b, c] = players as [DriverPlayer, DriverPlayer, DriverPlayer];
-    const t = await d.createTable(a, { maxSeats: 4 });
+    const t = await d.createTable(a, { maxSeats: 4, mode: TableMode.Strict });
     for (const [i, p] of [a, b, c, D].entries()) await d.join(p, t, i, BUY_IN);
     const before = chips(await d.snapshot(t));
     await d.send(a, 'startHand', [t]);

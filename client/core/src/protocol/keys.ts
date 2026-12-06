@@ -15,12 +15,14 @@ import {
 } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
 import { R, type Point } from './constants';
-import type { Crypto } from './crypto';
+import { toChainPoint, type Crypto } from './crypto';
 import { bytesToBigInt } from './random';
 
-// The curve keys (hand, prepared) live in Z_r of BLS12-381, session keys are secp256k1 (PROTOCOL §11).
-// A salt names the derivation it belongs to, so keys of different derivations never coincide.
+// The curve keys (hand, prepared, seat) live in Z_r of BLS12-381, session keys are secp256k1
+// (PROTOCOL §11). A salt names the derivation it belongs to, so keys of different derivations never
+// coincide.
 export const HAND_SALT = 'TrustPoker/v2/hand';
+export const SEAT_SALT = 'TrustPoker/v2/seat';
 /** Prepared hand keys (§6.10, §11): this prefix, then the participants' fingerprint F as 0x-hex. */
 export const PREPARED_SALT_PREFIX = 'TrustPoker/v2/prepared/';
 export const SESSION_SALT = 'TrustPoker/v1/session';
@@ -180,6 +182,11 @@ export interface HandKeyParams extends TableRef {
   owner: Address;
 }
 
+export interface SeatKeyParams extends TableRef {
+  seat: number;
+  owner: Address;
+}
+
 export interface SessionKeyParams {
   chainId: bigint;
   core: Address;
@@ -189,6 +196,11 @@ export interface SessionKeyParams {
 /** Hand key sk (order r): info = (chainId, core, tableId, handId, seat, owner, counter). */
 export function deriveHandKey(master: Uint8Array, p: HandKeyParams): bigint {
   return deriveScalar(master, HAND_SALT, p, R).key;
+}
+
+/** Seat key sk_enc (order r, §4.2): info with handId = 0. */
+export function deriveSeatKey(master: Uint8Array, p: SeatKeyParams): bigint {
+  return deriveScalar(master, SEAT_SALT, { ...p, handId: 0n }, R).key;
 }
 
 export interface SessionKey {
@@ -223,15 +235,34 @@ export function handKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams): Ke
   return { sk, pk: c.mulG(sk) };
 }
 
+export function seatKeyPair(c: Crypto, master: Uint8Array, p: SeatKeyParams): KeyPair {
+  const sk = deriveSeatKey(master, p);
+  return { sk, pk: c.mulG(sk) };
+}
+
 /**
- * Fingerprint F of the participants of a preparation (PROTOCOL §6.10), as the core computes
- * it: `f = keccak256(abi.encode(bytes32 f, uint8 seat, address owner))` over the seats in ascending
- * order, starting from zero.
+ * Fingerprint F of the participants of a preparation (PROTOCOL §6.10), as the core computes it:
+ * `f = keccak256(abi.encode(bytes32 f, uint8 seat, address owner, Point encPk))` over the seats in
+ * ascending order, starting from zero (`Point` = four uint256 words, §1).
  */
-export function participantsFingerprint(seats: readonly { seat: number; owner: Address }[]): Hex {
+export function participantsFingerprint(seats: readonly { seat: number; owner: Address; encPk: Point }[]): Hex {
   let f: Hex = `0x${'0'.repeat(64)}`;
   for (const s of seats) {
-    f = keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint8' }, { type: 'address' }], [f, s.seat, s.owner]));
+    const e = toChainPoint(s.encPk);
+    f = keccak256(
+      encodeAbiParameters(
+        [
+          { type: 'bytes32' },
+          { type: 'uint8' },
+          { type: 'address' },
+          { type: 'uint256' },
+          { type: 'uint256' },
+          { type: 'uint256' },
+          { type: 'uint256' },
+        ],
+        [f, s.seat, s.owner, e.xHi, e.xLo, e.yHi, e.yLo],
+      ),
+    );
   }
   return f;
 }

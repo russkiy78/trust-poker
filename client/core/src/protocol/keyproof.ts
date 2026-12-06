@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // Key proof (PROTOCOL §2.2): Schnorr proof of knowledge of `sk` with `pk = sk·G`, bound to a
-// context (§1). Used for hand keys (`submitKey`) and prepared keys (`submitNextKey`), both in the
-// hand domain.
+// context (§1). Used for seat keys (`join`, seat domain), hand keys (`submitKey`) and prepared keys
+// (`submitNextKey`): hand domain in strict hands, escrow domain in resilient hands.
 import { hexToBytes, type Hex } from 'viem';
 import { proveKey, verifyKey } from './bls/sigma';
 import { R, type Point } from './constants';

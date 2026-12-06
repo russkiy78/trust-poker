@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
-// The Σ-proofs: share proof (§2.3), hole re-encryption (§2.5), blinded
-// differences (§2.8) and the plaintext-equality test of the exclusion (§9.3).
+// The Σ-proofs: share proof (§2.3), hole re-encryption (§2.5), blinded differences (§2.8), the
+// escrow complaint proof (§2.9) with the escrow pad (§6.13), and the plaintext-equality test of the
+// exclusion (§9.3).
 import { describe, expect, it } from 'vitest';
 import type { Ct } from './bgshuffle';
 import { type G1, G, O, R, mul, mulG, randomScalar } from './group';
@@ -11,13 +12,16 @@ import {
   MAX_SHARE_CARDS,
   blindDifferences,
   difference,
+  escrowPad,
   petEqual,
   petOpen,
   proveBlind,
+  proveComplaint,
   proveReencrypt,
   proveShares,
   reencryptHoles,
   verifyBlind,
+  verifyComplaint,
   verifyReencrypt,
   verifyShares,
 } from './sigma';
@@ -298,5 +302,48 @@ describe('blinded differences (§2.8) and the exclusion test (§9.3)', () => {
     split[0] = { c1: mul(d3[0]!.c1, a[0]!), c2: mul(d3[0]!.c2, a2) };
     expect(verifyBlind(d3, split, proveBlind(d3, split, a))).toBe(false);
     expect(verifyBlind(d3, split, proveBlind(d3, split, [a2, a[1]!, a[2]!]))).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ §2.9, §6.13
+
+describe('escrow complaint proof (§2.9) and escrow pad (§6.13)', () => {
+  const skEnc = randomScalar();
+  const E = mulG(skEnc);
+  const B = mulG(randomScalar());
+  const { K, proof } = proveComplaint(skEnc, B);
+
+  it('honest proof verifies; K = sk_enc·B', () => {
+    expect(K.equals(mul(B, skEnc))).toBe(true);
+    expect(verifyComplaint(E, B, K, proof)).toBe(true);
+  });
+
+  it('every statement element changed is rejected', () => {
+    expect(verifyComplaint(E.add(G), B, K, proof)).toBe(false);
+    expect(verifyComplaint(E, B.add(G), K, proof)).toBe(false);
+    expect(verifyComplaint(E, B, K.add(G), proof)).toBe(false);
+  });
+
+  it('every proof element changed is rejected; z ≥ r rejected', () => {
+    expect(verifyComplaint(E, B, K, { ...proof, T0: proof.T0.add(G) } satisfies DleqProofT)).toBe(false);
+    expect(verifyComplaint(E, B, K, { ...proof, T1: proof.T1.add(G) })).toBe(false);
+    expect(verifyComplaint(E, B, K, { ...proof, z: bump(proof.z) })).toBe(false);
+    expect(verifyComplaint(E, B, K, { ...proof, z: proof.z + R })).toBe(false);
+  });
+
+  it('a K made with another key does not verify', () => {
+    const other = proveComplaint(randomScalar(), B);
+    expect(verifyComplaint(E, B, other.K, other.proof)).toBe(false);
+  });
+
+  it('the pad depends on the sharing point, K and the commitments hash, not on how K was computed', () => {
+    const ctx = new Uint8Array(32).fill(3);
+    const aHash = new Uint8Array(32).fill(7);
+    expect(escrowPad(ctx, 2, B, K, aHash)).toBe(escrowPad(ctx, 2, B, mul(B, skEnc), aHash));
+    expect(escrowPad(ctx, 2, B, K, aHash)).not.toBe(escrowPad(ctx, 3, B, K, aHash));
+    expect(escrowPad(ctx, 2, B, K, aHash)).not.toBe(escrowPad(ctx, 2, B, K.add(G), aHash));
+    expect(escrowPad(ctx, 2, B, K, aHash)).not.toBe(escrowPad(ctx, 2, B, K, new Uint8Array(32)));
+    expect(() => escrowPad(new Uint8Array(31), 2, B, K, aHash)).toThrow(/ctx/);
+    expect(() => escrowPad(ctx, 0, B, K, aHash)).toThrow(/sharing point/);
   });
 });

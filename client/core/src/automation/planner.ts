@@ -8,10 +8,12 @@
 // - Offline: nothing is ever sent (also no manual action).
 // - Betting is always manual: `Action` obligations are never automated.
 // - Auto protocol: own non-betting obligations (key, shuffle, hole shares, street shares,
-//   release, runout shares; showdown reveal only with Auto reveal) and the steps of a new deck
-//   after a community failure (PROTOCOL §9: the hole re-encryption of every holder, folded or
-//   not; the shuffle rounds of the players left in the pot; blinds and openings of every holder).
-//   A contender's community shares wait while the designated contender is not drawn yet (§6.11).
+//   release, runout shares, recovery shares; showdown reveal only with Auto reveal), the steps of a
+//   new deck after a community failure (PROTOCOL §9: the hole re-encryption of every holder, folded
+//   or not; the shuffle rounds of the players left in the pot; blinds and openings of every holder),
+//   and an escrow complaint (§6.13) as soon as an escrow share to this seat fails the recipient
+//   check: before anything else, because the seat's own DealHole shares end its window. A
+//   contender's community shares wait while the designated contender is not drawn yet (§6.11).
 // - Auto settle: `settle()` in `Settle`. Auto start: `startHand()` in `Idle` with ≥ 2
 //   ready seats. Both are permissionless races between tabs; the executor treats a
 //   `WrongState` revert of these two as benign.
@@ -19,13 +21,14 @@
 //   paused until "Do it now" (planForObligation) is used.
 import { holeIndices, maskToIndices } from '../protocol/cards';
 import { MAX_EXCLUSION_PAIRS } from '../protocol/redeal';
-import { exclusionGuard, exclusionTargetCount, keyGuard, redealGuard, reencryptGuard, shareGuard } from './guards';
+import { exclusionGuard, exclusionTargetCount, keyGuard, recoveryGuard, redealGuard, reencryptGuard, shareGuard } from './guards';
 import {
   HandState,
   NONE,
   ObligationKind,
   RedealStep,
   SeatStatus,
+  TableMode,
   enumName,
   sameAddress,
   type Address,
@@ -88,6 +91,24 @@ export interface LocalSecrets {
    * before this seat shuffles its prepared round (`preparedDeck`). Absent: 'loading'.
    */
   nextDeck?: PreviousDeckStatus;
+  /**
+   * Seats whose escrow share to this seat is verified in the current hand
+   * (`receivedEscrowShares().shares`): recovery shares for them can be made (§8.11).
+   */
+  escrowSharesFor?: ReadonlySet<number>;
+  /**
+   * Escrows addressed to this seat that fail the recipient check (§6.13, `receivedEscrowShares`):
+   * the current hand's (`prepared` false) or the open preparation's.
+   */
+  badEscrows?: readonly { handId: bigint; dealerSeat: number; prepared: boolean }[];
+  /**
+   * Every escrow addressed to this seat in the current resilient hand has been read and checked
+   * (`receivedEscrowShares().complete`). Its DealHole shares end its complaint window (§6.13), so
+   * they wait for it. Absent: not a resilient hand, or the caller does not track it.
+   */
+  escrowsChecked?: boolean;
+  /** A complaint discarded the preparation of the next hand (`preparationDiscarded`): it is not prepared again. */
+  nextDiscarded?: boolean;
   /** Action keys with a transaction in flight. */
   pending: ReadonlySet<string>;
   /** Action keys paused after a failed transaction. */
@@ -117,6 +138,11 @@ export type PlannedAction = ActionBase &
         /** Deck indices, ascending. */
         cards: number[];
       }
+    // PROTOCOL §8.11: recovery shares of `cards` (ascending) for the hand's recovered seat.
+    | { type: 'submitRecoveryShares'; seat: number; cards: number[] }
+    // PROTOCOL §6.13: a complaint about dealer `dealerSeat`'s escrow share to `seat`, in hand
+    // `complaintHandId` (the current hand, or the prepared one with `prepared`).
+    | { type: 'complainEscrow'; seat: number; dealerSeat: number; complaintHandId: bigint; prepared: boolean }
     // PROTOCOL §9.2 step 1: the seat's hole cards re-encrypted under the new deck `deckGen`'s key.
     | { type: 'submitReencrypt'; seat: number; deckGen: number }
     // PROTOCOL §9.2 step 2: shuffle round `round` of the new deck of generation `deckGen`.
@@ -126,7 +152,7 @@ export type PlannedAction = ActionBase &
     | { type: 'submitBlinds'; seat: number; deckGen: number; candidates: number[] }
     | { type: 'submitOpenings'; seat: number; deckGen: number; candidates: number[] }
     // PROTOCOL §6.10: preparation of hand `nextHandId` (= handId + 1); optional work.
-    | { type: 'submitNextKey'; seat: number; nextHandId: bigint }
+    | { type: 'submitNextKey'; seat: number; nextHandId: bigint; resilient: boolean }
     | { type: 'submitNextShuffle'; seat: number; nextHandId: bigint; round: number; last: boolean }
   );
 
@@ -275,6 +301,9 @@ function actionFor(input: PlannerInput, o: Obligation, manual: boolean): Candida
       }
       if (local.handKeyMatchesChain === null) return { wait: 'hand key not yet checked against the on-chain pk' };
       if (!local.handKeyMatchesChain) return { wait: 'derived hand key does not match the on-chain pk: not sending shares' };
+      if (o.kind === ObligationKind.HoleShares && hand.resilient && local.escrowsChecked === false) {
+        return { wait: 'checking the escrow shares addressed to this seat before the deal (§6.13)' };
+      }
       let cards = maskToIndices(o.cardMask);
       // §6.7: in Runout step 1 (board) own hole-card shares are never sent, whatever the
       // mask says; they follow in step 2 once the whole board is public.
@@ -303,6 +332,29 @@ function actionFor(input: PlannerInput, o: Obligation, manual: boolean): Candida
           // A new deck (§9) may owe the same cards again: its generation keeps the keys apart.
           key: actionKey(tableId, handId, kindName, o.seat, o.cardMask.toString(16), ...(hand.deckGen ? [`g${hand.deckGen}`] : [])),
           reason: `${kindName}: ${cards.length} share(s) for deck ${cards.join(', ')}`,
+        },
+      };
+    }
+
+    case ObligationKind.Recovery: {
+      // PROTOCOL §8.11: the helper's shares for the recovered seat, in the helper's phase.
+      const d = hand.recoveredSeat;
+      if (d === NONE) return { wait: 'Recovery obligation without a recovered seat (stale snapshot?)' };
+      const phase = recoveryPhaseGate(hand, o.seat);
+      if (phase) return { wait: phase };
+      if (!local.escrowSharesFor?.has(d)) return { wait: `no verified escrow share of recovered seat ${d}` };
+      const cards = maskToIndices(o.cardMask);
+      if (cards.length === 0) return { wait: 'Recovery: empty card mask' };
+      const bad = recoveryGuard(hand, o.seat, cards);
+      if (bad) return { wait: `Recovery refused (inconsistent chain data): ${bad}` };
+      return {
+        action: {
+          ...base,
+          type: 'submitRecoveryShares',
+          seat: o.seat,
+          cards,
+          key: actionKey(tableId, handId, 'recovery', d, o.cardMask.toString(16)),
+          reason: `Recovery for seat ${d}: ${cards.length} share(s)`,
         },
       };
     }
@@ -426,14 +478,70 @@ export function phaseGate(hand: HandView, kind: ObligationKind, seat?: number): 
 }
 
 /**
+ * The phase of a helper's recovery obligation (PROTOCOL §8.11, §6.11): with a designated contender,
+ * phase A holds every helper but it and phase B the designated one; without, phase A holds the
+ * folded helpers and phase B the contenders. A contender's recovery shares in block `phaseBlock`
+ * revert `DesignationPending` (the contract fixes the designation first), so they wait for a later
+ * block. Returns why the obligation must wait, or null.
+ */
+export function recoveryPhaseGate(hand: HandView, seat: number): string | null {
+  const phase = hand.sharePhase ?? 0;
+  const me = hand.players.find((p) => p.seat === seat);
+  if (!me) return `seat ${seat} is not in the hand`;
+  if (phase === 0) return null;
+  if (hand.designating) {
+    if (designationPending(hand)) {
+      return me.folded ? null : `designated contender not drawn yet: recovery shares wait for a block after ${hand.phaseBlock} (§6.11)`;
+    }
+    const designated = seat === hand.designatedSeat;
+    if (phase === 1 && designated) return 'designated contender: recovery shares wait for phase B (§6.11)';
+    if (phase === 2 && !designated) return 'phase B belongs to the designated contender (§6.11)';
+    return null;
+  }
+  if (phase === 1 && !me.folded) return 'phase A: a contender\'s recovery shares wait for phase B';
+  if (phase === 2 && me.folded) return 'phase B: a folded helper\'s recovery shares belong to phase A';
+  return null;
+}
+
+/**
  * The client must stay online while seated in a hand that has not returned to `Idle`: a folded
- * holder that was not released (a timeout fold) owes its release, and a failure gives every holder
- * that has not failed, folded or not, a new deck to make and release (docs/CLIENT.md §4,
- * PROTOCOL §9).
+ * holder that was not released (a timeout fold) owes its release, a recovery (resilient hands)
+ * owes every helper's shares, folded or not, and a failure gives every holder that has not failed,
+ * folded or not, a new deck to make and release (docs/CLIENT.md §4, PROTOCOL §8.11, §9).
  */
 export function stayOnlineRequired(hand: HandView, table: TableView, owner: Address): boolean {
   const seat = mySeat(table, owner);
   return seat !== null && hand.state !== HandState.Idle && rosterIndexOf(hand, seat) !== null;
+}
+
+/**
+ * The escrow complaint this seat should send now about the current hand (§6.13): an escrow share to
+ * it failed the recipient check, and its window is open — `KeyGen`, `Shuffle`, or `DealHole` while
+ * its own `DealHole` shares are still owed and another participant's are too.
+ */
+export function complaintFor(input: PlannerInput, seat: number): PlannedAction | null {
+  const { hand, tableId, local, obligations } = input;
+  const bad = (local.badEscrows ?? []).find((b) => !b.prepared && b.handId === hand.handId);
+  if (!bad || !hand.resilient || rosterIndexOf(hand, seat) === null) return null;
+  // DealHole: once every other participant delivered, the contract refuses (§6.13).
+  const holePending = (mine: boolean) =>
+    obligations.some((o) => (o.seat === seat) === mine && o.kind === ObligationKind.HoleShares && !o.fulfilled);
+  const open =
+    hand.state === HandState.KeyGen ||
+    hand.state === HandState.Shuffle ||
+    (hand.state === HandState.DealHole && holePending(true) && holePending(false));
+  if (!open) return null;
+  return {
+    type: 'complainEscrow',
+    tableId,
+    handId: hand.handId,
+    seat,
+    dealerSeat: bad.dealerSeat,
+    complaintHandId: hand.handId,
+    prepared: false,
+    key: actionKey(tableId, hand.handId, 'complain', bad.dealerSeat),
+    reason: `escrow share from seat ${bad.dealerSeat} is wrong: complain (§6.13)`,
+  };
 }
 
 function gate(local: LocalSecrets, a: PlannedAction, honourPaused: boolean): string | null {
@@ -451,6 +559,12 @@ export function plan(input: PlannerInput): PlanResult {
 
   const seat = mySeat(table, identity.owner);
   if (switches.autoProtocol && seat !== null) {
+    const complaint = complaintFor(input, seat);
+    if (complaint) {
+      if (local.pending.has(complaint.key)) return { action: null, waiting: [`${complaint.reason}: transaction pending`] };
+      if (!local.paused.has(complaint.key)) return { action: complaint, waiting };
+      waiting.push(`${complaint.reason}: paused after a failed transaction (use "Do it now")`);
+    }
     for (const o of obligations) {
       if (o.seat !== seat || o.fulfilled) continue;
       const c = actionFor(input, o, false);
@@ -641,12 +755,28 @@ export function planNext(input: PlannerInput & { next: NextHandView | undefined 
     const blocked = gate(local, a, true);
     return blocked ? none(blocked) : { action: a, waiting: [] };
   };
+  if (local.nextDiscarded) return none('next hand: its preparation was discarded by an escrow complaint; it starts the normal way');
+  const badPrepared = (local.badEscrows ?? []).find((b) => b.prepared && b.handId === nextHandId);
+  if (open && badPrepared) {
+    return candidate({
+      ...base,
+      type: 'complainEscrow',
+      seat,
+      dealerSeat: badPrepared.dealerSeat,
+      complaintHandId: nextHandId,
+      prepared: true,
+      key: actionKey(tableId, nextHandId, 'complain', badPrepared.dealerSeat),
+      reason: `next hand ${nextHandId}: prepared escrow share from seat ${badPrepared.dealerSeat} is wrong: complain (§6.13)`,
+    });
+  }
   if (!open || (next.keyMask & (1 << ri)) === 0) {
     return candidate({
       ...base,
       type: 'submitNextKey',
       seat,
       nextHandId,
+      // §6.10: a resilient preparation escrows the prepared keys (a resilient table, three or more).
+      resilient: open ? next.resilient : table.params.mode === TableMode.Resilient && roster.length >= 3,
       key: actionKey(tableId, nextHandId, 'nextKey', seat),
       reason: `next hand ${nextHandId}: prepare the hand key`,
     });
@@ -676,7 +806,7 @@ export function planNext(input: PlannerInput & { next: NextHandView | undefined 
 
 /** Preparation of the next hand: optional work (no obligation, no deadline). */
 export function isPreparation(a: PlannedAction): boolean {
-  return a.type === 'submitNextKey' || a.type === 'submitNextShuffle';
+  return a.type === 'submitNextKey' || a.type === 'submitNextShuffle' || (a.type === 'complainEscrow' && a.prepared);
 }
 
 /** Permissionless triggers (startHand, settle, timeout, evict): several clients may race. */

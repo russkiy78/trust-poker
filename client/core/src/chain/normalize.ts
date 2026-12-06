@@ -9,6 +9,7 @@ export function normalizeSeat(raw: Raw): SeatView {
     owner: raw.owner as SeatView['owner'],
     operator: raw.operator as SeatView['operator'],
     grantId: raw.grantId as SeatView['grantId'],
+    encPk: raw.encPk as SeatView['encPk'],
     status: raw.status as SeatView['status'],
     stack: raw.stack as bigint,
     bond: raw.bond as bigint,
@@ -33,6 +34,8 @@ export function normalizeHandView(raw: Raw): HandView {
   return {
     ...v,
     deckGen: Number(v.deckGen),
+    resilient: Boolean(v.resilient),
+    recoveredSeat: Number(v.recoveredSeat),
     designatedSeat: Number(v.designatedSeat),
     phaseBlock: BigInt(v.phaseBlock),
     redealStep: Number(v.redealStep) as HandView['redealStep'],

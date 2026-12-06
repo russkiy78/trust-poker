@@ -2,19 +2,22 @@
 // Quorum check of the chain data behind a secret-dependent computation (docs/THREAT_MODEL.md
 // section 4.5, residual risk 13).
 //
-// Before the client multiplies its hand key with points read from the chain — decryption shares, a
-// fold release, the hole re-encryption of a new deck, the openings of the exclusion (PROTOCOL §9)
-// — the data that computation uses (hand state, the obligation, the c1 of every card, the pairs'
-// S1) must be confirmed by `quorum` distinct endpoints, each read at one block. The snapshot came
+// Before the client multiplies a secret with points read from the chain — decryption shares, recovery
+// shares, a fold release, an escrow of its hand key, an escrow complaint, the hole re-encryption of a
+// new deck, the openings of the exclusion (PROTOCOL §6.13, §8.11, §9) — the data that computation
+// uses (hand state, the obligation, the c1 of every card, the recipients' seat keys, the dealer's
+// escrow, the pairs' S1) must be confirmed by `quorum` distinct endpoints, each read at one block.
+// The snapshot came
 // from some endpoint; a lying endpoint can agree with itself, but with a quorum of two at least
 // one other endpoint must confirm. Disagreement is not an error by itself (an endpoint may lag a
 // few blocks): it simply does not count, and the computation waits for the next attempt.
-import type { Address, Chain, PublicClient, Transport } from 'viem';
+import type { Address, Chain, Hex, PublicClient, Transport } from 'viem';
 import { iTrustPokerAbi } from './abi/ITrustPoker';
-import { normalizeHandView, normalizeObligations, normalizeRedealView } from './normalize';
+import { normalizeHandView, normalizeObligations, normalizeRedealView, normalizeTableView } from './normalize';
 import { ObligationKind, samePoint, type ChainPoint, type HandView } from './types';
 import { toChainPoint } from '../protocol/crypto';
 import type { Point } from '../protocol/constants';
+import { escrowHash, type ChainKeyEscrow } from '../protocol/escrow';
 
 /** The data a secret-dependent computation uses, as the snapshot showed it. */
 export interface CriticalInputs {
@@ -38,6 +41,24 @@ export interface CriticalInputs {
    * its entry in `redealView().pairS1`.
    */
   pairs?: readonly { entry: number; S1: Point }[];
+  /** Escrow recipients (a key of a resilient hand or preparation, §6.13): seat, owner and seat key. */
+  recipients?: readonly { seat: number; owner: Address; encPk: Point }[];
+  /**
+   * Recovery shares and complaints in the current hand: the dealer's escrow hash as the client will
+   * re-supply the escrow (`handView().players[rosterIndex].escrowHash`).
+   */
+  escrow?: { rosterIndex: number; hash: Hex };
+  /**
+   * A complaint about a prepared escrow (§6.10): its `KeySubmitted` event, emitted by the core in
+   * block `block` for `seat` and hand `handId`, with this hash. The core accepted that key with its
+   * key proof, so the complaint's base is the dealer's own key.
+   */
+  preparedEscrow?: { handId: bigint; seat: number; block: bigint; hash: Hex };
+  /**
+   * Resilient `DealHole` shares (they end the seat's complaint window, §6.13): every escrow the
+   * client judged, as it read them, must be the core's.
+   */
+  escrows?: readonly { rosterIndex: number; hash: Hex }[];
 }
 
 export type ConfirmInputs = (inputs: CriticalInputs) => Promise<void>;
@@ -64,6 +85,8 @@ function handMismatch(a: HandView, b: HandView): string | null {
   if ((a.runoutStep ?? 0) !== (b.runoutStep ?? 0)) return 'runout step differs';
   if (a.toAct !== b.toAct) return 'player to act differs';
   if (a.deckGen !== b.deckGen) return 'deck generation differs';
+  if (a.resilient !== b.resilient) return 'hand mode differs';
+  if (a.recoveredSeat !== b.recoveredSeat) return 'recovered seat differs';
   if (!samePoint(a.J, b.J)) return 'deck key J differs';
   if (a.designating !== b.designating || a.designatedSeat !== b.designatedSeat) return 'designated contender differs';
   if (a.redealStep !== b.redealStep || a.redealRound !== b.redealRound) return 'redeal step differs';
@@ -104,10 +127,22 @@ async function check(client: AnyClient, core: Address, inputs: CriticalInputs): 
   const read = (functionName: string, args: readonly unknown[]) =>
     client.readContract({ address: core, abi: iTrustPokerAbi, functionName, args, blockNumber } as never) as Promise<unknown>;
   const { tableId } = inputs;
-  const [handRaw, obligationsRaw, redealRaw, ...cardsRaw] = await Promise.all([
+  const prep = inputs.preparedEscrow;
+  const [handRaw, obligationsRaw, redealRaw, tableRaw, prepLogs, ...cardsRaw] = await Promise.all([
     read('handView', [tableId]),
     inputs.obligation ? read('obligations', [tableId]) : Promise.resolve(null),
     inputs.pairs?.length ? read('redealView', [tableId]) : Promise.resolve(null),
+    inputs.recipients?.length ? read('tableView', [tableId]) : Promise.resolve(null),
+    prep && prep.block <= blockNumber
+      ? client.getContractEvents({
+          address: core,
+          abi: iTrustPokerAbi,
+          eventName: 'KeySubmitted',
+          args: { tableId, handId: prep.handId, seat: prep.seat },
+          fromBlock: prep.block,
+          toBlock: prep.block,
+        } as never)
+      : Promise.resolve(null),
     ...inputs.cards.map((c) => read('card', [tableId, c.index])),
   ]);
   const hand = normalizeHandView(handRaw as Record<string, unknown>);
@@ -134,6 +169,25 @@ async function check(client: AnyClient, core: Address, inputs: CriticalInputs): 
     for (const p of inputs.pairs) {
       const s1 = r.pairS1[p.entry];
       if (!s1 || !samePoint(s1, toChainPoint(p.S1))) return `S1 of pair ${p.entry} differs`;
+    }
+  }
+  if (inputs.recipients?.length) {
+    const table = normalizeTableView(tableRaw as Record<string, unknown>);
+    for (const r of inputs.recipients) {
+      const s = table.seats[r.seat];
+      if (!s || s.owner.toLowerCase() !== r.owner.toLowerCase()) return `owner of seat ${r.seat} differs`;
+      if (!samePoint(s.encPk, toChainPoint(r.encPk))) return `seat key of seat ${r.seat} differs`;
+    }
+  }
+  const sameHash = (i: number, h: Hex) => (hand.players[i]?.escrowHash ?? '').toLowerCase() === h.toLowerCase();
+  if (inputs.escrow && !sameHash(inputs.escrow.rosterIndex, inputs.escrow.hash)) return 'escrow hash differs';
+  for (const e of inputs.escrows ?? []) {
+    if (!sameHash(e.rosterIndex, e.hash)) return `escrow hash of roster index ${e.rosterIndex} differs`;
+  }
+  if (prep) {
+    const logs = (prepLogs ?? []) as unknown as readonly { args: { pk: ChainPoint; escrow: ChainKeyEscrow } }[];
+    if (!logs.some((l) => escrowHash(l.args.pk, l.args.escrow).toLowerCase() === prep.hash.toLowerCase())) {
+      return 'prepared escrow not confirmed';
     }
   }
   return null;

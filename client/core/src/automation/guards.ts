@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: UNLICENSED
 // Local guards before a secret-dependent computation (docs/THREAT_MODEL.md section 4.5).
 //
-// A decryption share sk·c1 for a c1 an attacker chose decrypts that card, and a hole card
-// re-encrypted under a key an attacker knows shows it. The client reads obligations, card
-// ciphertexts and keys from RPC endpoints, which may lie. These checks need no second source: they
+// A decryption share sk·c1 for a c1 an attacker chose decrypts that card, recovery shares for a
+// player's hole card would let the helpers together open it, escrow shares encrypted to attacker keys
+// rebuild the hand key, and a hole card re-encrypted under a key an attacker knows shows it. The
+// client reads obligations, card ciphertexts and keys from RPC endpoints, which may lie. These checks need no second source: they
 // only refuse requests that an honest chain can never make, whatever an endpoint says. The quorum
 // check (chain/quorum.ts) then confirms the data the request uses against independent endpoints.
 import { communityIndices, holeIndices, streetIndices } from '../protocol/cards';
-import { HandState, ObligationKind, RedealStep, type HandView } from '../chain/types';
+import { HandState, NONE, ObligationKind, RedealStep, type HandView } from '../chain/types';
 
 /** Deck indices of the community cards not on the board yet. */
 export function unrevealedCommunity(hand: HandView): number[] {
@@ -100,7 +101,29 @@ export function foldReleaseGuard(hand: HandView, seat: number, cards: readonly n
   return cards.length === open.length && subset(cards, open) ? null : 'a fold releases exactly the unrevealed community cards';
 }
 
-/** Why a key must not be computed now, or null. */
+/**
+ * Why recovery shares of helper `seat` for the recovered seat must not be computed now, or null
+ * (PROTOCOL §8.11): only in a resilient hand whose recovered seat is folded and penalized, on the
+ * hand's first deck, in `Reveal` or `Runout` step 1, by another participant, for unrevealed
+ * community cards only (never a hole card: recovery shares for it would let the helpers open it).
+ */
+export function recoveryGuard(hand: HandView, seat: number, cards: readonly number[]): string | null {
+  if (!hand.resilient) return 'recovery in a strict hand';
+  if (hand.state !== HandState.Reveal && !(hand.state === HandState.Runout && hand.runoutStep === 1)) {
+    return 'recovery outside Reveal and Runout step 1';
+  }
+  if (hand.deckGen !== 0) return 'recovery on a new deck';
+  if (hand.recoveredSeat === NONE) return 'no recovered seat';
+  const me = rosterOf(hand, seat);
+  const d = rosterOf(hand, hand.recoveredSeat);
+  if (me === null || d === null || me === d) return 'helper or recovered seat not in the hand';
+  const dp = hand.players[d]!;
+  if (!dp.folded || !dp.penalized) return 'the recovered seat has not failed';
+  if (cards.length === 0 || new Set(cards).size !== cards.length) return 'empty or repeated card set';
+  return subset(cards, unrevealedCommunity(hand)) ? null : 'recovery covers only unrevealed community cards';
+}
+
+/** Why a key (with an escrow in a resilient hand) must not be computed now, or null. */
 export function keyGuard(hand: HandView, seat: number): string | null {
   if (hand.state !== HandState.KeyGen) return 'key outside KeyGen';
   return rosterOf(hand, seat) === null ? `seat ${seat} is not in the hand` : null;

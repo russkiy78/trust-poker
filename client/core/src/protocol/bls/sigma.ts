@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: UNLICENSED
 // Σ-protocols of docs/PROTOCOL.md: Schnorr key proof (§2.2), batched Chaum–Pedersen share
-// proof (§2.3), hole re-encryption proof (§2.5) and blinded-difference proof (§2.8), with the
-// plaintext-equality helpers of the exclusion (§9.3). Byte for byte as
-// contracts/src/verifiers/SigmaVerifier.sol.
+// proof (§2.3), hole re-encryption proof (§2.5), blinded-difference proof (§2.8) and escrow
+// complaint proof (§2.9), with the plaintext-equality helpers of the exclusion (§9.3) and the
+// escrow pad (§6.13). Byte for byte as contracts/src/verifiers/SigmaVerifier.sol and
+// contracts/src/core/Escrow.sol.
 import type { Ct } from './bgshuffle';
 import { type G1, G, R, encode, encodeScalar, modR, msm, mul, mulG, randomScalar } from './group';
-import { TAG_BLIND, TAG_KEY, TAG_REENCRYPT, TAG_SHARES, Transcript } from './transcript';
+import {
+  TAG_BLIND,
+  TAG_COMPLAINT,
+  TAG_ESCROW_PAD,
+  TAG_KEY,
+  TAG_REENCRYPT,
+  TAG_SHARES,
+  Transcript,
+  challenge,
+  keccak,
+} from './transcript';
 
 export type Rng = () => bigint;
 
@@ -80,6 +91,60 @@ export function verifyKey(ctx: Uint8Array, P: G1, proof: KeyProofT): boolean {
   const c = keyChallenge(ctx, P, proof.R);
   if (c === 0n) return false;
   return msm([G, proof.R, P], [proof.z, R - 1n, R - c]).is0();
+}
+
+// ------------------------------------------------------------------ §2.9 escrow complaint proof
+
+/** st = keccak256(tag ‖ E ‖ B ‖ K). */
+function complaintTranscript(E: G1, B: G1, K: G1): Transcript {
+  return new Transcript(TAG_COMPLAINT, encode(E), encode(B), encode(K));
+}
+
+/**
+ * `K = w·B` with a proof that the same `w` gives `E = w·G` (w = the complainer's seat key sk_enc,
+ * B = the dealer's hand key pk_i from the contract's state).
+ */
+export function proveComplaint(w: bigint, B: G1, rnd: Rng = randomScalar): { K: G1; proof: DleqProofT } {
+  const E = mulG(w);
+  const K = mul(B, w);
+  for (;;) {
+    const t = nonZero(rnd);
+    const T0 = mulG(t);
+    const T1 = mul(B, t);
+    const T = complaintTranscript(E, B, K);
+    T.absorb(encode(T0), encode(T1));
+    const c = T.challenge(0);
+    if (c === 0n) continue;
+    const z = modR(t + c * w);
+    if (challenge(keccak(T.st, encodeScalar(z)), 0) === 0n) continue;
+    return { K, proof: { T0, T1, z } };
+  }
+}
+
+export function verifyComplaint(E: G1, B: G1, K: G1, proof: DleqProofT): boolean {
+  if (!inRange(proof.z)) return false;
+  const T = complaintTranscript(E, B, K);
+  T.absorb(encode(proof.T0), encode(proof.T1));
+  const c = T.challenge(0);
+  const beta = challenge(keccak(T.st, encodeScalar(proof.z)), 0);
+  if (c === 0n || beta === 0n) return false;
+  return msm(
+    [G, proof.T0, E, B, proof.T1, K],
+    [proof.z, R - 1n, R - c, modR(beta * proof.z), R - beta, R - modR(beta * c)],
+  ).is0();
+}
+
+// ------------------------------------------------------------------ §6.13 escrow pad
+
+/**
+ * Pad_ij = Ch(keccak256(tag ‖ ctx_i ‖ uint8(x_j) ‖ pk_i ‖ K_ij ‖ aHash), 0) with K_ij = sk_i·encPk_j
+ * and aHash = keccak256(abi.encode(A)).
+ */
+export function escrowPad(ctxDealer: Uint8Array, xj: number, pkDealer: G1, Kij: G1, aHash: Uint8Array): bigint {
+  checkCtx(ctxDealer);
+  if (!Number.isInteger(xj) || xj < 1 || xj > 255) throw new Error('escrow: sharing point');
+  if (aHash.length !== 32) throw new Error('escrow: commitments hash');
+  return challenge(keccak(TAG_ESCROW_PAD, ctxDealer, Uint8Array.of(xj), encode(pkDealer), encode(Kij), aHash), 0);
 }
 
 // ------------------------------------------------------------------ §2.3 share proof

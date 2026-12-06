@@ -14,14 +14,27 @@ import type { DeploymentFile } from '../chain/deployment';
 import { chipsToUnits } from '../chain/money';
 import { ChainSource, type Snapshot } from '../chain/source';
 import { sendContractTx, TxRevertedError, type TxResult } from '../chain/tx';
-import { Action, HandState, NO_GRANT, enumName, type HandPlayerView, type SessionGrant, type TableParams } from '../chain/types';
+import { Action, HandState, NO_GRANT, TableMode, enumName, type HandPlayerView, type SessionGrant, type TableParams } from '../chain/types';
 import { actArgs, buildCall, buildFoldCall, buildJoinCall, isBenignRace, type ExecutorContext, type Prover } from '../automation/executor';
 import { ShufflePrecomputer, prepareRounds } from '../automation/precompute';
-import { currentHandKeyPair, handKeyCheck, nextHandKeyPair, preparedDeck, previousDeck, redealRoundEvents, shuffleRoundEvents } from '../automation/local';
+import {
+  currentHandKeyPair,
+  handKeyCheck,
+  keySubmittedEvents,
+  nextHandKeyPair,
+  preparationDiscarded,
+  preparedDeck,
+  previousDeck,
+  receivedEscrowShares,
+  redealRoundEvents,
+  shuffleRoundEvents,
+  type BadEscrow,
+  type ReceivedEscrowShare,
+} from '../automation/local';
 import { DEFAULT_SWITCHES, designationPending, mySeat, plan, planNext, preparationWindow, rosterIndexOf, type LocalSecrets, type PlannedAction, type Switches } from '../automation/planner';
 import { CardTable, holeIndices } from '../protocol/cards';
 import { fromChainPoint, type Crypto } from '../protocol/crypto';
-import { deriveMasterSecret, type KeyPair } from '../protocol/keys';
+import { deriveMasterSecret, seatKeyPair, type KeyPair } from '../protocol/keys';
 import { readyForOwner, recoverOwnCard } from '../protocol/shares';
 
 export interface DriverPlayer {
@@ -122,9 +135,10 @@ export class Driver {
     return r;
   }
 
-  /** Public heads-up (or n-seat) table; zero fields take the protocol defaults. */
+  /** Public heads-up (or n-seat) table; zero fields take the protocol defaults (mode: Resilient). */
   async createTable(p: DriverPlayer, over: Partial<TableParams> = {}): Promise<bigint> {
     const params: TableParams = {
+      mode: TableMode.Resilient,
       maxSeats: 2,
       smallBlind: 5n,
       bigBlind: 10n,
@@ -180,16 +194,23 @@ export class Driver {
   }
 
   /**
-   * Deposits exactly the chips the owner lacks for buy-in + bond, if any, and joins. With `grant`
-   * the session key joins in grant mode; funds are locked from the owner.
+   * Deposits exactly the chips the owner lacks for buy-in + bond, if any, and joins with the owner's
+   * seat key (PROTOCOL §4.2, §11). With `grant` the session key joins in grant mode; funds are
+   * locked from the owner.
    */
-  async join(p: DriverPlayer, tableId: bigint, seat: number, buyIn: bigint, grant?: { grant: SessionGrant; signature: Hex }): Promise<void> {
+  async join(p: DriverPlayer, tableId: bigint, seat: number, buyIn: bigint, grant?: { grant: SessionGrant; signature: Hex }): Promise<KeyPair> {
     const { table } = await this.source.readSnapshot(tableId);
     const need = buyIn + table.params.bond;
     const balance = await this.chips(p.id.owner.address);
     if (balance < need) await this.deposit(p, need - balance);
-    const call = await buildJoinCall({ crypto: this.crypto, prover: this.prover }, { tableId, seat, buyIn, inviteSig: '0x', ...(grant ? { grant } : {}) });
+    const owner = p.id.owner.address;
+    const seatKey = seatKeyPair(this.crypto, p.master, { chainId: this.chainId, core: this.core, tableId, seat, owner });
+    const call = await buildJoinCall(
+      { crypto: this.crypto, prover: this.prover },
+      { tableId, seat, buyIn, seatKey, table: { chainId: this.chainId, core: this.core, owner }, inviteSig: '0x', ...(grant ? { grant } : {}) },
+    );
     await this.send(p, call.functionName, call.args);
+    return seatKey;
   }
 
   snapshot(tableId: bigint): Promise<Snapshot> {
@@ -215,6 +236,28 @@ export class Driver {
     return currentHandKeyPair(this.crypto, p.master, params, snap.hand, snap.table);
   }
 
+  /** Seat key of `p` at its seat of `snap`'s table (§4.2, §11). */
+  seatKey(p: DriverPlayer, snap: Snapshot): KeyPair | null {
+    const seat = mySeat(snap.table, p.id.owner.address);
+    if (seat === null) return null;
+    return seatKeyPair(this.crypto, p.master, { chainId: this.chainId, core: this.core, tableId: snap.tableId, seat, owner: p.id.owner.address });
+  }
+
+  /**
+   * Escrow shares this player received in the current hand (§6.13), opened with its seat key, and
+   * the escrows to it that fail the recipient check (current hand and open preparation).
+   */
+  escrowShares(p: DriverPlayer, snap: Snapshot, logs: Log[]): { shares: Map<number, ReceivedEscrowShare>; bad: BadEscrow[]; complete: boolean } {
+    return receivedEscrowShares(this.crypto, {
+      hand: snap.hand,
+      ...(snap.next ? { next: snap.next } : {}),
+      mySeat: mySeat(snap.table, p.id.owner.address),
+      skEnc: this.seatKey(p, snap)?.sk ?? null,
+      events: keySubmittedEvents(logs),
+      ctx: { chainId: this.chainId, core: this.core, tableId: snap.tableId, table: snap.table },
+    });
+  }
+
   /** Hand key of `p` for the next hand (§6.10), while the current one is in the preparation window. */
   nextHandKey(p: DriverPlayer, snap: Snapshot): (KeyPair & { fingerprint: Hex }) | null {
     const seat = mySeat(snap.table, p.id.owner.address);
@@ -230,11 +273,16 @@ export class Driver {
     const rounds = shuffleRoundEvents(logs);
     const prev = previousDeck(snap.hand, rounds, redealRoundEvents(logs));
     const prepared = preparedDeck(snap.next, rounds);
+    const { shares: escrow, bad, complete } = this.escrowShares(p, snap, logs);
     const local: LocalSecrets = {
       masterReady: true,
       handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
       previousDeck: prev.status,
       nextDeck: prepared.status,
+      escrowSharesFor: new Set(escrow.keys()),
+      badEscrows: bad.map((b) => ({ handId: b.handId, dealerSeat: b.dealerSeat, prepared: b.prepared })),
+      escrowsChecked: complete,
+      nextDiscarded: preparationDiscarded(logs, snap.hand.handId + 1n),
       pending: new Set(),
       paused: new Set(),
     };
@@ -245,11 +293,14 @@ export class Driver {
       hand: snap.hand,
       previousDeck: prev.deck,
       handKey: handKey ?? undefined,
+      seatKey: this.seatKey(p, snap) ?? undefined,
       table: { chainId: this.chainId, core: this.core, owner: p.id.owner.address },
       readC1: async (i) => fromChainPoint((await this.source.readCard(snap.tableId, i)).c1),
       readCard: (i) => this.source.readCard(snap.tableId, i),
       ...(snap.redeal ? { redeal: snap.redeal } : {}),
       tableView: snap.table,
+      escrow,
+      badEscrows: bad,
       rounds: this.rounds,
       ...(snap.next ? { next: snap.next } : {}),
       ...(prepared.deck ? { nextDeck: prepared.deck } : {}),
