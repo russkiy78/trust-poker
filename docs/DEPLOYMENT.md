@@ -137,14 +137,14 @@ git commit -m "chore(desktop): version $V" desktop/package.json desktop/package-
   desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock desktop/src-tauri/tauri.conf.json
 git push origin main
 git tag -a "v$V" -m "Trust Poker $V" -m "- First change for players
-- Second change"                                     # the body becomes "What's new"
+- Second change"                                     # the body goes under the notes' "What's new" heading
 git push origin "v$V"                               # starts the Release workflow
 gh run watch "$(gh run list -w release.yml -L 1 --json databaseId -q '.[0].databaseId')"
 bash scripts/publish-release.sh "v$V" --dry-run     # every check, prints the notes, uploads nothing
 bash scripts/publish-release.sh "v$V"               # creates the release, updates the README download table
 ```
 
-The workflow checks, before building, that the tag equals the app version and that the site's `config.json` names the core of the beta network's record; it publishes nothing: the installers are workflow artifacts, kept 14 days. `publish-release.sh` requires that the tag is pushed and equal on origin, that the run built the tagged commit, that the version check and every build job succeeded (a build job cancelled by hand only leaves its files out; the Windows and Linux installers are required, the macOS ones optional), that each file matches its build job's `SHA256SUMS`, that the public site plays on the same core, and that the release does not exist yet. After a redeploy the order is therefore: publish the site (A7), then tag.
+The workflow checks, before building, that the tag equals the app version and that the site's `config.json` names the core of the beta network's record; it publishes nothing: the installers are workflow artifacts, kept 14 days. `publish-release.sh` takes the newest Release run of the tagged commit that can supply the release (`scripts/lib/release-runs.mjs`; a run cancelled before its jobs started, such as the duplicate run of a re-pushed tag, is passed over; `--run <id>` names one) and requires that the tag is pushed and equal on origin, that the run built the tagged commit, that the version check and a build job succeeded and no job failed (a build job cancelled by hand only leaves its files out; the Windows and Linux installers are required, the macOS ones optional), that each file matches its build job's `SHA256SUMS`, that the public site plays on the same core, and that the release does not exist yet. After a redeploy the order is therefore: publish the site (A7), then tag.
 
 `Actions → Release → Run workflow` builds any branch as a test (the site check only warns then); its artifacts can be published only under a tag that points at the same commit (`--run <id>`). Without CI, `make desktop-release` builds the Linux and cross-compiled Windows installers locally into `desktop/dist-release/`, and `publish-release.sh vX.Y.Z --dir desktop/dist-release` publishes them.
 

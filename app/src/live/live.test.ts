@@ -27,6 +27,8 @@ import { ensureChain } from '../wallet/wallets';
 
 // @ts-expect-error -- plain ESM module of the build scripts (no types): the config.json publish-beta.sh writes.
 import { loadNetwork, makeConfig, readChat } from '../../../scripts/lib/networks.mjs';
+// @ts-expect-error -- plain ESM module of the build scripts (no types): publish-release.sh's choice of run.
+import { runProblems, VERSION_JOB } from '../../../scripts/lib/release-runs.mjs';
 
 const CORE = '0x9A9f2CCfdE556A7E9Ff0848998Aa4a0CFD8863AE';
 /** config.json exactly as scripts/publish-beta.sh builds it, for a deployment on profile `id` (or a profile object). */
@@ -440,5 +442,32 @@ describe('scripts/verify-deployment.sh (docs/DEPLOYMENT.md A8)', () => {
     });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('no-such-record.json not found');
+  });
+});
+
+describe('scripts/lib/release-runs.mjs: the Release run a desktop release takes (docs/DEPLOYMENT.md A9)', () => {
+  const job = (name: string, conclusion: string) => ({ name, conclusion });
+  const ok = [job(VERSION_JOB, 'success'), job('Windows x64', 'success'), job('Linux x86-64', 'success')];
+
+  // Regression (v0.5.16): re-pushing the tag started a second run, cancelled before its jobs ran.
+  // publish-release.sh took the newest finished run, that one, and found no installers in it.
+  it('a run cancelled before its jobs started cannot supply a release', () => {
+    expect(runProblems({ status: 'completed', jobs: [] })).toEqual([`${VERSION_JOB}: missing`, 'no build job succeeded']);
+  });
+
+  it('a finished run whose version check and builds succeeded can', () => {
+    expect(runProblems({ status: 'completed', jobs: ok })).toEqual([]);
+    // a platform cancelled by hand only leaves its installers out
+    expect(runProblems({ status: 'completed', jobs: [...ok, job('macOS arm64', 'cancelled')] })).toEqual([]);
+  });
+
+  it('a failed job, a version check that did not succeed or an unfinished run cannot', () => {
+    expect(runProblems({ status: 'completed', jobs: [...ok, job('macOS arm64', 'failure')] })).toEqual(['macOS arm64: failure']);
+    expect(runProblems({ status: 'completed', jobs: [job(VERSION_JOB, 'cancelled'), ...ok.slice(1)] })).toEqual([`${VERSION_JOB}: cancelled`]);
+    expect(runProblems({ status: 'in_progress', jobs: [ok[0]!, job('Windows x64', '')] })).toEqual([
+      'not finished (in_progress)',
+      'Windows x64: not finished',
+      'no build job succeeded',
+    ]);
   });
 });

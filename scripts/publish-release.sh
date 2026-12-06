@@ -7,11 +7,13 @@
 #
 #   bash scripts/publish-release.sh v<X.Y.Z> [--run <id>] [--dir <folder>] [--dry-run]
 #
-# Installers: from the successful run of .github/workflows/release.yml for the tag's commit
-# (newest first; --run <id> picks one), or with --dir from a local folder of collected installers
-# (desktop/dist-release from `make desktop-release`; files missing there are left out).
+# Installers: from the newest successful run of .github/workflows/release.yml for the tag's
+# commit (scripts/lib/release-runs.mjs; --run <id> picks one), or with --dir from a local folder
+# of collected installers (desktop/dist-release from `make desktop-release`; files missing there
+# are left out).
 # "What's new" in the notes: the body of the annotated tag (git tag -a v<X.Y.Z>: first line a
-# title, then Markdown); left out for a lightweight tag.
+# title, then the Markdown under the notes' own "What's new" heading, so without a heading of its
+# own); left out for a lightweight tag.
 #
 # Nothing is uploaded unless: the tag is pushed and v<app version> at its commit; the run built
 # that commit; every file has an expected name and matches the SHA256SUMS of its build job; the
@@ -24,6 +26,7 @@ export PATH="$ROOT/.tools/bin:$PATH"
 SOURCE_REPO="russkiy78/trust-poker"
 PUBLIC_REPO="russkiy78/trust-poker-beta"
 SITE="https://russkiy78.github.io/trust-poker-beta"
+RUNS="$ROOT/scripts/lib/release-runs.mjs"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -77,19 +80,21 @@ if [ -n "$DIR" ]; then
   SOURCE="local folder $DIR"
 else
   if [ -z "$RUN" ]; then
-    RUN="$(gh run list -R "$SOURCE_REPO" --workflow release.yml --commit "$COMMIT" --limit 20 \
-      --json databaseId,createdAt,status | json 'x.filter(r => r.status === "completed").sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.databaseId')"
-    [ -n "$RUN" ] || die "no finished Release run for $SHORT yet (https://github.com/$SOURCE_REPO/actions/workflows/release.yml)"
+    # The newest finished run that can supply the release (scripts/lib/release-runs.mjs): a run
+    # cancelled before its jobs started, such as the duplicate run of a re-pushed tag, is passed over.
+    for id in $(gh run list -R "$SOURCE_REPO" --workflow release.yml --commit "$COMMIT" --limit 20 \
+      --json databaseId,createdAt,status | json 'x.filter(r => r.status === "completed").sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(r => r.databaseId).join(" ")'); do
+      if [ -z "$(gh run view "$id" -R "$SOURCE_REPO" --json status,jobs | node "$RUNS" problems)" ]; then RUN="$id"; break; fi
+    done
+    [ -n "$RUN" ] || die "no successful Release run for $SHORT yet (https://github.com/$SOURCE_REPO/actions/workflows/release.yml)"
   fi
   RUN_INFO="$(gh run view "$RUN" -R "$SOURCE_REPO" --json headSha,status,workflowName,url,jobs)"
   [ "$(json 'x.workflowName' <<<"$RUN_INFO")" = Release ] || die "run $RUN is not a Release run"
-  [ "$(json 'x.status' <<<"$RUN_INFO")" = completed ] || die "run $RUN has not finished"
   [ "$(json 'x.headSha' <<<"$RUN_INFO")" = "$COMMIT" ] || die "run $RUN built $(json 'x.headSha' <<<"$RUN_INFO"), not $TAG ($COMMIT)"
-  # The version check and every build job must have succeeded. A build job cancelled by hand (a
-  # platform stopped mid-run, then the others re-run) only leaves its installers out; the required
-  # installers are checked below.
-  BAD="$(json 'x.jobs.filter(j => j.conclusion !== "success" && !(j.conclusion === "cancelled" && j.name !== "Version, live core")).map(j => `${j.name}: ${j.conclusion}`).join(", ")' <<<"$RUN_INFO")"
-  [ -z "$BAD" ] || die "run $RUN did not succeed ($BAD)"
+  # Finished, with the version check and a build job succeeded and no job failed; a build job
+  # cancelled by hand only leaves its installers out, the required installers are checked below.
+  BAD="$(node "$RUNS" problems <<<"$RUN_INFO")"
+  [ -z "$BAD" ] || die "run $RUN cannot supply the release ($BAD)"
   say "downloading the installers of run $RUN ($(json 'x.url' <<<"$RUN_INFO"))"
   gh run download "$RUN" -R "$SOURCE_REPO" --dir "$WORK/run" --pattern "trust-poker-$VERSION-*"
   for d in "$WORK"/run/*/; do
