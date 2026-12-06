@@ -10,7 +10,18 @@ import { deriveInviteKey, deriveSessionKey } from '@trust-poker/core';
 import { ConfigError, parseConfig } from '../config/config';
 import { ClientLog, buildDiagnostics, maskLongHex, maskUrls } from './diagnostics';
 import { handResult, revealedHoles, roundActions, toPokerEvents } from './decode';
-import { currentInviteKey, inviteKeyMatches, inviteLink, inviteSigner, parseInviteLink } from './invites';
+import {
+  closingInviteSigner,
+  currentInviteKey,
+  forgetInvite,
+  inviteKeyMatches,
+  inviteLink,
+  inviteSigner,
+  loadHiddenTables,
+  parseInviteLink,
+  saveInvite,
+  setTableHidden,
+} from './invites';
 import { decryptPrivateKey, encryptPrivateKey, normalizePrivateKey, parseBackup, WrongPasswordError } from '../wallet/keystore';
 import { ensureChain } from '../wallet/wallets';
 
@@ -135,6 +146,36 @@ describe('invite links (CLIENT §4 decisions)', () => {
     expect(inviteKeyMatches(k0.privateKey, k0.address)).toBe(true);
     expect(inviteKeyMatches(k0.privateKey, k0.address.toLowerCase() as `0x${string}`)).toBe(true);
     expect(inviteKeyMatches(k0.privateKey, k1.address)).toBe(false);
+  });
+
+  it('closing a table moves the invite signer past every link given out (CLIENT §3)', () => {
+    const k0 = deriveInviteKey(master, { ...scope, tableId: 4n, host }, 0n);
+    const k2 = deriveInviteKey(master, { ...scope, tableId: 4n, host }, 2n);
+    const k3 = deriveInviteKey(master, { ...scope, tableId: 4n, host }, 3n);
+    // The next derived key: a later "Rotate link" goes on from n = 3, never back to an old link.
+    expect(closingInviteSigner(master, scope, 4n, host, k2.address)).toBe(k3.address);
+    expect(currentInviteKey(master, scope, 4n, host, closingInviteSigner(master, scope, 4n, host, k2.address))?.n).toBe(3n);
+    // A signer that is not a derived one (another device's scheme): a random key, not n = 0.
+    const foreign = privateKeyToAddress(generatePrivateKey());
+    const closed = closingInviteSigner(master, scope, 4n, host, foreign);
+    expect(closed).not.toBe(k0.address);
+    expect(closed).not.toBe(foreign);
+    expect(currentInviteKey(master, scope, 4n, host, closed)).toBeNull();
+  });
+
+  it('a closed or removed table: its invite is forgotten and it is hidden until listed again (CLIENT §3)', async () => {
+    const s = { chainId: 77n, core: CORE as `0x${string}` };
+    const key = deriveInviteKey(master, { ...s, tableId: 6n, host }, 0n).privateKey;
+    await saveInvite(s, 6n, key);
+    await saveInvite(s, 7n, key);
+    expect(Object.keys(await forgetInvite(s, 6n))).toEqual(['7']);
+    expect(await setTableHidden(s, 6n, true)).toEqual(['6']);
+    expect(await setTableHidden(s, 6n, true)).toEqual(['6']);
+    expect(await loadHiddenTables(s)).toEqual(['6']);
+    // Another core or chain has its own lists.
+    expect(await loadHiddenTables({ ...s, chainId: 78n })).toEqual([]);
+    expect(await setTableHidden(s, 6n, false)).toEqual([]);
+    expect(await loadHiddenTables(s)).toEqual([]);
   });
 });
 

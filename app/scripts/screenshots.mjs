@@ -96,6 +96,11 @@ const SHOTS = [
   ['44-settings-2560px', '#/settings', { fullPage: true, viewport: { width: 2560, height: 1200 } }],
   ['45-help-1920px', '#/help', { fullPage: true, viewport: { width: 1920, height: 1080 } }],
   ['46-lobby-1024px', '#/lobby', { fullPage: true, viewport: { width: 1024, height: 768 } }],
+  // CLIENT §3 "Closing a private table": the host's "Close table", an invited player's "Remove from list".
+  ['47-lobby-private-close-1024px', '#/lobby', { fullPage: true, viewport: { width: 1024, height: 768 }, before: (p) => p.click('[data-testid="private-row-41"]') }],
+  ['48-lobby-private-close-2560px', '#/lobby', { lang: 'ru', viewport: { width: 2560, height: 1300 }, before: (p) => p.click('[data-testid="private-row-41"]') }],
+  ['49-lobby-private-remove', '#/lobby', { before: async (p) => { await p.click('[data-testid="private-row-40"]'); await p.locator('[data-testid="private-hide"]').scrollIntoViewIfNeeded(); } }],
+  ['50-table-info-private-close', '#/table/41', { before: async (p) => { await p.click('[data-testid="side-tab-info"]'); await p.locator('[data-testid="private-close"]').scrollIntoViewIfNeeded(); } }],
 ];
 
 /** `LANGS=de,es`: each shot again in each of these languages (shots with a language of their own once). */

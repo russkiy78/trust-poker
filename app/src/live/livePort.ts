@@ -73,7 +73,18 @@ import {
 } from '../wallet/wallets';
 import { CHAT_OFF, ChatTooFastError, LobbyChat, type ChatIdentity } from './chat';
 import { ClientLog, buildDiagnostics } from './diagnostics';
-import { InviteStaleError, currentInviteKey, inviteKeyMatches, inviteLink, loadInvites, saveInvite } from './invites';
+import {
+  InviteStaleError,
+  closingInviteSigner,
+  currentInviteKey,
+  forgetInvite,
+  inviteKeyMatches,
+  inviteLink,
+  loadHiddenTables,
+  loadInvites,
+  saveInvite,
+  setTableHidden,
+} from './invites';
 import { LobbyScanner, withFresherSnapshots } from './lobby';
 import { seatsOwner } from '../model/lobby';
 import { NameCache, isValidName, isReservedName, nameRegistryAbi } from './names';
@@ -190,6 +201,8 @@ export class LivePort implements ClientPort {
   private openId: bigint | null = null;
   private invites: Record<string, Hex> = {};
   private staleInvites = new Set<string>();
+  /** Private tables closed or removed from the list on this device (decimal ids). */
+  private hiddenTables: string[] = [];
   private ownerGas = 0n;
   /** The owner's dollar tokens in the wallet (token units). */
   private ownerMoney = 0n;
@@ -368,6 +381,7 @@ export class LivePort implements ClientPort {
       rpc: this.rpcList,
       invites: Object.keys(this.invites).map((k) => BigInt(k)),
       staleInvites: [...this.staleInvites].map((k) => BigInt(k)),
+      hiddenTables: this.hiddenTables.map((k) => BigInt(k)),
       names: this.names?.snapshot() ?? {},
       tableWindow:
         this.openId !== null && this.leadership
@@ -436,6 +450,7 @@ export class LivePort implements ClientPort {
       this.prover.onChange(this.changed);
       this.rounds = new ShufflePrecomputer(this.prover);
       this.invites = await loadInvites({ chainId: this.chainId, core: this.core });
+      this.hiddenTables = await loadHiddenTables({ chainId: this.chainId, core: this.core });
       this.lockedAddress = await storedBuiltInWallet();
       if (this.lockedAddress) await this.useLockedBuiltIn(this.lockedAddress);
       this.browserWallets = await discoverBrowserWallets();
@@ -1443,6 +1458,8 @@ export class LivePort implements ClientPort {
           );
           const r = await this.engine(tableId).send(call.functionName, call.args, `join seat ${seat}`);
           if (r.status !== 'success') throw new Error('join reverted');
+          // CLIENT §3: taking a seat at a hidden private table lists it again.
+          this.hiddenTables = await setTableHidden({ chainId: this.chainId, core: this.core }, tableId, false);
           await this.refreshLobby();
           await this.refreshBalances();
         });
@@ -1641,6 +1658,8 @@ export class LivePort implements ClientPort {
       }
       this.staleInvites.delete(tableId.toString());
       this.invites = await saveInvite({ chainId: this.chainId, core: this.core }, tableId, key);
+      // CLIENT §3: an invite to a hidden private table lists it again.
+      this.hiddenTables = await setTableHidden({ chainId: this.chainId, core: this.core }, tableId, false);
       void this.refreshLobby();
       this.changed();
     },
@@ -1661,6 +1680,37 @@ export class LivePort implements ClientPort {
         return inviteLink(location.href, tableId, next.privateKey);
       } catch (e) {
         return this.fail(e, 'rotate link');
+      }
+    },
+    closePrivateTable: async (tableId) => {
+      try {
+        const s = this.requireSession();
+        const t = await this.lobbyScanner.readTable(tableId);
+        if (isZeroAddress(t.inviteSigner)) throw new Error('a public table cannot be closed');
+        if (t.seats.some((x) => x.status !== SeatStatus.Empty && sameAddress(x.owner, this.wallet?.address))) throw new Error('leave the table first');
+        const scope = { chainId: this.chainId, core: this.core };
+        // CLIENT §3: a key that is neither stored nor shown, so every link given out stops working.
+        const next = closingInviteSigner(s.master!, scope, tableId, this.wallet!.address, t.inviteSigner);
+        await this.hostTx(tableId, 'setInviteSigner', [tableId, next]);
+        this.invites = await forgetInvite(scope, tableId);
+        this.hiddenTables = await setTableHidden(scope, tableId, true);
+        this.toast('success', 'toast.tableClosed');
+        this.changed();
+        void this.refreshLobby();
+      } catch (e) {
+        this.fail(e, 'close table');
+      }
+    },
+    hidePrivateTable: async (tableId) => {
+      try {
+        const scope = { chainId: this.chainId, core: this.core };
+        this.invites = await forgetInvite(scope, tableId);
+        this.hiddenTables = await setTableHidden(scope, tableId, true);
+        this.toast('info', 'toast.tableHidden');
+        this.changed();
+        void this.refreshLobby();
+      } catch (e) {
+        this.fail(e, 'remove table');
       }
     },
     setTableRules: async (tableId, rules) => {

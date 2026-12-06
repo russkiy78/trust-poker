@@ -173,6 +173,8 @@ export interface AppState {
   invites: readonly bigint[];
   /** Tables whose opened invite link was replaced by the host (the link no longer works). */
   staleInvites: readonly bigint[];
+  /** Private tables closed or removed from the list on this device (CLIENT §3 "Closing a private table"). */
+  hiddenTables: readonly bigint[];
   /**
    * The open table across the player's app windows: `leader` — this window runs its protocol;
    * `otherWindowContinues` — another app window is ready to take over if this one closes (null:
@@ -281,6 +283,13 @@ export interface Commands {
   /** The link to share for a private table this account hosts or is invited to, or null. */
   inviteLinkFor(tableId: bigint): Promise<string | null>;
   rotateInvite(tableId: bigint): Promise<string>;
+  /**
+   * CLIENT §3 "Closing a private table": the host replaces the invite signer by a key it neither
+   * stores nor shows (every link given out stops working) and hides the table on this device.
+   */
+  closePrivateTable(tableId: bigint): Promise<void>;
+  /** CLIENT §3: forgets this device's invite to a private table and hides it (no transaction). */
+  hidePrivateTable(tableId: bigint): Promise<void>;
   /**
    * PROTOCOL §4.3: the host of a private table changes its bot limits and chat switch
    * (`setTableRules`). Public tables never change.

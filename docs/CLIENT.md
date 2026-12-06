@@ -1,4 +1,4 @@
-# Trust Poker — Beta Client Specification v0.44
+# Trust Poker — Beta Client Specification v0.45
 
 The player-facing client of the closed beta: one React application delivered as a web app and as a desktop app (Windows, Linux), on the test network named by `networks/index.json` (Plasma Testnet), played for the network's test dollar token (USDC). It implements protocol v2.2 (`docs/PROTOCOL.md`) and plays against the deployment recorded in `contracts/deployments/<network>.json`, which must run a core of the same protocol version (`docs/DEPLOYMENT.md`). The developer test UI (`docs/TEST_UI.md`) is a separate tool.
 
@@ -126,6 +126,7 @@ All protocol obligations run automatically in the background (the test UI's auto
 | Eviction | Covered by the trigger rule above; a sitting-out seat with chips shows the other players "Seat frees in …" until `maxSitOutTime`, then "Can be removed" |
 | Stay-online warning | Shown in **every** hand: a folded player still owes release shares. The close-window guard is active while the player's seat is in `roster` and the hand is not `Idle` |
 | Uninvited private tables | Not listed in the lobby. A private table appears only for its host, seated players and holders of an invite link |
+| Closing a private table | A table cannot be closed on chain (PROTOCOL §16, v1.6: an empty table holds no chips and no obligations), so closing is the host's invite plus the player's own list. The table's preview in the lobby and its Table tab offer, while the account holds no seat there: **Close table** to the host = `setInviteSigner` with the next derived key (as "Rotate link"; a random key when the current signer is not one of the derived ones, so no earlier link comes back), which is neither stored nor shown, so every link given out stops working; seated players keep playing until they leave. **Remove from list** to a holder of an invite = no transaction. Both forget the stored invite key and add the table to this device's hidden list (per chain and core); the lobby does not list a hidden table unless the account sits there. Accepting an invite link to it or taking a seat there takes it off the hidden list. An account seated at the table is asked to leave first |
 | Blind amounts in history | Posted blind = `min(blind, stack at hand start)`; the client reads stacks at the block before `HandStarted` |
 | `street` outside betting | During Reveal it is the street being revealed; during Runout and Showdown the UI shows the last revealed street |
 | Device check | No hard check: Settings → Diagnostics shows the CPU threads (`navigator.hardwareConcurrency`) and times one shuffle round on this device ("Measure") |

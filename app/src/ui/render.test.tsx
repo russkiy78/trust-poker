@@ -18,6 +18,7 @@ import { SetupWizard } from './screens/SetupWizard';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import { CreateTableDialog } from './screens/CreateTableDialog';
+import { PrivateTableActions } from './screens/PrivateTableActions';
 import { ActionBar } from './table/ActionBar';
 import { SidePanel } from './table/SidePanel';
 import { TableScene } from './table/TableScene';
@@ -27,6 +28,7 @@ import { HandDetail } from './history/HandHistory';
 import { LeftTableDialog } from './table/LeftTableDialog';
 import { TableScreen } from './screens/TableScreen';
 import { ME } from '../mock/build';
+import { SeatStatus, sameAddress } from '../model/types';
 import { FaucetLinks } from './kit/money';
 
 function render(lang: Lang, node: ReactNode, port = new MockPort()): string {
@@ -362,6 +364,40 @@ describe('beta defaults (CLIENT §4)', () => {
     // The "hide empty" age again, one hour by default.
     expect(html).toMatch(/data-testid="lobby-hide-empty"[^>]*>|value="1"[^>]*data-testid="lobby-hide-empty"/);
     expect(html).toContain('Hide empty for more than');
+  });
+
+  // CLIENT §3 "Closing a private table".
+  it('a private table: the host closes it, an invited player removes it, a seated account leaves first', () => {
+    const port = new MockPort();
+    const invited = port.getState().invites[0]!;
+    expect(render('en', <PrivateTableActions tableId={99n} isHost seated={false} />, port)).toMatch(/data-testid="private-close"[^>]*>.*Close table/);
+    expect(render('en', <PrivateTableActions tableId={99n} isHost seated={false} />, port)).not.toContain('disabled');
+    const seated = render('en', <PrivateTableActions tableId={99n} isHost seated />, port);
+    expect(seated).toMatch(/disabled=""[^>]*data-testid="private-close"|data-testid="private-close"[^>]*disabled=""/);
+    expect(seated).toContain('Leave the table first.');
+    expect(render('en', <PrivateTableActions tableId={invited} isHost={false} seated={false} />, port)).toMatch(/data-testid="private-hide"[^>]*>.*Remove from list/);
+    // Neither host nor invited: nothing to offer.
+    expect(render('en', <PrivateTableActions tableId={98n} isHost={false} seated={false} />, port)).toBe('');
+    for (const lang of LANGS) noPlaceholders(render(lang, <PrivateTableActions tableId={invited} isHost={false} seated={false} />, port));
+  });
+
+  it('a closed or removed private table leaves the lobby unless the account sits there', async () => {
+    const port = new MockPort();
+    const st = port.getState();
+    const mine = (x: (typeof st.lobby)[number]) => x.seats.some((q) => q.status !== SeatStatus.Empty && sameAddress(q.owner, ME));
+    const hosted = st.lobby.find((x) => x.info.isPrivate && sameAddress(x.info.host, ME) && !mine(x))!;
+    const seatedAt = st.lobby.find((x) => x.info.isPrivate && mine(x))!;
+    const rows = () => (render('en', <LobbyScreen create={false} />, port).match(/class="pcardrow"/g) ?? []).length;
+    const before = rows();
+    await port.commands.closePrivateTable(hosted.tableId);
+    expect(port.getState().hiddenTables).toContain(hosted.tableId);
+    expect(rows()).toBe(before - 1);
+    expect(render('en', <PrivateTableActions tableId={hosted.tableId} isHost seated={false} />, port)).toContain('You closed this table');
+    await port.commands.hidePrivateTable(seatedAt.tableId);
+    expect(rows()).toBe(before - 1);
+    // An invite link to a hidden table lists it again.
+    await port.commands.acceptInvite(hosted.tableId, '0x01');
+    expect(rows()).toBe(before);
   });
 
   it.each(['en', 'ru'] as const)('the lobby shows the chat: names, an unverified sender, the input and the note (%s)', (lang) => {

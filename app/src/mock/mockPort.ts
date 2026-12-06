@@ -102,6 +102,7 @@ export class MockPort implements ClientPort {
       proverMode: 'mock (no proofs)',
       myAddresses: [ME, mkAddr('session:me:1')],
       staleInvites: [],
+      hiddenTables: [],
       tableWindow: null,
       names: connected ? mockNames([...mockLobby().flatMap((t) => t.seats.map((x) => x.owner)), ...SCENARIOS.flatMap((sc) => sc.frames.slice(0, 1).flatMap((f) => f.build(clock.now()).table.seats.map((x) => x.owner)))]) : {},
       account: connected ? mockAccount() : NO_ACCOUNT,
@@ -329,11 +330,21 @@ export class MockPort implements ClientPort {
     },
     acceptInvite: async (tableId) => {
       if (!this.state.invites.includes(tableId)) this.set({ invites: [...this.state.invites, tableId] });
+      this.set({ hiddenTables: this.state.hiddenTables.filter((x) => x !== tableId) });
     },
     inviteLinkFor: async (tableId) => inviteLink(tableId),
     rotateInvite: async (tableId) => {
       this.toast('info', 'toast.inviteRotated');
       return inviteLink(tableId);
+    },
+    // CLIENT §3 "Closing a private table": the invite is forgotten and the table hidden on this device.
+    closePrivateTable: async (tableId) => {
+      this.set({ invites: this.state.invites.filter((x) => x !== tableId), hiddenTables: [...this.state.hiddenTables.filter((x) => x !== tableId), tableId] });
+      this.toast('success', 'toast.tableClosed');
+    },
+    hidePrivateTable: async (tableId) => {
+      this.set({ invites: this.state.invites.filter((x) => x !== tableId), hiddenTables: [...this.state.hiddenTables.filter((x) => x !== tableId), tableId] });
+      this.toast('info', 'toast.tableHidden');
     },
     setTableRules: async (tableId, rules) => {
       const patch = (t: LobbyTable): LobbyTable => (t.tableId === tableId ? { ...t, info: { ...t.info, ...rules } } : t);

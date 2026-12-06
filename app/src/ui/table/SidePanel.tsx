@@ -13,6 +13,7 @@ import { MiniCard } from './Seat';
 import { TableHistoryTab } from './TableHistoryTab';
 import { TableChatPanel } from './TableChatPanel';
 import { tableInfoFromView } from '../../model/lobby';
+import { PrivateTableActions } from '../screens/PrivateTableActions';
 import { TableRulesBlock } from '../screens/TableRules';
 import { useApp } from '../app/store';
 
@@ -288,6 +289,7 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
         ),
       )}
     </dl>
+    {isPrivate && <PrivateTableActions tableId={s.tableId} isHost={isHost} seated={s.mySeat !== null} />}
     </>
   );
 }

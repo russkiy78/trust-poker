@@ -4,7 +4,7 @@
 // `inviteSigner`, and shares `…/#/join/<tableId>/<inviteKey>`. The key stays in the URL fragment
 // (never sent to a server). Any holder signs `Invite(tableId, owner)` for their own owner address.
 import { getAddress, type Address, type Hex } from 'viem';
-import { privateKeyToAddress } from 'viem/accounts';
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { deriveInviteKey } from '@trust-poker/core';
 import { kvGet, kvSet } from '../storage/kv';
 
@@ -60,6 +60,16 @@ export function currentInviteKey(
   return null;
 }
 
+/**
+ * CLIENT §3 "Closing a private table": the invite signer that closes a table. The next derived key
+ * after the current one, so a later "Rotate link" goes on from it; a random key when the current
+ * signer is not a derived one, since rotating from n = 0 would bring the first link back.
+ */
+export function closingInviteSigner(master: Uint8Array, scope: InviteScope, tableId: bigint, host: Address, onChainSigner: Address): Address {
+  const cur = currentInviteKey(master, scope, tableId, host, onChainSigner);
+  return cur ? deriveInviteKey(master, { ...scope, tableId, host }, cur.n + 1n).address : privateKeyToAddress(generatePrivateKey());
+}
+
 const storeKey = (s: InviteScope) => `invites:${s.chainId}:${s.core.toLowerCase()}`;
 
 /** Invite keys this device holds, by table id (decimal string). */
@@ -71,4 +81,29 @@ export async function saveInvite(s: InviteScope, tableId: bigint, key: Hex): Pro
   const all = { ...(await loadInvites(s)), [tableId.toString()]: key };
   await kvSet('state', storeKey(s), all);
   return all;
+}
+
+/** Drops the invite key of a table (a closed or removed private table). */
+export async function forgetInvite(s: InviteScope, tableId: bigint): Promise<Record<string, Hex>> {
+  const all = { ...(await loadInvites(s)) };
+  delete all[tableId.toString()];
+  await kvSet('state', storeKey(s), all);
+  return all;
+}
+
+const hiddenKey = (s: InviteScope) => `hiddenTables:${s.chainId}:${s.core.toLowerCase()}`;
+
+/** Private tables this device does not list (CLIENT §3 "Closing a private table"), as decimal strings. */
+export async function loadHiddenTables(s: InviteScope): Promise<string[]> {
+  return (await kvGet<string[]>('state', hiddenKey(s))) ?? [];
+}
+
+/** Adds (`hidden`) or removes a table from the hidden list; returns the new list. */
+export async function setTableHidden(s: InviteScope, tableId: bigint, hidden: boolean): Promise<string[]> {
+  const id = tableId.toString();
+  const now = await loadHiddenTables(s);
+  if (now.includes(id) === hidden) return now;
+  const next = hidden ? [...now, id] : now.filter((x) => x !== id);
+  await kvSet('state', hiddenKey(s), next);
+  return next;
 }

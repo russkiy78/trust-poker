@@ -24,6 +24,7 @@ import { usePrefs } from '../prefs';
 import { clock } from '../../port/clock';
 import { seatGeometry } from '../table/geometry';
 import { CreateTableDialog } from './CreateTableDialog';
+import { PrivateTableActions } from './PrivateTableActions';
 import { RulesFilters, RulesIcons, TableRulesBlock, rulesMatch, tableTitle, type RulesFilter } from './TableRules';
 import { FinishingHands } from './FinishingHands';
 import { LobbyChat } from './LobbyChat';
@@ -72,8 +73,12 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
   const isHost = (x: LobbyTable) => state.myAddresses.some((a) => sameAddress(a, x.info.host) || sameAddress(a, x.info.hostOperator));
   const roleOf = (x: LobbyTable): Role | null => (isHost(x) ? 'host' : isMine(x) ? 'seated' : state.invites.includes(x.tableId) ? 'invited' : null);
 
-  // Private tables this account can use: hosted, seated or holding an invite.
-  const privateRows = useMemo(() => state.lobby.filter((x) => x.info.isPrivate && roleOf(x) !== null), [state.lobby, state.invites, me]);
+  // Private tables this account can use: hosted, seated or holding an invite; a table closed or
+  // removed on this device only while the account sits there (CLIENT §3 "Closing a private table").
+  const privateRows = useMemo(
+    () => state.lobby.filter((x) => x.info.isPrivate && roleOf(x) !== null && (isMine(x) || !state.hiddenTables.includes(x.tableId))),
+    [state.lobby, state.invites, state.hiddenTables, me],
+  );
   // Public tables nobody has sat at for longer than the player's age are not listed (CLIENT §4).
   const publicTables = useMemo(() => state.lobby.filter((x) => !x.info.isPrivate && !isStaleTable(x, clock.now(), maxEmpty)), [state.lobby, maxEmpty]);
   const publicRows = useMemo(
@@ -196,7 +201,7 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                   const st = stateLabel(t, x);
                   const role = roleOf(x)!;
                   return (
-                    <button key={String(x.tableId)} className="pcardrow" aria-pressed={selected?.tableId === x.tableId} onClick={() => setSel(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })}>
+                    <button key={String(x.tableId)} className="pcardrow" aria-pressed={selected?.tableId === x.tableId} onClick={() => setSel(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })} data-testid={`private-row-${x.tableId}`}>
                       <div className="row">
                         <b>{tableName(t, x)}</b>
                         <RulesIcons params={p} />
@@ -609,6 +614,7 @@ function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: str
             {t('invite.rotate')}
           </button>
         )}
+        {priv && <PrivateTableActions tableId={x.tableId} isHost={host} seated={mineSeat >= 0} />}
         <a
           className="btn btn--primary btn--block"
           href={join >= 0 ? tableHash(x.tableId, join) : tableHash(x.tableId)}
