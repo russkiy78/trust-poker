@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // Fill logic over lobby snapshots (pure).
 import { describe, expect, it } from 'vitest';
-import { BotKind as SeatKind, SeatStatus, ZERO_ADDRESS, ZERO_HASH, type Address, type SeatView, type TableView } from '@trust-poker/core';
+import { BotKind as SeatKind, SeatStatus, TableMode, ZERO_ADDRESS, ZERO_HASH, ZERO_POINT, type Address, type SeatView, type TableView } from '@trust-poker/core';
 import { DEFAULT_FILL, MAX_BOTS_PER_TABLE, kindRoom, planFill, tableCounts } from './fill';
 import { humanPresent, humanReady, overLimitBots } from './table';
 
@@ -27,6 +27,7 @@ const empty: SeatView = {
   sitOutNext: false,
   postToEnter: false,
   botKind: SeatKind.None,
+  encPk: ZERO_POINT,
 };
 const sat = (owner: Address, o: Partial<SeatView> = {}): SeatView => ({ ...empty, owner, operator: owner, status: SeatStatus.Ready, stack: 1000n, bond: 100n, ...o });
 
@@ -35,6 +36,7 @@ function table(maxSeats: number, seats: SeatView[], priv = false, limits: { medi
   const all = Array.from({ length: 9 }, (_, i) => seats[i] ?? empty);
   return {
     params: {
+      mode: TableMode.Resilient,
       maxSeats,
       smallBlind: 5n,
       bigBlind: 10n,

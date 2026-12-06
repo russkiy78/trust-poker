@@ -26,6 +26,7 @@ import {
   mySeat,
   pollReceipt,
   sameAddress,
+  seatKeyPair,
   sendContractTx,
   sessionKey,
   signGrant,
@@ -162,8 +163,8 @@ export class Engine {
   rounds!: ShufflePrecomputer;
   /**
    * THREAT_MODEL §4.5: with two or more RPC endpoints, the chain data behind every share, release,
-   * hole re-encryption and opening is confirmed by two endpoints first (core quorumConfirm). A
-   * single endpoint (local anvil) is trusted as is.
+   * escrow, recovery, hole re-encryption and opening is confirmed by two endpoints first (core
+   * quorumConfirm). A single endpoint (local anvil) is trusted as is.
    */
   confirmInputs: ConfirmInputs | null = null;
   /** Raw transactions go to every endpoint (and are re-broadcast while waiting; core sendContractTx). */
@@ -564,10 +565,21 @@ export class Engine {
       const lock = buyIn + p.bond;
       await this.chipsFor(b, lock);
       const grant = await this.grantFor(b, lock);
+      // PROTOCOL §4.2, §11: the seat key receives the other players' escrow shares (§6.13).
+      const seatKey = seatKeyPair(this.crypto, b.master, { chainId: this.chainId, core: this.core, tableId, seat, owner: b.owner.address });
       const t0 = performance.now();
       const call = await buildJoinCall(
         { crypto: this.crypto, prover: this.scheduler },
-        { tableId, seat, buyIn, botKind: SEAT_KIND[kind], inviteSig, grant: { grant: grant.grant, signature: grant.signature } },
+        {
+          tableId,
+          seat,
+          buyIn,
+          botKind: SEAT_KIND[kind],
+          seatKey,
+          table: { chainId: this.chainId, core: this.core, owner: b.owner.address },
+          inviteSig,
+          grant: { grant: grant.grant, signature: grant.signature },
+        },
       );
       const r = await this.send(b, 'session', call.functionName, call.args, { table: tableId, hand: null, provingMs: Math.round(performance.now() - t0) });
       runner.noteBlock(r.blockNumber);

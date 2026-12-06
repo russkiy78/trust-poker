@@ -4,9 +4,11 @@ Bot players for Trust Poker on a test network of `networks/` or a local anvil. T
 tables company: when a person sits at a public table that admits bots and seats are free, bots
 join, play honest hands with a playing style of their own, and leave when the person is gone. They
 are ordinary clients built on `@trust-poker/core` — the same planner, executor, prover inputs and
-session flow as the app (`docs/CLIENT.md` §3.2, §4) — so every protocol obligation (keys,
-shuffles, shares, releases, a new deck after a community failure (PROTOCOL §9), showdown reveal)
-runs automatically, and a bot only ever sees its own cards and what the table shows every player.
+session flow as the app (`docs/CLIENT.md` §3.2, §4) — so every protocol obligation (keys with
+their escrows, shuffles, shares, releases, recovery shares for a player who left a resilient hand
+(PROTOCOL §8.11), a new deck after a community failure (§9), showdown reveal) and every escrow
+complaint (§6.13) runs automatically, and a bot only ever sees its own cards and what the table
+shows every player.
 
 TEST NETWORKS ONLY: chips are bought with the network's test dollar token (`TokenBank`, one chip =
 0.01 of it); gas is paid in the network's gas token (XPL on Plasma Testnet). The network profile
@@ -184,7 +186,8 @@ nickname registers one in `NameRegistry` (`bot_ace`, `bot_river`, … with a dig
   the bot decides again on a fresh snapshot. Folds carry the release shares.
 - **Secret-dependent inputs** (THREAT_MODEL §4.5): with two or more RPC endpoints (the Plasma
   Testnet profile lists two; `--rpc` replaces the list) the chain data behind every share,
-  release, hole re-encryption and opening is confirmed by two endpoints first (core
+  release, escrow, complaint, recovery share, hole re-encryption and opening is confirmed by two
+  endpoints first (core
   `quorumConfirm`); the c1 of the bot's own hole cards is recorded once the deck is final
   (`ownHoleC1`). A refused or unconfirmed input makes the bot wait and retry, it is not an error.
   Signed transactions go to every endpoint and are re-broadcast while waiting (core
@@ -293,8 +296,8 @@ token, gas); the bot moves gas to its session key itself.
   lobby every 10 s. The daemon logs `rpc: {requests, rateLimited, failovers, …, byMethod}` every
   30 minutes and at exit. The app in a browser on the same IP shares the endpoints' limits; with
   several busy tables lower `--rps` or add `--rpc` endpoints.
-- **CPU**: prover jobs (shuffle rounds, share batches, a new deck's re-encryption, blinds and
-  openings; PROTOCOL §2) run in the process itself (core `LocalProver`), one at a time,
+- **CPU**: prover jobs (shuffle rounds, share batches, escrows, a new deck's re-encryption, blinds
+  and openings; PROTOCOL §2) run in the process itself (core `LocalProver`), one at a time,
   obligations before the preparation of the next hand (core `PriorityProver`); a seated bot's
   shuffle round is prepared as soon as the hand's J is known (CLIENT §5a). Nothing is downloaded
   and there are no proving keys.
@@ -305,8 +308,8 @@ token, gas); the bot moves gas to its session key itself.
 
 | Command | |
 |---|---|
-| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, prepared rounds), the hand log |
-| `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
+| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
+| `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
 | `bash scripts/live-smoke.sh` | **A test network of `networks/` (`LIVE_NETWORK`, default the beta network), real transactions from your keys** (sets `LIVE_RUN=1`): `src/e2e/network.live.ts`, a scripted person (core's `LiveDriver`, `<id>:PLAYER2`) creates a public heads-up table, the daemon (the default roster without `<id>:PLAYER2`, limited to that table) fills it, 3 hands, everyone leaves; report with gas and fees per bot and hand in `bots/.run/`. Env: `LIVE_HANDS`, `LIVE_BOTS`, `LIVE_IDLE_LEAVE`, `LIVE_DAEMON_RPS`, `LIVE_HUMAN_RPS`, `LIVE_OUT` |
 | `npm run typecheck` | TypeScript 7 |
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 // Bots on a throwaway anvil (scripts/local-e2e.sh): a scripted human (core's headless Driver,
-// anvil account 0) creates a public 3-seat table and sits down; the fill daemon (two
+// anvil account 0) creates a public 3-seat resilient table and sits down; the fill daemon (two
 // bots, anvil accounts 5 and 6, session keys, nicknames) fills it; 10 hands are played, every hand
 // started by a bot only because a human was seated and ready; the human and the bots prepare the
 // next hand (§6.10), so some hands start from an adopted preparation. Then the human leaves and the bots
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { decodeEventLog, type Address, type Hex, type Log as ViemLog } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { Action, HandOutcome, HandState, LocalProver, SeatStatus, buildJoinCall, chipsToUnits, iTrustPokerAbi, signInvite, tokenBankAbi, type Snapshot } from '@trust-poker/core';
+import { Action, HandOutcome, HandState, LocalProver, SeatStatus, buildJoinCall, chipsToUnits, iTrustPokerAbi, seatKeyPair, signInvite, tokenBankAbi, type Snapshot } from '@trust-poker/core';
 import { erc20Abi } from 'viem';
 import { Driver, type BetPolicy } from '@trust-poker/core/node';
 import { localNetwork } from '../config';
@@ -298,9 +298,10 @@ describe.skipIf(!DEP)('bots on anvil: fill a public table next to a scripted hum
     // The host needs an invite too (PROTOCOL §4.3).
     const hostNeed = 1000n + (await d.snapshot(t)).table.params.bond - (await d.chips(H.id.owner.address));
     if (hostNeed > 0n) await d.deposit(H, hostNeed);
+    const seatKey = seatKeyPair(e.crypto, H.master, { chainId: e.chainId, core: e.core, tableId: t, seat: 0, owner: H.id.owner.address });
     const hostJoin = await buildJoinCall(
       { crypto: e.crypto, prover },
-      { tableId: t, seat: 0, buyIn: 1000n, inviteSig: await signInvite(key, e.chainId, e.core, t, H.id.owner.address) },
+      { tableId: t, seat: 0, buyIn: 1000n, seatKey, table: { chainId: e.chainId, core: e.core, owner: H.id.owner.address }, inviteSig: await signInvite(key, e.chainId, e.core, t, H.id.owner.address) },
     );
     await d.send(H, hostJoin.functionName, hostJoin.args);
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 // One table, live, for every bot of this process seated there. Each tick (≥ the poll interval):
 // one snapshot (Multicall3), then per bot the core planner with Auto protocol always on (own
-// obligations: keys, shuffles, shares, releases, a new deck after a community failure; reveal at
+// obligations: keys with their escrows, shuffles, shares, releases, recovery shares for a seat that
+// left a resilient hand, escrow complaints, a new deck after a community failure; reveal at
 // showdown), the betting strategy as soon as it is the bot's turn (an optional pause, --think),
 // and between hands the seat upkeep (top-up, bond, sit in). One bot (the lowest seat) runs the
 // permissionless triggers (settle, timeout, evict; CLIENT §4 trigger rule: a short random wait,
@@ -31,6 +32,8 @@ import {
   isBenignRace,
   isPreparation,
   isTrigger,
+  isZeroPoint,
+  keySubmittedEvents,
   mySeat,
   plan,
   planNext,
@@ -40,18 +43,24 @@ import {
   previousDeck,
   readySeatCount,
   readyForOwner,
+  receivedEscrowShares,
+  preparationDiscarded,
   recoverOwnCard,
   redealRoundEvents,
   rosterIndexOf,
   sameAddress,
+  seatKeyPair,
   shuffleRoundEvents,
   triggerWaitMs,
+  type BadEscrow,
   type ExecutorContext,
   type HandView,
   type KeyPair,
+  type KeySubmittedEvent,
   type LocalSecrets,
   type PlannedAction,
   type Point,
+  type ReceivedEscrowShare,
   type SeatView,
   type TableView,
   type Snapshot,
@@ -107,9 +116,10 @@ export function humanReady(seats: readonly SeatView[], maxSeats: number, bond: b
 /**
  * Whether the bots at `seats` need the hand's events: the input deck of a shuffle round r ≥ 1 they
  * owe, of the hand's deck (ShuffleRound events) or of a new deck (RedealRound events of its
- * shufflers, PROTOCOL §9.2 step 2), or of a prepared round r ≥ 1 of the next hand (§6.10).
- * The other steps of a new deck (re-encryption, blinds, openings, a folded holder's release) read
- * the snapshot only.
+ * shufflers, PROTOCOL §9.2 step 2), the recovered seat's escrow for recovery shares they owe
+ * (KeySubmitted, §8.11), or a prepared round r ≥ 1 of the next hand (§6.10). The other steps of a
+ * new deck (re-encryption, blinds, openings, a folded holder's release) read the snapshot only.
+ * The escrow recipient check reads them too (`escrowsToCheck`).
  */
 export function handEventsNeeded(snap: Snapshot, seats: ReadonlySet<number>): boolean {
   const { hand, next } = snap;
@@ -118,10 +128,95 @@ export function handEventsNeeded(snap: Snapshot, seats: ReadonlySet<number>): bo
     (o) =>
       seats.has(o.seat) &&
       !o.fulfilled &&
-      ((o.kind === ObligationKind.ShuffleRound && hand.shuffleRound >= 1) || (o.kind === ObligationKind.RedealShuffle && hand.redealRound >= 1)),
+      ((o.kind === ObligationKind.ShuffleRound && hand.shuffleRound >= 1) ||
+        (o.kind === ObligationKind.RedealShuffle && hand.redealRound >= 1) ||
+        o.kind === ObligationKind.Recovery),
   );
   const prepRound = !!next && next.handId === hand.handId + 1n && next.round >= 1 && !next.ready && seats.has(next.roster[next.round] ?? -1);
   return owed || prepRound;
+}
+
+/** An escrow to a bot whose KeySubmitted event must be read for the recipient check (§6.13). */
+export interface EscrowToCheck {
+  handId: bigint;
+  dealerSeat: number;
+  /** Its event is at or after this block (the hand's start, or the preparation's first key). */
+  fromBlock: bigint;
+  /** An escrow of the open preparation of the next hand (§6.10), not of the running hand. */
+  prepared: boolean;
+}
+
+/**
+ * The bookkeeping key of a set of escrows checked once (TableRunner.escrowsChecked). A preparation
+ * that startHand adopts keeps its hand id, dealers and first block, so `prepared` is part of the
+ * key: the running hand's check, which gates its hole shares (§6.13), is a new one. Without it the
+ * bots would skip their hole shares in every resilient hand started from a preparation.
+ */
+export function escrowCheckKey(escrows: readonly EscrowToCheck[]): string {
+  return escrows.map((x) => `${x.prepared ? 'p' : 'h'}${x.handId}/${x.dealerSeat}/${x.fromBlock}`).join(',');
+}
+
+/**
+ * Whether a complaint discarded the preparation of the hand after `handId` (§6.10), remembered in
+ * `memo`: a tick without logs (a failed or skipped read) keeps the answer instead of forgetting it,
+ * so the bots do not start preparing the discarded hand again.
+ */
+export function rememberDiscarded(memo: Set<bigint>, handId: bigint, logs: readonly Log[] | null): boolean {
+  if (memo.has(handId)) return true;
+  if (!logs || !preparationDiscarded(logs, handId + 1n)) return false;
+  if (memo.size > 64) memo.clear();
+  memo.add(handId);
+  return true;
+}
+
+/**
+ * PROTOCOL §6.13: the escrows addressed to `seats` (bots in the roster) whose recipient check can
+ * still lead to a complaint: the current resilient hand's in KeyGen, Shuffle and DealHole, and
+ * those of an open resilient preparation of the next hand (§6.10); only dealers whose key is in.
+ */
+export function escrowsToCheck(snap: Snapshot, seats: readonly number[]): EscrowToCheck[] {
+  const { hand, next } = snap;
+  const out: EscrowToCheck[] = [];
+  const mine = seats.filter((s) => rosterIndexOf(hand, s) !== null);
+  if (mine.length === 0 || hand.n < 3) return out;
+  const forOthers = (dealer: number) => mine.some((s) => s !== dealer);
+  if (hand.resilient && (hand.state === HandState.KeyGen || hand.state === HandState.Shuffle || hand.state === HandState.DealHole)) {
+    for (const p of hand.players) if (!isZeroPoint(p.pk) && forOthers(p.seat)) out.push({ handId: hand.handId, dealerSeat: p.seat, fromBlock: hand.startBlock, prepared: false });
+  }
+  if (next && next.resilient && next.handId === hand.handId + 1n && next.fingerprintMatches) {
+    next.roster.forEach((seat, i) => {
+      if ((next.keyMask & (1 << i)) !== 0 && forOthers(seat)) out.push({ handId: next.handId, dealerSeat: seat, fromBlock: next.startBlock, prepared: true });
+    });
+  }
+  return out;
+}
+
+/** KeySubmitted events of a read, decoded once per read. */
+const keyEventCache = new WeakMap<readonly Log[], KeySubmittedEvent[]>();
+function keyEvents(logs: readonly Log[]): KeySubmittedEvent[] {
+  let out = keyEventCache.get(logs);
+  if (!out) {
+    out = keySubmittedEvents(logs);
+    keyEventCache.set(logs, out);
+  }
+  return out;
+}
+
+/** The events hold `x`'s KeySubmitted (at or after its block). */
+function hasKeyEvent(logs: readonly Log[], x: EscrowToCheck): boolean {
+  return keyEvents(logs).some((ev) => (ev.block ?? 0n) >= x.fromBlock && ev.handId === x.handId && ev.seat === x.dealerSeat);
+}
+
+/**
+ * A failed escrow still worth a complaint: of the current hand, or of the open preparation while
+ * its dealer's prepared key is in (a discarded preparation leaves old events behind).
+ */
+function stillComplainable(snap: Snapshot, x: BadEscrow): boolean {
+  if (!x.prepared) return x.handId === snap.hand.handId;
+  const next = snap.next;
+  if (!next || next.handId !== x.handId || !next.fingerprintMatches) return false;
+  const i = next.roster.indexOf(x.dealerSeat);
+  return i >= 0 && (next.keyMask & (1 << i)) !== 0;
 }
 
 interface Failure {
@@ -164,6 +259,23 @@ export class TableRunner {
     return p;
   }
   private handKeys = new Map<string, KeyPair>();
+  private seatKeys = new Map<string, KeyPair>();
+  /**
+   * PROTOCOL §6.13 recipient check: the escrows (escrowsToCheck) whose KeySubmitted events were all
+   * read once, so the hand's events are not read again for them; the failed escrows per bot (owner)
+   * found then, kept until the hand moves on (the planner turns them into complaints).
+   */
+  private escrowsChecked = '';
+  private badEscrows = new Map<string, BadEscrow[]>();
+  private escrowMemo = new WeakMap<readonly Log[], Map<string, { shares: Map<number, ReceivedEscrowShare>; bad: BadEscrow[]; complete: boolean }>>();
+  /** Per owner and hand: every escrow addressed to the bot was read and judged (§6.13 window). */
+  private escrowComplete = new Map<string, boolean>();
+  /**
+   * Hands whose next-hand preparation a complaint discarded (§6.10), sticky like escrowComplete:
+   * a tick without logs must not forget it and start preparing the discarded hand again.
+   */
+  private discardedFor = new Set<bigint>();
+  private badWarned = new Set<string>();
   private turn: { key: string; at: number } | null = null;
   /** The running hand's participants (for the learning strategies), observed when it is over. */
   private openHand: { record: HandRecord; handId: bigint; startBlock: bigint } | null = null;
@@ -424,11 +536,79 @@ export class TableRunner {
     this.ownC1.set(id, pts);
   }
 
-  /** Events of the current hand, only when a bot here needs them (`handEventsNeeded`). */
+  /**
+   * Events of the current hand, only when a bot here needs them (`handEventsNeeded`), or for the
+   * recipient check of escrows to the bots not done yet (§6.13).
+   */
   private async eventsIfNeeded(snap: Snapshot, bots: readonly Bot[]): Promise<Log[] | null> {
     const seats = new Set(bots.map((b) => mySeat(snap.table, b.owner.address)).filter((x): x is number => x !== null));
-    if (!handEventsNeeded(snap, seats)) return null;
-    return this.engine.reader.source.readHandEvents(this.tableId, snap.hand.startBlock);
+    const escrows = escrowsToCheck(snap, [...seats]);
+    const escrowKey = escrowCheckKey(escrows);
+    const checkEscrows = escrows.length > 0 && escrowKey !== this.escrowsChecked;
+    if (!handEventsNeeded(snap, seats) && !checkEscrows) return null;
+    const logs = await this.engine.reader.source.readHandEvents(this.tableId, snap.hand.startBlock);
+    // Done once every escrow's event is in (a lagging node may not have the newest yet).
+    if (checkEscrows && escrows.every((x) => hasKeyEvent(logs, x))) this.escrowsChecked = escrowKey;
+    return logs;
+  }
+
+  private seatKey(b: Bot, seat: number): KeyPair {
+    const id = `${b.owner.address}/${seat}`;
+    let k = this.seatKeys.get(id);
+    if (!k) {
+      const e = this.engine;
+      k = seatKeyPair(e.crypto, b.master, { chainId: e.chainId, core: e.core, tableId: this.tableId, seat, owner: b.owner.address });
+      if (this.seatKeys.size > 64) this.seatKeys.clear();
+      this.seatKeys.set(id, k);
+    }
+    return k;
+  }
+
+  /**
+   * Escrow shares the bot received (recovery, §8.11) and the escrows to it that fail the recipient
+   * check (complaints, §6.13), from the hand's events; without events, the failed escrows found at
+   * the last read that still apply.
+   */
+  private escrow(b: Bot, snap: Snapshot, logs: Log[] | null): { shares: Map<number, ReceivedEscrowShare>; bad: BadEscrow[]; complete: boolean } {
+    const owner = b.owner.address;
+    const seat = mySeat(snap.table, owner);
+    if (!logs || seat === null) {
+      return {
+        shares: new Map(),
+        bad: (this.badEscrows.get(owner) ?? []).filter((x) => stillComplainable(snap, x)),
+        complete: this.escrowComplete.get(`${owner}/${snap.hand.handId}`) ?? !snap.hand.resilient,
+      };
+    }
+    let memo = this.escrowMemo.get(logs);
+    if (!memo) {
+      memo = new Map();
+      this.escrowMemo.set(logs, memo);
+    }
+    let r = memo.get(owner);
+    if (!r) {
+      const e = this.engine;
+      const all = receivedEscrowShares(e.crypto, {
+        hand: snap.hand,
+        ...(snap.next ? { next: snap.next } : {}),
+        mySeat: seat,
+        skEnc: this.seatKey(b, seat).sk,
+        events: keyEvents(logs),
+        ctx: { chainId: e.chainId, core: e.core, tableId: this.tableId, table: snap.table },
+      });
+      r = { shares: all.shares, bad: all.bad.filter((x) => stillComplainable(snap, x)), complete: all.complete };
+      memo.set(owner, r);
+      if (this.escrowComplete.size > 256) this.escrowComplete.clear();
+      this.escrowComplete.set(`${owner}/${snap.hand.handId}`, all.complete);
+      this.badEscrows.set(owner, r.bad);
+      for (const x of r.bad) {
+        const tag = `${owner}/${x.handId}/${x.dealerSeat}/${x.hash}`;
+        if (this.badWarned.has(tag)) continue;
+        if (this.badWarned.size > 256) this.badWarned.clear();
+        this.badWarned.add(tag);
+        this.log.warn(`${b.label} t#${this.tableId}: ${x.prepared ? 'prepared ' : ''}hand ${x.handId}: the escrow share from seat ${x.dealerSeat} fails the recipient check: complaining (PROTOCOL §6.13)`);
+      }
+    }
+    return r;
   }
 
   private handKey(b: Bot, snap: Snapshot): KeyPair | null {
@@ -458,12 +638,19 @@ export class TableRunner {
       seat !== null && preparationWindow(snap.hand) && ri !== null
         ? nextHandKeyPair(e.crypto, b.master, { chainId: e.chainId, core: e.core, tableId: this.tableId, handId: snap.hand.handId, seat, owner: b.owner.address }, snap.hand, snap.table)
         : null;
+    const { shares: escrow, bad, complete } = this.escrow(b, snap, logs);
+    const seatKey = seat === null ? null : this.seatKey(b, seat);
     const paused = new Set([...this.failures].filter(([, f]) => f.until > Date.now()).map(([k]) => k));
     const local: LocalSecrets = {
       masterReady: true,
       handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
       previousDeck: prev.status,
       nextDeck: logs ? prepared.status : 'loading',
+      escrowSharesFor: new Set(escrow.keys()),
+      badEscrows: bad.map((x) => ({ handId: x.handId, dealerSeat: x.dealerSeat, prepared: x.prepared })),
+      // DealHole shares of a resilient hand wait until every escrow to the bot is checked (§6.13).
+      escrowsChecked: complete,
+      nextDiscarded: rememberDiscarded(this.discardedFor, snap.hand.handId, logs),
       pending: this.inflight,
       paused,
     };
@@ -473,6 +660,7 @@ export class TableRunner {
       hand: snap.hand,
       ...(prev.deck ? { previousDeck: prev.deck } : {}),
       ...(handKey ? { handKey } : {}),
+      ...(seatKey ? { seatKey } : {}),
       table: { chainId: e.chainId, core: e.core, owner: b.owner.address },
       readC1: (i) => this.c1(snap.hand, i),
       // PROTOCOL §9.2: a new deck's holders (folded ones too) re-encrypt their hole cards from
@@ -480,6 +668,8 @@ export class TableRunner {
       readCard: (i) => e.reader.source.readCard(this.tableId, i),
       ...(snap.redeal ? { redeal: snap.redeal } : {}),
       tableView: snap.table,
+      escrow,
+      badEscrows: bad,
       ...(e.confirmInputs ? { confirmInputs: e.confirmInputs } : {}),
       rounds: e.rounds,
       ...(this.ownC1.has(`${b.owner.address}/${snap.hand.handId}`) ? { ownHoleC1: this.ownC1.get(`${b.owner.address}/${snap.hand.handId}`)! } : {}),
@@ -747,11 +937,15 @@ function actionText(a: PlannedAction, snap: Snapshot): string {
     case 'startHand':
       return 'started a hand';
     case 'submitKey':
-      return 'key';
+      return snap.hand.resilient ? 'key with escrow' : 'key';
     case 'submitShuffle':
       return `shuffle ${a.round + 1}/${snap.hand.n}`;
     case 'submitShares':
       return `${SHARE_KIND[a.kind] ?? enumName(ObligationKind, a.kind)} (${a.cards.length} card${a.cards.length === 1 ? '' : 's'})`;
+    case 'submitRecoveryShares':
+      return `recovery shares for seat ${snap.hand.recoveredSeat} (${a.cards.length} card${a.cards.length === 1 ? '' : 's'})`;
+    case 'complainEscrow':
+      return `${a.prepared ? `next hand ${a.complaintHandId}: ` : ''}complained about the escrow of seat ${a.dealerSeat}`;
     case 'submitReencrypt':
       return `new deck ${a.deckGen}: hole cards re-encrypted`;
     case 'submitRedeal':
@@ -768,7 +962,7 @@ function actionText(a: PlannedAction, snap: Snapshot): string {
     case 'settle':
       return 'settled';
     case 'submitNextKey':
-      return `next hand ${a.nextHandId}: key`;
+      return `next hand ${a.nextHandId}: ${a.resilient ? 'key with escrow' : 'key'}`;
     case 'submitNextShuffle':
       return `next hand ${a.nextHandId}: shuffle ${a.round + 1}/${snap.hand.n}`;
   }
