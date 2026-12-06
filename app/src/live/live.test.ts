@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { bytesToHex, type Log } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
@@ -378,5 +382,22 @@ describe('production config.json from scripts/publish-beta.sh', () => {
     expect(() => parseConfig(c)).toThrow(/tableChat missing/);
     const profile = loadNetwork('plasma-testnet');
     expect(() => makeConfig({ profile, deployment: { chainId: profile.chainId, token: profile.money.token, verifiers: { sigma: CORE, shuffle: CORE } }, build: { commit: 'x' } })).toThrow(/tableChat/);
+  });
+});
+
+describe('scripts/verify-deployment.sh (docs/DEPLOYMENT.md A8)', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const tools = ['node', 'forge'].every((b) => fs.existsSync(path.join(root, '.tools/bin', b)));
+
+  // Regression: `$([ "$NAMES" = true ] && echo -names)` in an assignment gave it exit status 1
+  // without --names, so `set -e` ended the core's source verification silently (deploy-network.sh
+  // --rehearse failed after all its checks had passed).
+  it.skipIf(!tools)('without --names it reaches the record check instead of ending silently', () => {
+    const record = path.join(root, 'contracts/deployments/no-such-record.json');
+    const r = spawnSync('bash', [path.join(root, 'scripts/verify-deployment.sh'), 'plasma-testnet', '--record', record, '--check-only'], {
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('no-such-record.json not found');
   });
 });

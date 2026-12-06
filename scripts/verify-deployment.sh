@@ -53,7 +53,11 @@ eval "$PROFILE_ENV"
 FORGE="$BIN/forge"
 [ -x "$FORGE" ] || die "$FORGE missing: run 'make tools'"
 RPC="${RPC_OVERRIDE:-$NETWORK_RPC}"
-DEFAULT_RECORD="$ROOT/contracts/deployments/$NETWORK_ID$([ "$NAMES" = true ] && echo -names).json"
+# Not `$([ "$NAMES" = true ] && echo -names)`: an assignment takes the exit status of its command
+# substitution, so without --names `set -e` would end the script here without a message.
+SUFFIX=""
+[ "$NAMES" = false ] || SUFFIX="-names"
+DEFAULT_RECORD="$ROOT/contracts/deployments/$NETWORK_ID$SUFFIX.json"
 RECORD="$(realpath "${RECORD:-$DEFAULT_RECORD}")"
 [ -f "$RECORD" ] || die "$RECORD not found"
 
