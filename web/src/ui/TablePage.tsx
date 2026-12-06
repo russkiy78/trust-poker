@@ -6,7 +6,7 @@ import { isAddress, type Address, type Hex } from 'viem';
 import { ANVIL_KEYS } from '@trust-poker/core';
 import { iBankAbi } from '@trust-poker/core';
 import { dollarsInput, parseDollars } from '@trust-poker/core';
-import { signInvite } from '@trust-poker/core';
+import { seatKeyPair, signInvite } from '@trust-poker/core';
 import { actArgs, buildFoldCall, buildJoinCall } from '@trust-poker/core';
 import type { Snapshot } from '@trust-poker/core';
 import {
@@ -17,6 +17,7 @@ import {
   RedealStep,
   SeatStatus,
   Street,
+  TableMode,
   enumName,
   sameAddress,
   type HandPlayerView,
@@ -280,7 +281,8 @@ function SeatControls({ snap, priv, invite }: { snap: Snapshot; priv: PrivateSta
         const need = amount + snap.table.params.bond;
         if (balance < need) await env.deposit(need - balance);
         const inviteSig: Hex = invite ? await signInvite(invite, table.chainId, env.core, tableId, owner) : '0x';
-        const call = await buildJoinCall({ crypto: c, prover: env.prover }, { tableId, seat: target, buyIn: amount, inviteSig });
+        const seatKey = seatKeyPair(c, env.master, { ...table, tableId, seat: target });
+        const call = await buildJoinCall({ crypto: c, prover: env.prover }, { tableId, seat: target, buyIn: amount, seatKey, table, inviteSig });
         if (call.note) log.add({ kind: 'info', text: call.note });
         await env.sendCore(call.functionName, call.args, `join seat ${target}`);
       } catch (e) {
@@ -309,7 +311,7 @@ function SeatControls({ snap, priv, invite }: { snap: Snapshot; priv: PrivateSta
           )}
         </p>
         <p className="muted">
-          Join first deposits the missing chips (buy-in + bond less the free balance; 0.01 TestDollar each, minted if the owner lacks them) from the owner, then takes the seat.
+          Join first deposits the missing chips (buy-in + bond less the free balance; 0.01 TestDollar each, minted if the owner lacks them) from the owner, then proves the seat key (Schnorr key proof, PROTOCOL §2.2) that receives the other players' escrow shares (§6.13).
         </p>
       </section>
     );
@@ -533,7 +535,7 @@ export function TablePage({ tableId, invite }: { tableId: bigint; invite: string
         </h2>
         <p>
           {p.maxSeats} seats · blinds {chips(p.smallBlind)}/{chips(p.bigBlind)} · buy-in {chips(p.minBuyIn)}–{chips(p.maxBuyIn)} · bond{' '}
-          {chips(p.bond)} ·{' '}
+          {chips(p.bond)} · {enumName(TableMode, p.mode)} {hand.state !== HandState.Idle && `(hand: ${hand.resilient ? 'resilient' : 'strict'})`} ·{' '}
           {table.inviteSigner === '0x0000000000000000000000000000000000000000' ? 'public' : 'private'}
         </p>
         <p>
@@ -544,7 +546,8 @@ export function TablePage({ tableId, invite }: { tableId: bigint; invite: string
           {hand.state === HandState.Redeal &&
             ` · new deck ${hand.deckGen}: ${enumName(RedealStep, hand.redealStep)}${redealDetail(hand)}`}
           {hand.state !== HandState.Redeal && hand.deckGen > 0 && ` · deck ${hand.deckGen}`}
-          {hand.sharePhase > 0 && ` · phase ${hand.sharePhase === 1 ? 'A (releases)' : 'B (contenders)'}`}
+          {hand.recoveredSeat !== NONE && ` · recovered seat ${hand.recoveredSeat}`}
+          {hand.sharePhase > 0 && ` · phase ${hand.sharePhase === 1 ? 'A (releases, recovery)' : 'B (contenders)'}`}
           {hand.designating && ` · designated contender: ${hand.designatedSeat === NONE ? `drawn after block ${hand.phaseBlock}` : `seat ${hand.designatedSeat}`}`}
           {left !== null && <span className={left < 0n ? 'bad' : ''}> · deadline {left < 0n ? `passed ${-left} s ago` : `in ${left} s`}</span>}
           {hand.toAct !== NONE && hand.state === HandState.Bet && ` · to act: roster ${hand.toAct}`} · you are {env.identity.label}

@@ -6,7 +6,7 @@ import { NO_GRANT, iTrustPokerAbi } from '@trust-poker/core';
 import { inviteLink, newInviteKey } from '@trust-poker/core';
 import { defaultParams } from '@trust-poker/core';
 import type { TableSummary } from '@trust-poker/core';
-import { HandState, SeatStatus, ZERO_ADDRESS, enumName, isZeroAddress, type TableParams } from '@trust-poker/core';
+import { HandState, SeatStatus, TableMode, ZERO_ADDRESS, enumName, isZeroAddress, type TableParams } from '@trust-poker/core';
 import { useEnv } from './env';
 import { chips } from './format';
 import { log } from './log';
@@ -67,6 +67,7 @@ function TableList() {
               <th>Table</th>
               <th>Blinds</th>
               <th>Seats</th>
+              <th>Mode</th>
               <th>Access</th>
               <th>Hand</th>
               <th />
@@ -88,6 +89,7 @@ function TableList() {
                   <td>
                     {taken}/{p.maxSeats}
                   </td>
+                  <td>{enumName(TableMode, p.mode)}</td>
                   <td>{isZeroAddress(table.inviteSigner) ? 'public' : 'private'}</td>
                   <td>{enumName(HandState, handState)}</td>
                   <td>
@@ -112,6 +114,8 @@ function CreateTable() {
     bigBlind: '2',
     minBuyIn: '100',
     maxBuyIn: '400',
+    // PROTOCOL §6.1: resilient is the default; a hand of two players is strict either way.
+    mode: TableMode.Resilient as number,
     priv: false,
     ...d.timeouts,
   });
@@ -124,6 +128,7 @@ function CreateTable() {
     const invite = f.priv ? newInviteKey() : null;
     const params: TableParams = {
       ...defaultParams({ bigBlind: bb }),
+      mode: f.mode as TableMode,
       maxSeats: f.maxSeats,
       smallBlind: BigInt(f.smallBlind),
       minBuyIn: BigInt(f.minBuyIn),
@@ -169,6 +174,13 @@ function CreateTable() {
         <label>Min buy-in {num('minBuyIn')}</label>
         <label>Max buy-in {num('maxBuyIn')}</label>
         <label>
+          Mode{' '}
+          <select value={f.mode} onChange={(e) => set('mode', Number(e.target.value))}>
+            <option value={TableMode.Resilient}>resilient (key escrow, §6.13)</option>
+            <option value={TableMode.Strict}>strict (new deck, §9)</option>
+          </select>
+        </label>
+        <label>
           <input type="checkbox" checked={f.priv} onChange={(e) => set('priv', e.target.checked)} /> private (invite link)
         </label>
       </div>
@@ -181,7 +193,7 @@ function CreateTable() {
           <label>Shuffle round {num('shuffleRound')}</label>
           <label>DealHole {num('dealHole')}</label>
           <label>Action {num('action')}</label>
-          <label>Reveal/Runout/Showdown/new deck step {num('reveal')}</label>
+          <label>Reveal/Runout/Showdown/recovery/new deck step {num('reveal')}</label>
         </div>
       )}
       <p>

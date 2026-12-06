@@ -49,7 +49,7 @@ each. The choice is kept in `sessionStorage`, so a reload keeps the player.
 | `npm run build` / `npm run preview` | Production bundle into `dist/` / serve it on `127.0.0.1:4173` |
 | `npm run typecheck` | `tsc --noEmit` (TypeScript 7) |
 | `npm test` | Runs the tests of `client/core` (the code under test lives there): `unit`; `e2e` is skipped without a deployment |
-| `npm run test:e2e` | `client/core/scripts/e2e.sh`: throwaway anvil (Prague) + `Deploy.s.sol` + TEST_UI §10 rows 1–9, a new deck after a community failure, session keys, prepared hands, all with real proofs, headless in Node. `CONTRACTS_DIR`, `E2E_VERBOSE=1` |
+| `npm run test:e2e` | `client/core/scripts/e2e.sh`: throwaway anvil (Prague) + `Deploy.s.sol` + TEST_UI §10 rows 1–9, a seat recovered at a resilient table, a new deck after a community failure at a strict one, session keys, prepared hands, all with real proofs, headless in Node. `CONTRACTS_DIR`, `E2E_VERBOSE=1` |
 | `npm run test:ui` | `scripts/ui-checklist.mjs`: TEST_UI §10 rows 1–9 through the real UI in two headless Chrome tabs against a running `make dev` (it plays on that chain). `--url`, `--table`, `--players 1,2`, `--rows 1,7`, `--headed`; `CHROME=<path>` |
 | `npm run abi` / `abi:check` | Copy ABIs from `contracts/out/` (run `forge build` first) / check they are current |
 
@@ -61,7 +61,7 @@ here through `"file:../client/core"` and its Vite plugin); `web/` holds only the
 | Path | |
 |---|---|
 | `src/main.tsx`, `src/styles.css`, `index.html` | Entry point and plain styles |
-| `src/ui/` | React screens: header + identity switcher (`App.tsx`, `env.tsx`), lobby (`Lobby.tsx`), table (`TablePage.tsx`), developer panel (`DevPanel.tsx`), log (`LogView.tsx`, `log.ts`); `hooks.ts` = the reference client loop (snapshot polling, private state, the input decks of shuffle rounds and of a new deck's rounds, automation with pending-until-covered bookkeeping) |
+| `src/ui/` | React screens: header + identity switcher (`App.tsx`, `env.tsx`), lobby (`Lobby.tsx`), table (`TablePage.tsx`), developer panel (`DevPanel.tsx`), log (`LogView.tsx`, `log.ts`); `hooks.ts` = the reference client loop (snapshot polling, private state, escrow shares, the input decks of shuffle rounds and of a new deck's rounds, automation with pending-until-covered bookkeeping) |
 | `scripts/dev.sh` | anvil + deploy + `deployment.json` + Vite |
 | `scripts/ui-checklist.mjs` | TEST_UI §10 rows 1–9 through the UI in two headless Chrome tabs |
 | `vite.config.ts` | `trustPokerCore()` from `@trust-poker/core/vite` |
@@ -71,9 +71,13 @@ here through `"file:../client/core"` and its Vite plugin); `web/` holds only the
 Every proof is a Σ-protocol or the Bayer–Groth shuffle argument on BLS12-381, computed with
 `@noble/curves` by `client/core`: nothing is downloaded and there is no setup. The jobs that take
 noticeable time — `shufflePrep` and `shuffle` (a shuffle round, also a round of a new deck),
-`shares` (a share batch), `reencrypt` (the own hole cards under a new deck's key), `blinds` and
-`openings` (the new deck's exclusion) — run in the tab's prover worker (`WorkerProver`, warmed up
-when the page loads); key proofs are made in place. The test UI computes a shuffle round in its
+`shares` (a share batch), `escrow` (a resilient hand key's escrow, PROTOCOL §6.13), `reencrypt`
+(the own hole cards under a new deck's key), `blinds` and `openings` (the new deck's exclusion) —
+run in the tab's prover worker (`WorkerProver`, warmed up when the page loads); key and complaint
+proofs are made in place. *My secrets* in the developer panel shows the seat key and each
+received escrow share with its `P_ij` check and the hash against the core's `escrowHash`; an
+escrow to this seat that fails the check is complained about in the current hand with *Auto
+protocol* on (`complainEscrow`). The test UI computes a shuffle round in its
 turn and does not prepare the next hand (PROTOCOL §6.10); the bots and the beta client do both.
 The developer panel lists every job with its time and benchmarks one shuffle round of deck_0
 (`shufflePrep` + `shuffle`, the proof checked on the main thread).

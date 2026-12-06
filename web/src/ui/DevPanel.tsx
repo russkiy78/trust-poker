@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
-// Developer panel (TEST_UI.md §6): time travel, raw state, own secrets, prover job timings,
-// a shuffle benchmark, private-state reload.
+// Developer panel (TEST_UI.md §6): time travel, raw state, own secrets (escrow shares included),
+// prover job timings, a shuffle benchmark, private-state reload.
 import { useEffect, useState } from 'react';
 import { bytesToHex, type Address } from 'viem';
 import { ZERO_ADDRESS, advanceTime } from '@trust-poker/core';
@@ -11,6 +11,40 @@ import { useEnv } from './env';
 import { duration, pointText, toJson } from './format';
 import type { PrivateState } from './hooks';
 import { log } from './log';
+
+/**
+ * Received escrow shares of a resilient hand (TEST_UI §6 "My secrets"): per escrowing seat the
+ * share opened with the seat key, the recipient check s·G = P_ij (§6.13), and the escrow's hash
+ * against the core's `escrowHash` in the hand view; escrows that fail the check (this seat
+ * complains about them).
+ */
+function EscrowShares({ snap, priv }: { snap: Snapshot; priv: PrivateState }) {
+  const shares = [...priv.escrow.shares.values()];
+  if (!snap.hand.resilient) return <li>escrow shares: strict hand (none)</li>;
+  return (
+    <li>
+      escrow shares received: {shares.length === 0 && priv.escrow.bad.length === 0 ? 'none yet' : ''}
+      <ul>
+        {shares.map((s) => {
+          const onChain = snap.hand.players[s.fromRosterIndex]?.escrowHash;
+          return (
+            <li key={s.fromSeat}>
+              from seat {s.fromSeat}: s = {s.share.toString().slice(0, 10)}… · s·G = P_ij ok · hash{' '}
+              {onChain === undefined ? '…' : onChain === s.hash ? 'matches escrowHash' : 'DIFFERS from escrowHash'}
+            </li>
+          );
+        })}
+        {priv.escrow.bad.map((b) => (
+          <li key={`bad-${b.handId}-${b.dealerSeat}`} className="bad">
+            from seat {b.dealerSeat}
+            {b.prepared ? ` (prepared hand ${b.handId})` : ''}: share fails the recipient check (s·G ≠ P_ij):{' '}
+            {b.prepared ? 'complaint once the hand adopts it (this tab does not prepare hands, §6.10)' : 'complaint (§6.13)'}
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
 
 /**
  * One shuffle round of deck_0 under a random J (PROTOCOL §2.4, CLIENT §5a): the `shufflePrep`
@@ -109,6 +143,8 @@ export function DevPanel({ snap, priv }: { snap: Snapshot; priv: PrivateState })
               {priv.handKeyMatchesChain === null ? 'n/a' : priv.handKeyMatchesChain ? 'yes' : 'NO'}
             </li>
             <li>previous shuffle deck: {priv.previous.status}</li>
+            <li>seat key pk: {priv.seatKey ? pointText(toChainPoint(priv.seatKey.pk)) : '—'}</li>
+            <EscrowShares snap={snap} priv={priv} />
           </ul>
           <button onClick={priv.reload}>Reload private state</button>
 
@@ -135,8 +171,8 @@ export function DevPanel({ snap, priv }: { snap: Snapshot; priv: PrivateState })
             </table>
           )}
           <p className="muted">
-            Shuffle rounds, share batches, hole re-encryptions, blinds and openings run in this tab's prover worker (PROTOCOL §2: Σ-protocols and the
-            shuffle argument on BLS12-381; nothing is downloaded); key proofs are made in place and not listed.
+            Shuffle rounds, share batches, escrows, hole re-encryptions, blinds and openings run in this tab's prover worker (PROTOCOL §2: Σ-protocols
+            and the shuffle argument on BLS12-381; nothing is downloaded); key and complaint proofs are made in place and not listed.
           </p>
 
           <h4>Raw state</h4>

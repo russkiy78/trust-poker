@@ -9,10 +9,15 @@ import { TxRevertedError } from '@trust-poker/core';
 import { BlockedActionError, buildCall, isBenignRace, type ExecutorContext } from '@trust-poker/core';
 import {
   handKeyCheck,
+  keySubmittedEvents,
   previousDeck,
+  receivedEscrowShares,
   redealRoundEvents,
   shuffleRoundEvents,
+  type BadEscrow,
+  type KeySubmittedEvent,
   type PreviousDeck,
+  type ReceivedEscrowShare,
   type RedealRoundEvent,
   type ShuffleRoundEvent,
 } from '@trust-poker/core';
@@ -28,7 +33,7 @@ import {
 } from '@trust-poker/core';
 import { CardTable, holeIndices } from '@trust-poker/core';
 import { fromChainPoint, getCrypto, type Crypto } from '@trust-poker/core';
-import { currentHandKeyPair, type KeyPair } from '@trust-poker/core';
+import { currentHandKeyPair, seatKeyPair, type KeyPair } from '@trust-poker/core';
 import { readyForOwner, recoverOwnCard, sharesFromOthers } from '@trust-poker/core';
 import { useEnv } from './env';
 import { log } from './log';
@@ -61,12 +66,14 @@ export interface TableData {
   revealed: ReadonlyMap<number, number>;
   /** RedealRound events of the current hand: the input decks of a new deck's rounds (PROTOCOL §9.2). */
   redealEvents: RedealRoundEvent[];
+  /** KeySubmitted events of the current hand and of a preparation of the next (escrows in resilient hands, §6.13). */
+  keyEvents: KeySubmittedEvent[];
 }
 
 /** Polls the snapshot every second and the current hand's events (TEST_UI.md §7). */
 export function useTableData(tableId: bigint): TableData {
   const { source } = useEnv();
-  const [data, setData] = useState<TableData>({ snap: null, error: null, fetchedAt: 0, shuffleEvents: [], revealed: new Map(), redealEvents: [] });
+  const [data, setData] = useState<TableData>({ snap: null, error: null, fetchedAt: 0, shuffleEvents: [], revealed: new Map(), redealEvents: [], keyEvents: [] });
   useEffect(() => {
     let live = true;
     const poll = async () => {
@@ -93,7 +100,7 @@ export function useTableData(tableId: bigint): TableData {
             }
           }
         }
-        if (live) setData({ snap, error: null, fetchedAt: Date.now(), shuffleEvents: shuffleRoundEvents(events), revealed, redealEvents: redealRoundEvents(events) });
+        if (live) setData({ snap, error: null, fetchedAt: Date.now(), shuffleEvents: shuffleRoundEvents(events), revealed, redealEvents: redealRoundEvents(events), keyEvents: keySubmittedEvents(events) });
       } catch (e) {
         if (live) setData((d) => ({ ...d, error: (e as Error).message.split('\n')[0] ?? 'error' }));
       }
@@ -123,6 +130,13 @@ export interface PrivateState {
   handKeyMatchesChain: boolean | null;
   ownCards: OwnCard[];
   previous: PreviousDeck;
+  seatKey: KeyPair | null;
+  /**
+   * Escrow shares received in this resilient hand, by escrowing seat (§6.13); `bad`: escrows to
+   * this seat that fail the recipient check (this hand's or a prepared next hand's), complained
+   * about; `complete`: every escrow to this seat in the hand is judged (its hole shares wait).
+   */
+  escrow: { shares: ReadonlyMap<number, ReceivedEscrowShare>; bad: readonly BadEscrow[]; complete: boolean };
   reload(): void;
 }
 
@@ -151,6 +165,26 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
     [c, master, inHand, seat, handId, ref.tableId, ref.core, ref.chainId, identity, epoch, onChainPk],
   );
   const handKeyMatchesChain = snap ? handKeyCheck(snap.hand, rosterIndex, handKey?.pk ?? null) : null;
+  const seatKey = useMemo(
+    () => (c && master && seat !== null ? seatKeyPair(c, master, { ...ref, seat, owner: identity.owner.address }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [c, master, seat, ref.tableId, ref.core, ref.chainId, identity, epoch],
+  );
+  const escrow = useMemo(
+    () =>
+      c && snap
+        ? receivedEscrowShares(c, {
+            hand: snap.hand,
+            ...(snap.next ? { next: snap.next } : {}),
+            mySeat: seat,
+            skEnc: seatKey?.sk ?? null,
+            events: data.keyEvents,
+            ctx: { chainId: ref.chainId, core: ref.core, tableId: snap.tableId, table: snap.table },
+          })
+        : { shares: new Map<number, ReceivedEscrowShare>(), bad: [], complete: true },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [c, snap, seat, seatKey, data.keyEvents, ref.chainId, ref.core],
+  );
   const previous = useMemo<PreviousDeck>(
     () => (snap ? previousDeck(snap.hand, data.shuffleEvents, data.redealEvents) : { status: 'loading' }),
     [snap, data.shuffleEvents, data.redealEvents],
@@ -198,6 +232,8 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
     handKeyMatchesChain,
     ownCards,
     previous,
+    seatKey,
+    escrow,
     reload: () => {
       setOwnCards([]);
       lastKey.current = '';
@@ -214,12 +250,15 @@ export function executorContext(env: ReturnType<typeof useEnv>, snap: Snapshot, 
     hand: snap.hand,
     previousDeck: priv.previous.deck,
     handKey: priv.handKey ?? undefined,
+    seatKey: priv.seatKey ?? undefined,
     table: env.core ? { chainId: BigInt(env.chainId), core: env.core, owner: env.identity.owner.address } : undefined,
     readC1: async (i) => fromChainPoint((await env.source.readCard(snap.tableId, i)).c1),
     // A new deck (PROTOCOL §9): the hole cards' ciphertexts and shares, and the exclusion's view.
     readCard: (i) => env.source.readCard(snap.tableId, i),
     redeal: snap.redeal,
     tableView: snap.table,
+    escrow: priv.escrow.shares,
+    badEscrows: priv.escrow.bad,
   };
 }
 
@@ -270,6 +309,10 @@ export function useAutomation(data: TableData, priv: PrivateState, c: Crypto | n
     masterReady: !!env.master,
     handKeyMatchesChain: priv.handKeyMatchesChain,
     previousDeck: priv.previous.status,
+    escrowSharesFor: new Set(priv.escrow.shares.keys()),
+    badEscrows: priv.escrow.bad.map((b) => ({ handId: b.handId, dealerSeat: b.dealerSeat, prepared: b.prepared })),
+    // DealHole shares of a resilient hand wait until every escrow to this seat is checked (§6.13).
+    escrowsChecked: priv.escrow.complete,
     pending,
     paused,
   };
