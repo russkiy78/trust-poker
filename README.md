@@ -9,7 +9,7 @@ that lets anyone move another player's chips.
 
 ## Status
 
-- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.1.
+- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.2.
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).

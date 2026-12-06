@@ -14,7 +14,7 @@ Part A is the same for every network; Part B records each network's facts and it
 
 | Profile | Chain id | Gas token | Dollar token (bank) | Deployment |
 |---|---|---|---|---|
-| `plasma-testnet` (**beta**, `networks/index.json`) | 9746 | XPL | Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D` (6 decimals, EIP-2612) | protocol v2.1 (§B1) |
+| `plasma-testnet` (**beta**, `networks/index.json`) | 9746 | XPL | Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D` (6 decimals, EIP-2612) | protocol v2.2 (§B1) |
 | `anvil` | 31337 | ETH (anvil) | the `TestDollar` that `Deploy.s.sol` deploys | local only (`web/scripts/dev.sh`, e2e tests) |
 
 Adding a network: write `networks/<id>.json` from the official sources (every fact verified online and cited in `verified`), check it (`node scripts/lib/networks.mjs check <id>`), add its explorer and faucets to the desktop link allow-list (`desktop/adapter/index.ts`, `desktop/src-tauri/capabilities/main.json`; a test enforces it), rehearse, dry-run, deploy, then switch `networks/index.json`. Requirements on the chain: `docs/ARCHITECTURE.md` §12.
@@ -27,16 +27,16 @@ Adding a network: write `networks/<id>.json` from the official sources (every fa
 
 | # | Contract | How | Gas |
 |---|---|---|---|
-| 1–8 | `PrepLib`, `ViewLib`, `SettlementLib`, `CryptoLib`, `BettingLib`, `SeatsLib`, `RedealLib`, `HandLib` | the core's linked libraries, deployed by forge through the CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C` | 1,989,327 – 4,099,008 each, 23,625,180 together |
-| 9 | `SigmaVerifier` (key, share, re-encryption and blinding proofs) | CREATE | 1,559,427 |
+| 1–8 | `PrepLib`, `ViewLib`, `SettlementLib`, `ComplaintLib`, `RedealLib`, `SeatsLib`, `HandLib`, `CryptoLib` | the core's linked libraries, deployed by forge through the CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C` | 1,578,417 – 4,204,786 each, 25,522,792 together |
+| 9 | `SigmaVerifier` (key, share, re-encryption, blinding and complaint proofs) | CREATE | 1,739,179 |
 | 10 | `ShuffleVerifier` (Bayer–Groth; its constructor hashes the 53 commitment-key generators to the curve and stores them with SSTORE2) | CREATE | 3,905,418 |
 | 11 | `CardTable` | CREATE | 2,211,049 |
-| 12 | `TokenBank(core = predicted address, treasury, token)` | CREATE | 862,234 |
-| 13 | `TrustPoker(bank, cardTable, sigmaVerifier, shuffleVerifier)` | CREATE, must land at the predicted address | 5,083,453 |
-| 14 | `TableChat(core)` (the table chat of `docs/CLIENT.md` §4.4; events only, no storage) | CREATE | 389,065 |
-| | **Total** | | **37,635,826** |
+| 12 | `TokenBank(core = predicted address, treasury, token)` | CREATE | 862,222 |
+| 13 | `TrustPoker(bank, cardTable, sigmaVerifier, shuffleVerifier)` | CREATE, must land at the predicted address | 4,109,213 |
+| 14 | `TableChat(core)` (the table chat of `docs/CLIENT.md` §4.4; events only, no storage) | CREATE | 389,077 |
+| | **Total** | | **38,738,950** |
 
-Every transaction is below the EIP-7825 per-transaction cap of 2^24 (16,777,216) gas; the largest is `TrustPoker`, 5.08M.
+Every transaction is below the EIP-7825 per-transaction cap of 2^24 (16,777,216) gas; the largest is `RedealLib`, 4.20M.
 
 ## A3. Steps
 
@@ -65,7 +65,7 @@ The dry run reads the env file (`set -a`; the key reaches forge through the envi
 
 ## A5. Post-deploy checks
 
-`contracts/script/CheckDeployment.s.sol` reads the record and checks it (163 assertions with the broadcast smoke of the rehearsal, 159 in the simulation). Without `--broadcast` forge runs it on a local fork of the chain: the state comes from the chain, the execution (precompiles included) is forge's, and nothing is sent; the table the smoke creates never exists on chain.
+`contracts/script/CheckDeployment.s.sol` reads the record and checks it (165 assertions with the broadcast smoke of the rehearsal, 159 in the simulation). Without `--broadcast` forge runs it on a local fork of the chain: the state comes from the chain, the execution (precompiles included) is forge's, and nothing is sent; the table the smoke creates never exists on chain.
 1. **Code** at every recorded address: core, bank, dollar token, card table, table chat, both verifiers, every library.
 2. **Wiring:** `bank.core() == core`, `bank.token()` is the recorded token and the profile's (`EXPECT_MONEY_TOKEN`), one chip is 0.01 of it (`UNIT == 10^(decimals − 2)`), `bank.treasury()`, `core.bank()`, `core.cardTable()`, `core.sigmaVerifier()`, `core.shuffleVerifier()`, `tableChat.core()`, the EIP-712 domain, and the core's runtime code embeds every dependency address.
 3. **Precompiles and verifiers:** EIP-2537 `G1ADD`, `G1MSM` (including its subgroup check) and `MAP_FP_TO_G1` (an RFC 9380 test vector) answer correctly; the shuffle verifier's commitment key, which its constructor computed on chain, equals the hash-to-curve of PROTOCOL §2.6 recomputed by the script; both verifiers accept the client library's fixture proofs (`contracts/test/fixtures/sigma/`) and reject them with another context; the shuffle verification's gas is logged.
@@ -172,31 +172,31 @@ The workflow checks, before building, that the tag equals the app version and th
 
 ### Current deployment
 
-Protocol v2.1, `contracts/deployments/plasma-testnet.json`: source commit `3ba60712148422990fd909ccb3be0a3cb41ec76e` (forge 1.10.1), deployer `0xe4785763ba397cb0B564C0a863FE3c7c570136b5`, start block 40538422, deployed 2026-12-04 09:21:59 UTC; 14 transactions, 37,635,826 gas, 0.000376 XPL.
+Protocol v2.2, `contracts/deployments/plasma-testnet.json`: source commit `f5ee13bb89fb272dcaa40ad34f6034d8904fe23e` (forge 1.10.1), deployer `0xe4785763ba397cb0B564C0a863FE3c7c570136b5`, start block 40724163, deployed 2026-12-06 12:57:43 UTC; 14 transactions, 38,738,950 gas, 0.000387 XPL.
 
 | Contract | Address |
 |---|---|
-| `TrustPoker` (core) | `0x3D1b838B7eB5b4ab5f7679708d1b9B65bD5138F5` |
-| `TokenBank` (dollar token: Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D`) | `0x4f9F868202D20812872d2bcf5937451C67B3e7D4` |
+| `TrustPoker` (core) | `0xCe352281920eBe6E12A1FDcEc9ce925d538c62a7` |
+| `TokenBank` (dollar token: Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D`) | `0x7461450a0a64E0E7C02b556EdfAdcFE8598F5aF3` |
 | Treasury (receives only unreceivable penalties and unwinnable pots, PROTOCOL §10.4) | `0x68483fDF9BE189D48e4af712DB6b7842E85023BD` |
-| `SigmaVerifier` | `0xEdAABcD694d4d0851c4c1a9373f38a7908aF884a` |
-| `ShuffleVerifier` | `0x4D7B2A29A9C4507fEFd0b5021926afd9dF1bd98A` |
-| `CardTable` | `0x5e427B3f0BC2BdD1Aa974BeD0655Cb03b3f31f87` |
-| `TableChat` | `0x319915C96f56D90BF2356C8D8CBfd9318c1b62f8` |
-| `PrepLib` | `0x63198c5eC8258eFbd14aFc92D10846092C2E1B20` |
-| `ViewLib` | `0xb2E4e9350Fbdae39c086c2dB7E0f451018A4Ff10` |
-| `SettlementLib` | `0x2b026A6b4146C3B806e8F80388990438cB7717a5` |
-| `CryptoLib` | `0x05E3b6e6EEB5B9e24f972501745253Ce26Ec4fb4` |
-| `BettingLib` | `0xC3b61FD96630e4b904B7A36fCa20462Fb79E8791` |
-| `SeatsLib` | `0xb4232932d0697707427e78098AECbE708FB2b45A` |
-| `RedealLib` | `0x634a50a7429B46782798cB68240702e32138e41b` |
-| `HandLib` | `0xa01E8FB2c922244c9317d609ACbA4B1F87B3C229` |
+| `SigmaVerifier` | `0x2055a50399514B745d422Db0E14D148b2F4366bE` |
+| `ShuffleVerifier` | `0xfCB2fcDC2eb9b5d64BB2758c50143653A030bE24` |
+| `CardTable` | `0x0fDFd2377287EE6ef8c6C379d669Cca217A2752d` |
+| `TableChat` | `0x4d668F788f50F4474CA22EF4308c66d240C0859f` |
+| `PrepLib` | `0x9f221dcC8d27457b65dfa061ba298C83A1Ca0962` |
+| `ViewLib` | `0xC2dC1A8D9937B6966509E392F1F50777eF9f48e3` |
+| `SettlementLib` | `0x2D9a6931CD9923e57Cc4491A40118Cd6F4cC8933` |
+| `ComplaintLib` | `0xA6B5282C16450Aa55f28F86a8EF6CfD1C18C3D36` |
+| `RedealLib` | `0x64c3EBf3a1FFE5CEaA83c045D8d9B373CcE562EB` |
+| `SeatsLib` | `0xc87AA2A844594cB5CcDcaBea223623E43f1Eb33c` |
+| `HandLib` | `0xe7973ABD4A7DBF92D657d73760a249ECdfa07bB5` |
+| `CryptoLib` | `0x23e486fDEcA9857e2e9B38F9532631Ae28625e26` |
 | `NameRegistry` (`plasma-testnet-names.json`: start block 40292738, commit `d7556b0e4e86`) | `0x78715489d6beAAFcBDf5A494999aCe1Af45E13e8` |
 
-Checks: the rehearsal on anvil passed 163 assertions with the broadcast smoke and 159 simulated; after the broadcast the 159 post-deploy checks passed (A5, simulated smoke). Source verification (A8, 2026-12-04): creation and runtime code of all 14 contracts equal the build of `3ba6071`; all 14 are `exact_match` on Sourcify and verified on testnet.plasmascan.to. The `NameRegistry` (2026-12-04, `--names`): creation and runtime code equal the build of `d7556b0`; `exact_match` on Sourcify, verified on testnet.plasmascan.to. The commits `3ba6071` and `d7556b0` are not in this repository's history, so `verify-deployment.sh` cannot rebuild these two records here; their sources and compiler metadata are public on Sourcify (exact match) and on the explorer, and the contracts of this repository compile to the same creation and runtime code as `3ba6071` for all 15 contracts, apart from the metadata hash (compared 2026-12-04).
+Checks: the rehearsal on anvil passed 165 assertions with the broadcast smoke and 159 simulated; after the broadcast the 159 post-deploy checks passed (A5, simulated smoke). Source verification (A8, 2026-12-06): creation and runtime code of all 14 contracts equal the build of `f5ee13b`; all 14 are `exact_match` on Sourcify and verified on testnet.plasmascan.to. The `NameRegistry` (2026-12-04, `--names`): creation and runtime code equal the build of `d7556b0`; `exact_match` on Sourcify, verified on testnet.plasmascan.to. The commit `d7556b0` is not in this repository's history, so `verify-deployment.sh` cannot rebuild that record here; its sources and compiler metadata are public on Sourcify (exact match) and on the explorer.
 
 ### Live checks
 
-`bash client/core/scripts/live.sh plasma-testnet` (A7) on table #1 of the current core, 2026-12-04: hand A to showdown in 60.3 s, hand A2 prepared during hand A (4 transactions, ready 11.2 s after it ended) and played in 46.9 s, hand B with session keys and a preflop fold in 22.4 s, then both players left; 70 transactions, 30,154,642 gas, 0.000302 XPL, no failed attempt. At the testnet's fees a heads-up hand costs both players together about 0.0001 XPL.
+`bash client/core/scripts/live.sh plasma-testnet` (A7) on table #1 of the current core, 2026-12-06: hand A to showdown in 57.9 s, hand A2 prepared during hand A (4 transactions, 11.3 s) and played in 47.0 s, hand B with session keys and a preflop fold in 22.7 s, then both players left; 70 transactions, 30,906,773 gas, 0.000309 XPL, no failed attempt. At the testnet's fees a heads-up hand costs both players together about 0.0001 XPL.
 
-The live run has no failure in it. A new deck after a community failure and the designated contender are run with real proofs by the client's e2e test on anvil (`client/core/src/e2e/redeal.e2e.test.ts`, scenarios R1, R12, R13) and by the contract tests.
+The live run is heads-up, so its hands are strict, and it has no failure in it. A new deck after a community failure and the designated contender, and at resilient tables the key escrow, a complaint and the recovery of a failed seat, are run with real proofs by the client's e2e tests on anvil (`client/core/src/e2e/redeal.e2e.test.ts`, scenarios R1, R12, R13; `client/core/src/e2e/resilient.e2e.test.ts`, scenarios V1, V2, V11, E1) and by the contract tests.

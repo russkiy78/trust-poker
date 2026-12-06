@@ -1,6 +1,6 @@
 # Trust Poker — Contract Architecture v2.2
 
-Implements `docs/PROTOCOL.md` v2.2. Interfaces: `contracts/src/interfaces/`. The current deployment (Plasma Testnet) is recorded in `contracts/deployments/plasma-testnet.json`; it runs the protocol v2.1 core (strict hands only); deployment procedure and checks: `docs/DEPLOYMENT.md`. Where this document and the protocol disagree, the protocol wins and this document must be fixed.
+Implements `docs/PROTOCOL.md` v2.2. Interfaces: `contracts/src/interfaces/`. The current deployment (Plasma Testnet) is recorded in `contracts/deployments/plasma-testnet.json`; it runs this protocol version; deployment procedure and checks: `docs/DEPLOYMENT.md`. Where this document and the protocol disagree, the protocol wins and this document must be fixed.
 
 "§N" alone is a section of this document; "protocol §N" is `docs/PROTOCOL.md`, "CLIENT §N" is `docs/CLIENT.md`.
 

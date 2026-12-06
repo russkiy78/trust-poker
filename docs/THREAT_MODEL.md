@@ -1,6 +1,6 @@
 # Trust Poker — Threat Model v2.2
 
-Applies to `docs/PROTOCOL.md` v2.2 as implemented in `contracts/src` (the Plasma Testnet deployment, `contracts/deployments/plasma-testnet.json`, runs the protocol v2.1 core, whose hands are all strict: the rows on escrows and recovery do not apply to it), and to the beta client's lobby chat (`docs/CLIENT.md` §4.3, residual risk 25) and table chat (`docs/CLIENT.md` §4.4, residual risk 27). "§N" points to the protocol; "section N" and "residual risk N" point to this document. Deployments are for test-network tokens only: a deployment holding something of value is out of scope (section 6).
+Applies to `docs/PROTOCOL.md` v2.2 as implemented in `contracts/src` (the Plasma Testnet deployment, `contracts/deployments/plasma-testnet.json`, runs it), and to the beta client's lobby chat (`docs/CLIENT.md` §4.3, residual risk 25) and table chat (`docs/CLIENT.md` §4.4, residual risk 27). "§N" points to the protocol; "section N" and "residual risk N" point to this document. Deployments are for test-network tokens only: a deployment holding something of value is out of scope (section 6).
 
 ---
 
