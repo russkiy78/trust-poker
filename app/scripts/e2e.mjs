@@ -749,12 +749,14 @@ try {
   await C.page.waitForSelector('[data-testid="wiz-ready"]', { timeout: 120_000 });
   await wshot('10-ready');
   mark('C (browser wallet) connection wizard, 7 steps', tC);
-  // PROTOCOL §4.6: the lobby lists only tables where someone sits, so the public table #1
-  // (nobody there yet) is not in it; its link opens it with the buy-in dialog for seat 0.
+  // CLIENT §4 "Empty public tables": the public table #1, created minutes ago and never sat at, is
+  // listed until it has been empty longer than "Hide empty for more than" (1 h by default). Its link
+  // opens it with the buy-in dialog for seat 0.
   await C.page.goto(`${BASE}#/lobby`);
   await C.page.waitForSelector('[data-testid="lobby-stat-tables"]', { timeout: 30_000 });
-  await C.page.waitForTimeout(3000);
-  if (await C.page.$('[data-testid="lobby-row-1"]')) throw new Error('C: the lobby lists table #1 although nobody sits there');
+  await C.page.waitForSelector('[data-testid="lobby-row-1"]', { timeout: 30_000 }).catch(() => {
+    throw new Error('C: the lobby does not list the empty public table #1 created minutes ago');
+  });
   const [popupC] = await Promise.all([C.context.waitForEvent('page', { timeout: 30_000 }), C.page.evaluate((href) => void window.open(href, '_blank'), `${BASE}#/table/1?seat=0`)]);
   await popupC.waitForLoadState('domcontentloaded');
   popupC.on('dialog', (d) => void d.accept());
