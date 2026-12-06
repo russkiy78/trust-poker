@@ -1,6 +1,6 @@
 {
   "name": "@trust-poker/desktop",
-  "version": "0.5.11",
+  "version": "0.5.16",
   "private": true,
   "type": "module",
   "description": "Trust Poker desktop shell (Tauri 2): wallet storage, close guard, allow-listed links (docs/CLIENT.md section 7).",
