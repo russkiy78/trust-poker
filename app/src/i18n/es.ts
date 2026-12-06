@@ -369,6 +369,7 @@ export const es: Dict = {
   'table.topUp.submit': 'Recargar',
   'table.log': 'Registro',
   'table.info': 'Mesa',
+  'table.panel': 'Chat, registro, historial y mesa',
   'table.info.blinds': 'Ciegas',
   'table.info.buyin': 'Buy-in',
   'table.info.bond': 'Fianza',

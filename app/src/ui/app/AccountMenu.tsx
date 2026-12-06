@@ -8,6 +8,7 @@ import { clock } from '../../port/clock';
 import { Icon } from '../kit/Icon';
 import { Dialog, Identicon, useDismiss } from '../kit/kit';
 import { PlayerName } from '../names';
+import { NetworkBadge } from './NetworkBadge';
 import { useApp } from './store';
 
 /** "Disconnect" / "Forget wallet" confirmation, with a warning while a seat is in a hand. */
@@ -119,6 +120,10 @@ export function AccountMenu() {
               {t('account.forget')}
             </button>
           )}
+          {/* A phone's top bar has no room for the network and version (CLIENT.md §6). */}
+          <div className="account-menu__net">
+            <NetworkBadge />
+          </div>
         </div>
       )}
       {dialog && <SignOutDialog forgetWallet={dialog === 'forget'} onClose={() => setDialog(null)} />}

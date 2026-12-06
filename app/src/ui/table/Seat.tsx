@@ -71,10 +71,13 @@ export interface SeatProps {
   dealer: boolean;
   /** The table's big blind (amounts in BB when the player chose that unit). */
   bb: bigint;
+  /** Width of the seat's cards and size of its avatar in pixels (geometry.ts sceneLayout). */
+  cardWidth?: number;
+  avatar?: number;
   onSit?: (seat: number) => void;
 }
 
-export function Seat({ m, g, deadline, actionTimeout, maxSitOut, winning, dealing, dealer, bb, onSit }: SeatProps) {
+export function Seat({ m, g, deadline, actionTimeout, maxSitOut, winning, dealing, dealer, bb, cardWidth, avatar = 46, onSit }: SeatProps) {
   const { t, fmt } = useI18n();
   const nameOf = useNameOf();
   const now = useNow(250);
@@ -127,13 +130,13 @@ export function Seat({ m, g, deadline, actionTimeout, maxSitOut, winning, dealin
     );
   }
   const workKey = m.working !== null ? WORK[m.working] : undefined;
-  const cardWidth = m.mine ? 60 : 40;
+  const cards = cardWidth ?? (m.mine ? 60 : 40);
 
   return (
     <div className={cls} style={style} data-seat={m.index}>
       <div className="seat__cards">
         {m.cards?.map((c, i) => (
-          <PlayingCard key={i} id={c} width={cardWidth} highlight={m.won > 0n && winSet.has(c)} />
+          <PlayingCard key={i} id={c} width={cards} highlight={m.won > 0n && winSet.has(c)} />
         ))}
       </div>
       {dealer && (
@@ -145,7 +148,7 @@ export function Seat({ m, g, deadline, actionTimeout, maxSitOut, winning, dealin
       )}
       <div className="seat__body">
         <div className="seat__avatar">
-          <Identicon address={v.owner} size={46} />
+          <Identicon address={v.owner} size={avatar} />
           {m.working !== null && (
             <Tip text={workKey ? t(workKey) : t('phase.you')}>
               <span className="seat__mark">

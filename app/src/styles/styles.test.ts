@@ -112,3 +112,67 @@ describe('side panel tabs', () => {
     expect(rule('.tmain', tableCss)).toMatch(/clamp\(312px/);
   });
 });
+
+// Phones (2026-12-06): the app had a minimum width of 1024 px, so a phone showed a desktop page
+// scrolling sideways; the table was cut off and the top bar covered the language menu.
+describe('phones and narrow windows (CLIENT.md §6)', () => {
+  const kitCss = read('./kit.css');
+  /** The rules inside the first `@media <query> {` block of a sheet. */
+  const media = (query: string, sheet: string) => {
+    const at = sheet.indexOf(`@media ${query} {`);
+    expect(at).toBeGreaterThan(-1);
+    return sheet.slice(at, sheet.indexOf('\n}\n', at));
+  };
+  const PHONE = '(max-width: 760px), (max-height: 500px)';
+
+  it('the page has no desktop minimum width; the table takes the visible window', () => {
+    expect(rule('body', baseCss)).toMatch(/min-width:\s*320px/);
+    expect(rule('.tscreen', tableCss)).toMatch(/height:\s*calc\(100dvh - var\(--topbar-h\)\)/);
+  });
+
+  it('a phone hides the top bar at a table, whose header leads back; the table fills the window', () => {
+    const phone = media(PHONE, tableCss);
+    expect(phone).toMatch(/\.topbar\.topbar--table \{\s*display:\s*none/);
+    expect(phone).toMatch(/\.tbar__back \{\s*display:\s*inline-flex/);
+    expect(phone).toMatch(/height:\s*100dvh/);
+  });
+
+  it('below 1200 px the side panel opens over the table', () => {
+    const narrow = media('(max-width: 1199px)', tableCss);
+    expect(narrow).toMatch(/\.tbar__panel \{\s*display:\s*inline-flex/);
+    expect(narrow).toMatch(/\.tside\.tside--open \{\s*display:\s*flex;\s*position:\s*absolute/);
+  });
+
+  it('dialogs rise from the bottom across the width; text fields do not make iOS zoom', () => {
+    const phone = media(PHONE, kitCss);
+    expect(phone).toMatch(/\.dialog-backdrop \{\s*padding:\s*0;\s*place-items:\s*end stretch/);
+    expect(media('(hover: none) and (pointer: coarse)', kitCss)).toMatch(/font-size:\s*16px/);
+    // no tooltip left standing over a tapped control
+    expect(media('(hover: none)', kitCss)).toMatch(/\.tip__bubble \{\s*display:\s*none/);
+  });
+
+  // Regression (2026-12-06): a switch's hidden checkbox in the seat controls' sideways-scrolling row
+  // stuck out of the page, which then scrolled sideways on an iPhone SE.
+  it('a switch holds its hidden checkbox', () => {
+    expect(rule('.switch', kitCss)).toMatch(/position:\s*relative/);
+  });
+
+  // Regression (2026-12-06): on a phone the status under the board ran to three lines and a progress
+  // bar and covered the player's own cards; a side pot's name wrapped onto a seat.
+  it("the compact table's status is one line; pots never wrap", () => {
+    const main = rule('.scene--compact .status__main', tableCss);
+    expect(main).toMatch(/height:\s*16px/);
+    expect(main).toMatch(/overflow:\s*hidden/);
+    expect(rule('.scene--compact .status .progress', tableCss)).toMatch(/position:\s*absolute/);
+    expect(rule('.scene--compact .center', tableCss)).toMatch(/width:\s*max-content/);
+    expect(rule('.scene--compact .pot', tableCss)).toMatch(/white-space:\s*nowrap/);
+    expect(rule('.scene--compact .pots:has(.pot + .pot) .chipstack', tableCss)).toMatch(/display:\s*none/);
+  });
+
+  it('one column below 900 px; the table list turns into cards in a narrow panel', () => {
+    expect(media('(max-width: 899px)', css)).toMatch(/\.lobby \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    const at = css.indexOf('@container (max-width: 600px) {');
+    expect(at).toBeGreaterThan(-1);
+    expect(css.slice(at)).toMatch(/\.tlist thead \{\s*display:\s*none/);
+  });
+});

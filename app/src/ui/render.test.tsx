@@ -507,6 +507,21 @@ describe.each(['en', 'ru'] as const)('table window (%s)', (lang) => {
     }
   });
 
+  it('the table header leads back to the lobby and opens the side panel over a narrow table (CLIENT §6)', () => {
+    const port = new MockPort();
+    port.commands.openTable(7n, 0);
+    const html = render(lang, <TableScreen tableId={7n} frame={0} />, port);
+    noPlaceholders(html);
+    expect(html).toMatch(/<a[^>]*href="#\/lobby"[^>]*data-testid="table-back"/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="tside"[^>]*data-testid="table-panel"/);
+    expect(html).toContain(lang === 'en' ? 'Chat, hand log, history and table' : 'Чат, ход раздачи, история и стол');
+    expect(html).toContain('class="tside" id="tside"');
+    // The table's own window has no lobby to lead back to.
+    expect(render(lang, <TableScreen tableId={7n} frame={0} windowed />, port)).not.toContain('data-testid="table-back"');
+    const s = port.getState().table!;
+    expect(render(lang, <SidePanel s={s} open />, port)).toContain('class="tside tside--open"');
+  });
+
   it('after leaving, the window says the money is back and that it closes', () => {
     const html = render(lang, <LeftTableDialog onStay={() => {}} />);
     noPlaceholders(html);

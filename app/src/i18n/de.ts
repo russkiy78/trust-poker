@@ -369,6 +369,7 @@ export const de: Dict = {
   'table.topUp.submit': 'Aufstocken',
   'table.log': 'Handprotokoll',
   'table.info': 'Tisch',
+  'table.panel': 'Chat, Handprotokoll, Verlauf und Tisch',
   'table.info.blinds': 'Blinds',
   'table.info.buyin': 'Buy-in',
   'table.info.bond': 'Kaution',

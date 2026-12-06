@@ -18,7 +18,8 @@ import { navigate, type Route } from '../app/router';
 import { Page } from '../app/Shell';
 import { useApp } from '../app/store';
 import { Icon } from '../kit/Icon';
-import { CopyButton, Identicon, Seg } from '../kit/kit';
+import { CopyButton, Dialog, Identicon, Seg } from '../kit/kit';
+import { NARROW, useMedia } from '../kit/media';
 import { PlayerName, useLabel, useNameOf } from '../names';
 import { usePrefs } from '../prefs';
 import { clock } from '../../port/clock';
@@ -58,6 +59,13 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
   const [botsFilter, setBotsFilter] = useState<RulesFilter>('all');
   const [chatFilter, setChatFilter] = useState<RulesFilter>('all');
   const [sel, setSel] = useState<bigint | null>(invite?.tableId ?? null);
+  // One column (a phone): the selected table's details open as a sheet over the list (CLIENT.md §6).
+  const narrow = useMedia(NARROW);
+  const [sheet, setSheet] = useState(false);
+  const pick = (id: bigint) => {
+    setSel(id);
+    setSheet(true);
+  };
   const [inviteText, setInviteText] = useState('');
 
   useEffect(() => {
@@ -201,7 +209,7 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                   const st = stateLabel(t, x);
                   const role = roleOf(x)!;
                   return (
-                    <button key={String(x.tableId)} className="pcardrow" aria-pressed={selected?.tableId === x.tableId} onClick={() => setSel(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })} data-testid={`private-row-${x.tableId}`}>
+                    <button key={String(x.tableId)} className="pcardrow" aria-pressed={selected?.tableId === x.tableId} onClick={() => pick(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })} data-testid={`private-row-${x.tableId}`}>
                       <div className="row">
                         <b>{tableName(t, x)}</b>
                         <RulesIcons params={p} />
@@ -290,7 +298,7 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                     // Not seated and a seat is free: "Join" opens the table with the buy-in dialog.
                     const join = mine ? -1 : firstFreeSeat(x);
                     return (
-                      <tr key={String(x.tableId)} aria-selected={selected?.tableId === x.tableId} onClick={() => setSel(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })}>
+                      <tr key={String(x.tableId)} aria-selected={selected?.tableId === x.tableId} onClick={() => pick(x.tableId)} onDoubleClick={() => openTable(x.tableId, { desktop })}>
                         <td>
                           <div className="tname">
                             <span>
@@ -345,13 +353,16 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
             </div>
           </section>
 
-          <PlayersNow me={me} selected={selected?.tableId} onSelect={setSel} />
+          <PlayersNow me={me} selected={selected?.tableId} onSelect={pick} />
         </div>
         <div className="lobby__side">
-          <Preview x={selected} me={me} host={!!selected && isHost(selected)} canShare={!!selected && (isHost(selected) || state.invites.includes(selected.tableId))} />
+          {!narrow && <Preview x={selected} me={me} host={!!selected && isHost(selected)} canShare={!!selected && (isHost(selected) || state.invites.includes(selected.tableId))} />}
           <LobbyChat />
         </div>
       </div>
+      {narrow && sheet && selected && (
+        <Preview x={selected} me={me} host={isHost(selected)} canShare={isHost(selected) || state.invites.includes(selected.tableId)} onClose={() => setSheet(false)} />
+      )}
       {create && setup.complete && <CreateTableDialog onClose={() => navigate('#/lobby')} />}
     </Page>
   );
@@ -488,7 +499,8 @@ function ModeBadge({ mode }: { mode: TableMode }) {
   );
 }
 
-function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: string | undefined; host: boolean; canShare: boolean }) {
+/** The selected table: beside the lists, or with `onClose` a sheet over them (one column). */
+function Preview({ x, me, host, canShare, onClose }: { x: LobbyTable | undefined; me: string | undefined; host: boolean; canShare: boolean; onClose?: () => void }) {
   const { t, fmt } = useI18n();
   const { state, port } = useApp();
   const desktop = state.shell === 'desktop';
@@ -516,23 +528,19 @@ function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: str
   const mineSeat = x.seats.findIndex((s) => s.status !== SeatStatus.Empty && sameAddress(s.owner, me));
   const join = mineSeat >= 0 ? -1 : firstFreeSeat(x);
   const priv = p.isPrivate;
-  return (
-    <aside className="panel preview">
-      <div className="panel__head">
-        <h3>{tableName(t, x)}</h3>
-        {priv ? (
-          <span className="badge badge--gold">
-            <Icon name="lock" size={12} />
-            {t('lobby.inviteOnly')}
-          </span>
-        ) : (
-          <span className="badge">
-            <Icon name="globe" size={12} />
-            {t('lobby.openToAnyone')}
-          </span>
-        )}
-      </div>
-      <div className="panel__body stack">
+  const badge = priv ? (
+    <span className="badge badge--gold">
+      <Icon name="lock" size={12} />
+      {t('lobby.inviteOnly')}
+    </span>
+  ) : (
+    <span className="badge">
+      <Icon name="globe" size={12} />
+      {t('lobby.openToAnyone')}
+    </span>
+  );
+  const body = (
+      <div className={`stack${onClose ? '' : ' panel__body'}`}>
         <div className="minitable">
           <div className="minitable__felt" />
           {Array.from({ length: p.maxSeats }, (_, i) => {
@@ -628,6 +636,22 @@ function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: str
           <Icon name="chevronRight" size={16} />
         </a>
       </div>
+  );
+  if (onClose)
+    return (
+      <Dialog title={tableName(t, x)} subtitle={badge} onClose={onClose} size="narrow">
+        <div className="preview" data-testid="preview-sheet">
+          {body}
+        </div>
+      </Dialog>
+    );
+  return (
+    <aside className="panel preview">
+      <div className="panel__head">
+        <h3>{tableName(t, x)}</h3>
+        {badge}
+      </div>
+      {body}
     </aside>
   );
 }

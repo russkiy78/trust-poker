@@ -76,6 +76,14 @@ export function TableScreen({ tableId, frame, seat, windowed = false }: { tableI
   const { state, port } = useApp();
   const cmd = port.commands;
   const [joinSeat, setJoinSeat] = useState<number | null>(null);
+  // Below 1200 px the side panel (chat, hand log, history, table) opens over the table (CLIENT.md §6).
+  const [panel, setPanel] = useState(false);
+  useEffect(() => {
+    if (!panel) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.dialog') && setPanel(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panel]);
   const setup = useSetupProgress();
   // Taking a seat needs a finished setup: otherwise the connection wizard opens first and leads
   // back here with the seat preselected (CLIENT §4.1).
@@ -148,6 +156,12 @@ export function TableScreen({ tableId, frame, seat, windowed = false }: { tableI
   return (
     <div className={`tscreen${windowed ? ' tscreen--window' : ''}`}>
       <header className="tbar">
+        {/* Phones hide the app's top bar at a table (CLIENT.md §6): this leads back to the lobby. */}
+        {!windowed && (
+          <a className="btn btn--ghost btn--sm btn--icon tbar__back" href="#/lobby" title={t('nav.lobby')} aria-label={t('nav.lobby')} data-testid="table-back">
+            <Icon name="chevronLeft" size={18} />
+          </a>
+        )}
         <div className="tbar__title">
           <h1>{tableTitle(t, s.tableId, p)}</h1>
           <span className="tbar__meta num">
@@ -174,15 +188,28 @@ export function TableScreen({ tableId, frame, seat, windowed = false }: { tableI
           ))}
         </nav>
         <SoundToggle />
+        <button
+          type="button"
+          className={`btn btn--ghost btn--sm btn--icon tbar__panel${panel ? ' tbar__panel--on' : ''}`}
+          title={t('table.panel')}
+          aria-label={t('table.panel')}
+          aria-expanded={panel}
+          aria-controls="tside"
+          onClick={() => setPanel(!panel)}
+          data-testid="table-panel"
+        >
+          <Icon name={panel ? 'x' : 'chat'} size={17} />
+        </button>
         {windowed && <NetworkBadge />}
       </header>
       <div className="tmain">
         <div className="stage">
           <TableScene s={s} onSit={sit} />
         </div>
-        <SidePanel s={s} treasury={state.network.treasury} />
+        {panel && <button type="button" className="tside-backdrop" aria-label={t('common.close')} tabIndex={-1} onClick={() => setPanel(false)} />}
+        <SidePanel s={s} treasury={state.network.treasury} open={panel} />
       </div>
-      <footer className="tfoot">
+      <footer className={`tfoot${s.mySeat !== null ? ' tfoot--seated' : ''}`}>
         <SeatControls s={s} cmd={cmd} onLeave={leave} />
         <ActionBar s={s} onAct={cmd.act} />
       </footer>

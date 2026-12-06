@@ -369,6 +369,7 @@ export const ru: Dict = {
   'table.topUp.submit': 'Пополнить',
   'table.log': 'Ход раздачи',
   'table.info': 'Стол',
+  'table.panel': 'Чат, ход раздачи, история и стол',
   'table.info.blinds': 'Блайнды',
   'table.info.buyin': 'Бай-ин',
   'table.info.bond': 'Залог',

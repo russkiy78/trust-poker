@@ -369,6 +369,7 @@ export const zh: Dict = {
   'table.topUp.submit': '补充',
   'table.log': '本手日志',
   'table.info': '牌桌',
+  'table.panel': '聊天、本手日志、历史和牌桌',
   'table.info.blinds': '盲注',
   'table.info.buyin': '买入',
   'table.info.bond': '保证金',

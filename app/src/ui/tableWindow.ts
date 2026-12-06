@@ -2,13 +2,15 @@
 // Tables open in their own browser window or tab (for multi-tabling): window name
 // `tp-table-<id>`, reused and focused when already open. The table window leads its table's
 // protocol (live/locks.ts); this window keeps running and takes over if that one closes. The
-// desktop shell has a single window: tables switch in-app there. A blocked pop-up also falls back
-// to in-app navigation.
+// desktop shell has a single window: tables switch in-app there. So does a touch device (phone,
+// tablet): its browser freezes a tab in the background, and a table there would miss its deadlines.
+// A blocked pop-up also falls back to in-app navigation.
 //
 // A table window shows only its table, without the app's menu (CLIENT §4: browsing
 // the app inside a table window broke it): any other page opens in the main window, and after the
 // player has left the table the window closes itself.
 import type { Route } from './app/router';
+import { TOUCH, matches } from './kit/media';
 
 const opened = new Map<string, Window>();
 /** Name of the main window when a table window has to open one (the one that opened it is gone). */
@@ -32,11 +34,14 @@ export function staysInTableWindow(route: Route, tableId: bigint): boolean {
   return (route.name === 'table' && route.tableId === tableId) || route.name === 'setup';
 }
 
-/** Opens (or focuses) the table's window; in the desktop shell, or without pop-ups, navigates here. */
-export function openTable(tableId: bigint, opts: { seat?: number; desktop: boolean }): void {
+/**
+ * Opens (or focuses) the table's window; in the desktop shell, on a touch device (`touch`, default:
+ * the window's own pointer) or without pop-ups, navigates here.
+ */
+export function openTable(tableId: bigint, opts: { seat?: number; desktop: boolean; touch?: boolean }): void {
   const hash = tableHash(tableId, opts.seat);
   const name = `tp-table-${tableId}`;
-  if (opts.desktop || typeof window === 'undefined' || window.name === name) {
+  if (opts.desktop || (opts.touch ?? matches(TOUCH)) || typeof window === 'undefined' || window.name === name) {
     location.hash = hash;
     return;
   }

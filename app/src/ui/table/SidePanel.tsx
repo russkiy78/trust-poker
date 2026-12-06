@@ -296,7 +296,8 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
 
 export type SideTab = 'log' | 'history' | 'info' | 'chat';
 
-export function SidePanel({ s, treasury = '', initialTab }: { s: TableSnapshot; treasury?: string; initialTab?: SideTab }) {
+/** `open`: shown over the table in a window too narrow for the panel beside it (TableScreen). */
+export function SidePanel({ s, treasury = '', initialTab, open = false }: { s: TableSnapshot; treasury?: string; initialTab?: SideTab; open?: boolean }) {
   const { t } = useI18n();
   // CLIENT §4.4: at a table with chat on, the chat is the tab that opens first. Watchers read it
   // too; only seated players write (the panel and the TableChat contract).
@@ -310,7 +311,7 @@ export function SidePanel({ s, treasury = '', initialTab }: { s: TableSnapshot; 
   ];
   const shown = tab === 'chat' && !chatOn ? 'log' : tab;
   return (
-    <aside className="tside">
+    <aside className={`tside${open ? ' tside--open' : ''}`} id="tside">
       <div className="tside__tabs" role="tablist">
         {tabs.map((x) => (
           <button key={x.id} role="tab" aria-selected={shown === x.id} onClick={() => setTab(x.id)} data-testid={`side-tab-${x.id}`}>

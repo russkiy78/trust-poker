@@ -6,6 +6,7 @@ import type { MsgKey } from '../../i18n/en';
 import { Icon, type IconName } from '../kit/Icon';
 import { Logo, Tip, useDismiss } from '../kit/kit';
 import { AccountMenu } from './AccountMenu';
+import { NetworkBadge } from './NetworkBadge';
 import { usePrefs } from '../prefs';
 import { useApp } from './store';
 import type { Route } from './router';
@@ -16,16 +17,7 @@ const NAV: { name: Route['name']; key: MsgKey; icon: IconName; href: string }[] 
   { name: 'help', key: 'nav.help', icon: 'help', href: '#/help' },
 ];
 
-export function NetworkBadge() {
-  const { state } = useApp();
-  return (
-    <span className="badge badge--ok net" title={`chain ${state.network.chainId}`}>
-      <span className="dot dot--pulse" />
-      {state.network.name}
-      {state.network.version !== '' && <span data-testid="app-version"> · v{state.network.version}</span>}
-    </span>
-  );
-}
+export { NetworkBadge } from './NetworkBadge';
 
 /**
  * The language menu (top bar, welcome screen, Settings): each language under its own name, the
@@ -96,8 +88,9 @@ export function TopBar({ route }: { route: Route }) {
   const { state } = useApp();
   const a = state.account;
   const active = route.name === 'table' ? 'lobby' : route.name;
+  // A phone hides it at a table, whose own header leads back to the lobby (CLIENT.md §6).
   return (
-    <header className="topbar">
+    <header className={`topbar${route.name === 'table' ? ' topbar--table' : ''}`}>
       <a className="brand" href="#/lobby">
         <Logo size={28} />
         <span>{t('app.name')}</span>
@@ -129,7 +122,7 @@ export function TopBar({ route }: { route: Route }) {
               </a>
             </Tip>
             <Tip text={t('top.wallet')}>
-              <a className="balance" href="#/settings/wallet" data-testid="top-wallet">
+              <a className="balance balance--wallet" href="#/settings/wallet" data-testid="top-wallet">
                 <Icon name="wallet" size={16} />
                 <span className="num">{fmt.chips(a.money)}</span>
               </a>

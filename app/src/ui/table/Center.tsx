@@ -47,7 +47,7 @@ export function winningHands(s: TableSnapshot): Map<number, HandValue> {
   return out;
 }
 
-export function Board({ s, highlight }: { s: TableSnapshot; highlight: HandValue | null }) {
+export function Board({ s, highlight, cardWidth = 64 }: { s: TableSnapshot; highlight: HandValue | null; cardWidth?: number }) {
   const idle = s.hand.state === HandState.Idle;
   const board: readonly CardId[] = idle ? (s.result?.board ?? []) : s.hand.board;
   const revealing = s.hand.state === HandState.Reveal || (s.hand.state === HandState.Runout && s.hand.runoutStep !== 2);
@@ -58,7 +58,7 @@ export function Board({ s, highlight }: { s: TableSnapshot; highlight: HandValue
     return (
       <div className="board board--placeholder" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((i) => (
-          <CardSlot key={i} width={64} />
+          <CardSlot key={i} width={cardWidth} />
         ))}
       </div>
     );
@@ -66,15 +66,15 @@ export function Board({ s, highlight }: { s: TableSnapshot; highlight: HandValue
     <div className="board">
       {[0, 1, 2, 3, 4].map((i) => {
         const c = board[i] ?? 0;
-        if (c > 0) return <PlayingCard key={i} id={c} width={64} highlight={win.has(c)} dim={!!highlight && !win.has(c)} />;
-        if (revealing && i < owed) return <PlayingCard key={i} width={64} className="pcard--reveal" />;
-        return <CardSlot key={i} width={64} />;
+        if (c > 0) return <PlayingCard key={i} id={c} width={cardWidth} highlight={win.has(c)} dim={!!highlight && !win.has(c)} />;
+        if (revealing && i < owed) return <PlayingCard key={i} width={cardWidth} className="pcard--reveal" />;
+        return <CardSlot key={i} width={cardWidth} />;
       })}
     </div>
   );
 }
 
-export function Pots({ s }: { s: TableSnapshot }) {
+export function Pots({ s, chipSize = 18 }: { s: TableSnapshot; chipSize?: number }) {
   const { t, fmt } = useI18n();
   const bb = s.table.params.bigBlind;
   // After a hand the result banner lists the pots; the empty row keeps the board in place.
@@ -98,7 +98,7 @@ export function Pots({ s }: { s: TableSnapshot }) {
     <div className="pots">
       {pots.map((p, i) => (
         <div key={i} className="pot">
-          <ChipStack amount={p.amount} size={18} maxColumns={2} />
+          <ChipStack amount={p.amount} size={chipSize} maxColumns={2} />
           {pots.length > 1 && <span className="pot__label">{i === 0 ? t('table.mainPot') : t('table.sidePot', { n: i })}</span>}
           <span className="num">{fmt.amount(p.amount, bb)}</span>
         </div>

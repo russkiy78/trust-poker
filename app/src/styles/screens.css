@@ -2170,3 +2170,411 @@ button.account {
   margin: 4px 0;
   background: var(--line);
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Narrow windows and phones (CLIENT.md §6). The widths match ui/kit/media.ts: NARROW (< 900 px)
+   puts every page in one column; PHONE (≤ 760 px wide, or ≤ 500 px high: a phone turned sideways)
+   lowers the top bar and tightens the pages.
+   --------------------------------------------------------------------------------------------- */
+.account-menu__net {
+  display: none;
+}
+
+/* Below 1024 px the top bar keeps the logo without the name, and the network moves into the account
+   menu. */
+@media (max-width: 1023px) {
+  .brand > span,
+  .topbar .net {
+    display: none;
+  }
+  .account-menu__net {
+    display: flex;
+    margin-top: 4px;
+    padding: 8px 10px 4px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 899px) {
+  .page__head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .page__head > .row {
+    flex-wrap: wrap;
+  }
+  /* lobby: one column; the selected table's details open as a sheet (LobbyScreen), the chat ends it */
+  .lobby {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lobby__side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .private__head {
+    flex-wrap: wrap;
+  }
+  .private__head > .grow {
+    flex: 1 1 200px;
+  }
+  .invite {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .invite .input {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+  .toolbar__filters {
+    justify-content: flex-start;
+  }
+  /* settings: the section menu runs across the top and scrolls sideways */
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .snav {
+    top: var(--topbar-h);
+    z-index: 5;
+    display: flex;
+    gap: 4px;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 8px var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: rgba(10, 14, 13, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .snav a {
+    flex: none;
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+  .help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* welcome: the hero above the sign-in card */
+  .welcome__main {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+    gap: 28px;
+    padding: 8px var(--gutter) 32px;
+  }
+  .welcome__hero h1 {
+    font-size: clamp(32px, 7vw, 48px);
+  }
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  /* top bar: the logo, the three pages as icons, the game balance, the account and the language */
+  .topbar {
+    gap: 6px;
+    height: var(--topbar-h);
+    padding: 0 10px;
+  }
+  .topbar__right .tip:has(> .balance--wallet),
+  .account .pname,
+  .account > svg:not(.identicon),
+  .topbar .lang-menu__btn > svg:last-child {
+    display: none;
+  }
+  .topnav__link {
+    height: 34px;
+    padding: 0 9px;
+  }
+  .topbar__right {
+    gap: 6px;
+    min-width: 0;
+  }
+  .balance {
+    gap: 5px;
+    padding: 0 8px;
+  }
+  .account {
+    padding: 0 4px;
+  }
+  .lang-menu__btn {
+    padding: 0 8px;
+  }
+  .account-menu__list,
+  .lang-menu__list {
+    max-width: calc(100vw - 20px);
+  }
+
+  .page {
+    padding: 18px var(--gutter) 40px;
+  }
+  .panel__head,
+  .panel__head > .row {
+    flex-wrap: wrap;
+  }
+  .page__head {
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+
+  /* lobby */
+  .stats {
+    flex: 1 1 100%;
+    gap: 8px;
+  }
+  .stat {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .stat b {
+    font-size: 17px;
+  }
+  .stat span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  .page__head > .row > .btn--lg {
+    flex: 1 1 100%;
+  }
+  .private {
+    padding: 14px;
+  }
+  .hide-empty {
+    white-space: normal;
+  }
+
+  /* welcome */
+  .welcome {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+  .welcome__top {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px var(--gutter);
+  }
+  .welcome__top > b {
+    white-space: nowrap;
+  }
+  .welcome__lead {
+    font-size: 16px;
+  }
+  .features {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 22px;
+  }
+  .feature {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 10px;
+    padding: 10px 12px;
+  }
+  .feature svg {
+    grid-row: span 2;
+  }
+  .feature b {
+    margin: 0;
+  }
+  .fan--hero {
+    left: 50%;
+    height: 100px;
+    margin-bottom: 18px;
+  }
+  .auth {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .auth__opt {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 12px;
+  }
+  .auth__icon {
+    width: 38px;
+    height: 38px;
+  }
+  .welcome__foot {
+    flex-wrap: wrap;
+    text-align: center;
+  }
+
+  /* connection wizard: the step bar keeps its segments, only the current step is named */
+  .wiz-head h1 {
+    margin-bottom: 12px;
+    font-size: 21px;
+  }
+  .wiz-bar {
+    gap: 4px;
+  }
+  /* The heading above names the step. */
+  .wiz-bar__name {
+    display: none;
+  }
+  .wiz-card {
+    gap: 14px;
+    padding: 16px 14px;
+  }
+  .wiz-step__head {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .wiz-step__head > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+  .wiz-step__icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .wiz-step__head h2 {
+    font-size: 18px;
+  }
+  .wiz-box {
+    padding: 12px;
+  }
+  .wiz-kv__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .wiz-nav {
+    flex-wrap: wrap;
+  }
+  .wiz-nav .btn--primary {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .wiz-budget {
+    max-width: none;
+  }
+
+  /* create table and other forms */
+  .form-grid,
+  .form-grid--3,
+  .choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toggle-row {
+    padding: 12px;
+  }
+
+  /* settings */
+  /* An endpoint: the URL across the row, its latency, order and switch on a line below it */
+  .rpc {
+    grid-template-columns: 24px auto auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .rpc__n {
+    grid-row: span 2;
+  }
+  .rpc__url {
+    grid-column: 2 / -1;
+  }
+  .rpc > :last-child {
+    justify-self: end;
+  }
+  .session__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pref {
+    flex-wrap: wrap;
+  }
+  .name-field__row .input {
+    max-width: none;
+  }
+
+  /* help */
+  .pub {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .article__body {
+    padding-top: 6px;
+    padding-bottom: 16px;
+  }
+
+  /* hand history */
+  .hstreets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shown {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* wallet */
+  .wallet-hero__amount {
+    font-size: 26px;
+  }
+  .wallet-seats {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* The table list as cards (its panel narrower than its columns): the name, then blinds, players and
+   buy-in, then mode and status; the button on the right. */
+@container (max-width: 600px) {
+  .tlist,
+  .tlist tbody {
+    display: block;
+  }
+  .tlist thead {
+    display: none;
+  }
+  .tlist tbody tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name name name go'
+      'stakes players buyin go'
+      'mode state state go';
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tlist tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .tlist td,
+  .tlist td:first-child {
+    padding: 0;
+    border: 0;
+  }
+  .tlist td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .tlist td:nth-child(1) {
+    grid-area: name;
+  }
+  .tlist td:nth-child(2) {
+    grid-area: stakes;
+  }
+  .tlist td:nth-child(3) {
+    grid-area: players;
+  }
+  .tlist td:nth-child(4) {
+    grid-area: buyin;
+  }
+  .tlist td:nth-child(5) {
+    grid-area: mode;
+  }
+  .tlist td:nth-child(6) {
+    grid-area: state;
+  }
+  .tlist td:nth-child(7) {
+    grid-area: go;
+  }
+  .tname {
+    white-space: normal;
+  }
+  .tname small {
+    display: inline;
+    margin-left: 6px;
+  }
+}

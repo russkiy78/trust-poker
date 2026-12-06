@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TABLE_CHAT_REACTIONS } from '@trust-poker/core';
 import type { TableChatLine, TableSnapshot } from '../../model/snapshot';
-import { seatGeometry } from './geometry';
+import { seatGeometry, type TableShape } from './geometry';
 
 /** How long a bubble stays: a message is read, a reaction is glanced at. */
 export const BUBBLE_MS = { text: 8000, reaction: 5000 } as const;
@@ -45,13 +45,13 @@ export function useChatBubbles(lines: readonly TableChatLine[] | undefined): Rea
   return shown;
 }
 
-export function ChatBubbles({ s, anchor }: { s: TableSnapshot; anchor: number }) {
+export function ChatBubbles({ s, anchor, shape = 'wide', edge = 0 }: { s: TableSnapshot; anchor: number; shape?: TableShape; edge?: number }) {
   const shown = useChatBubbles(s.chat);
   if (shown.size === 0) return null;
   return (
     <>
       {[...shown.values()].map((l) => {
-        const g = seatGeometry(l.seat, anchor, s.table.params.maxSeats);
+        const g = seatGeometry(l.seat, anchor, s.table.params.maxSeats, shape, edge);
         // Toward the table's middle: seats on the right side get the bubble on their left.
         const toLeft = g.side === 'right';
         return (

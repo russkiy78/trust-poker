@@ -368,6 +368,7 @@ export const en = {
   'table.topUp.submit': 'Top up',
   'table.log': 'Hand log',
   'table.info': 'Table',
+  'table.panel': 'Chat, hand log, history and table',
   'table.info.blinds': 'Blinds',
   'table.info.buyin': 'Buy-in',
   'table.info.bond': 'Bond',

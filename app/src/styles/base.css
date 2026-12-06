@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: UNLICENSED */
-/* Design tokens and base styles (docs/CLIENT.md §6: dark theme, green felt, sans-serif, ≥ 1024 px). */
+/* Design tokens and base styles (docs/CLIENT.md §6: dark theme, green felt, sans-serif, every window from a phone up). */
 
 :root {
   color-scheme: dark;
@@ -57,6 +57,16 @@
      side column (the lobby's details, the history's hand list) that grows with the window. */
   --gutter: clamp(20px, 2vw, 32px);
   --aside: clamp(260px, 24vw, 440px);
+  /* The app's top bar; the table screen takes the rest of the window. */
+  --topbar-h: 56px;
+}
+
+/* Phones (CLIENT.md §6; ui/kit/media.ts PHONE): a narrower side margin and a lower top bar. */
+@media (max-width: 760px), (max-height: 500px) {
+  :root {
+    --gutter: 14px;
+    --topbar-h: 48px;
+  }
 }
 
 [data-deck='four'] {
@@ -78,7 +88,7 @@ body,
 
 body {
   margin: 0;
-  min-width: 1024px;
+  min-width: 320px;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -87,6 +97,10 @@ body {
   font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* A phone turned sideways keeps the type size instead of enlarging it. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1,

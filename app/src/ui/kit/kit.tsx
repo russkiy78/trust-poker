@@ -18,19 +18,22 @@ export function Tip({ text, kbd, wrap, children }: { text: ReactNode; kbd?: stri
   );
 }
 
-/** While `open`, Escape or a mouse press outside `ref` calls `close` (header menus). */
+/**
+ * While `open`, Escape or a press outside `ref` calls `close` (header menus). A pointer press, not a
+ * mouse press: iOS sends no mouse events for a tap on something that is not clickable.
+ */
 export function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
     if (!open) return;
-    const on = (e: MouseEvent | KeyboardEvent) => {
+    const on = (e: PointerEvent | KeyboardEvent) => {
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) latest.current();
     };
-    document.addEventListener('mousedown', on);
+    document.addEventListener('pointerdown', on);
     document.addEventListener('keydown', on);
     return () => {
-      document.removeEventListener('mousedown', on);
+      document.removeEventListener('pointerdown', on);
       document.removeEventListener('keydown', on);
     };
   }, [open, ref]);
@@ -99,8 +102,15 @@ export function Dialog({
     ref.current?.focus();
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // A press that starts and ends on the backdrop closes: not a text selection that ends there, and
+  // on a touch screen not a tap whose click would land on what lies under a dialog closed sooner.
+  const downOnBackdrop = useRef(false);
   return (
-    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="dialog-backdrop"
+      onPointerDown={(e) => (downOnBackdrop.current = e.target === e.currentTarget)}
+      onClick={(e) => downOnBackdrop.current && e.target === e.currentTarget && onClose()}
+    >
       <div className={`dialog${size ? ` dialog--${size}` : ''}`} role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
         <div className="dialog__head">
           <div>

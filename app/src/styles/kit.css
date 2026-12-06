@@ -244,6 +244,8 @@
 
 /* switch */
 .switch {
+  /* Holds its hidden checkbox: in a box that scrolls sideways it must not stick out of the page. */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -552,4 +554,79 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+/* Touch devices (CLIENT.md §6): no hover, so no tooltips (a tap would leave one standing over the
+   control); text fields at 16 px, below which iOS zooms the page when one gets focus. */
+@media (hover: none) {
+  .tip__bubble {
+    display: none;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .input,
+  .select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Phones (ui/kit/media.ts PHONE): dialogs rise from the bottom edge across the full width, toasts
+   span the window. */
+@media (max-width: 760px), (max-height: 500px) {
+  /* A label longer than the width (some languages) wraps inside its button. */
+  .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 38px;
+    padding-block: 4px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  .btn--sm {
+    min-height: 30px;
+  }
+  .btn--lg {
+    min-height: 48px;
+  }
+  .btn--icon {
+    min-height: 34px;
+  }
+  .panel__head {
+    padding: 14px 14px;
+  }
+  .panel__body {
+    padding: 14px 14px;
+  }
+  .dialog-backdrop {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .dialog,
+  .dialog--wide,
+  .dialog--narrow {
+    width: 100%;
+    max-height: calc(100dvh - 16px);
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+  }
+  .dialog__head {
+    padding: 16px 16px 10px;
+  }
+  .dialog__body {
+    padding: 4px 16px 16px;
+  }
+  .dialog__foot {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .toast {
+    min-width: 0;
+    max-width: none;
+  }
 }

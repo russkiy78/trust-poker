@@ -5,7 +5,9 @@
   display: grid;
   grid-template-rows: auto 1fr auto;
   grid-template-columns: minmax(0, 1fr);
-  height: calc(100vh - 56px);
+  height: calc(100vh - var(--topbar-h));
+  /* The visible window on a phone, whose browser bars come and go. */
+  height: calc(100dvh - var(--topbar-h));
   min-height: 640px;
   background:
     radial-gradient(1200px 600px at 50% 40%, rgba(30, 138, 85, 0.1), transparent 70%),
@@ -74,6 +76,7 @@
 
 /* main area */
 .tmain {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(312px, 22vw, 400px);
   min-height: 0;
@@ -81,6 +84,17 @@
 /* A table's own window has no app menu above it (CLIENT §4). */
 .tscreen--window {
   height: 100vh;
+  height: 100dvh;
+}
+/* Back to the lobby (phones, which hide the top bar at a table) and the side panel's button (below
+   1200 px, where the panel opens over the table): see the media rules at the end. */
+.tbar__back,
+.tbar__panel,
+.tside-backdrop {
+  display: none;
+}
+.tbar__panel--on {
+  --b-fg: var(--gold);
 }
 .tscreen--window .tbar .net {
   flex: none;
@@ -1160,13 +1174,40 @@ button.seat-empty:hover {
   gap: 8px;
 }
 
-/* Below 1200 px the side panel is hidden so the table keeps its proportions (CLIENT.md §6: ≥ 1024 px). */
+/* Below 1200 px the side panel is hidden so the table keeps its proportions; its button in the
+   header opens it over the table, the action bar below stays free (CLIENT.md §6). */
 @media (max-width: 1199px) {
   .tmain {
     grid-template-columns: minmax(0, 1fr);
   }
   .tside {
     display: none;
+  }
+  .tbar__panel {
+    display: inline-flex;
+    flex: none;
+  }
+  .tside.tside--open {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(400px, 100%);
+    background: var(--bg-2);
+    box-shadow: -20px 0 50px rgba(0, 0, 0, 0.5);
+    animation: tside-in 0.18s ease-out;
+  }
+  .tside-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    border: 0;
+    padding: 0;
+    background: rgba(3, 6, 5, 0.45);
+    cursor: default;
   }
   .rail-step {
     padding: 0 6px;
@@ -1241,4 +1282,591 @@ button.seat-empty:hover {
 }
 .stayon--calm svg {
   color: var(--blue);
+}
+@keyframes tside-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* Compact table (geometry.ts sceneLayout: a phone, or a stage under 700 × 420 px): smaller seats,
+   cards, chips and type, so that nine seats and the board fit a phone's width. */
+.scene--compact {
+  inset: 8px 6px 4px;
+}
+.scene--compact .felt {
+  box-shadow:
+    0 0 0 8px var(--rail-2),
+    0 0 0 9px rgba(233, 191, 91, 0.22),
+    0 0 0 15px var(--rail-1),
+    0 0 0 16px rgba(0, 0, 0, 0.5),
+    0 16px 36px 10px rgba(0, 0, 0, 0.5),
+    inset 0 0 50px rgba(0, 0, 0, 0.45);
+}
+.scene--compact .felt::before {
+  inset: 12px;
+}
+/* As wide as the pots: placed at 50 %, the centre would otherwise get half the stage and wrap the
+   pots' names. */
+.scene--compact .center {
+  width: max-content;
+  gap: 6px;
+}
+.scene--compact .center__below {
+  top: calc(100% + 6px);
+  gap: 6px;
+  /* As wide as its text up to the stage: the pill and the banner wrap instead of running off it. */
+  width: max-content;
+  max-width: min(330px, 92vw);
+}
+.scene--compact .board {
+  gap: 4px;
+}
+.scene--compact .pcard-slot {
+  border-radius: 6px;
+  border-width: 1.5px;
+}
+.scene--compact .pcard--hi {
+  transform: translateY(-4px);
+}
+.scene--compact .pots {
+  height: 22px;
+  gap: 8px;
+}
+.scene--compact .pot {
+  flex: none;
+  gap: 5px;
+  padding: 2px 9px 2px 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* Several pots: names and amounts without chips, about as wide as the board. */
+.scene--compact .pots:has(.pot + .pot) .chipstack {
+  display: none;
+}
+.scene--compact .pots:has(.pot + .pot) .pot {
+  padding-left: 9px;
+}
+.scene--compact .pot__label,
+.scene--compact .total-pot {
+  font-size: 10.5px;
+}
+.scene--compact .bet {
+  gap: 3px;
+}
+.scene--compact .bet__amt {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.scene--compact .dealer {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+.scene--compact .seat {
+  width: 100px;
+  height: 38px;
+}
+.scene--compact .seat__body {
+  gap: 6px;
+  padding: 0 7px 0 3px;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.5);
+}
+.scene--compact .seat__avatar,
+.scene--compact .seat__avatar .identicon {
+  width: 30px;
+  height: 30px;
+}
+.scene--compact .seat__mark {
+  width: 15px;
+  height: 15px;
+}
+.scene--compact .seat__name {
+  gap: 3px;
+  font-size: 10.5px;
+}
+/* SB and BB leave the name its width: a small tag on the avatar's lower left. */
+.scene--compact .seat__pos {
+  position: absolute;
+  left: 0;
+  bottom: -5px;
+  z-index: 2;
+}
+.scene--compact .seat__stack {
+  font-size: 13px;
+}
+.scene--compact .pos {
+  height: 13px;
+  padding: 0 3px;
+  font-size: 8.5px;
+  line-height: 13px;
+}
+.scene--compact .seat__cards {
+  bottom: calc(100% - 16px);
+}
+.scene--compact .seat--mine .seat__cards {
+  bottom: calc(100% - 12px);
+  gap: 2px;
+}
+.scene--compact .seat--bottom .seat__dealer,
+.scene--compact .seat--top .seat__dealer {
+  right: -8px;
+}
+.scene--compact .seat--bottom .seat__dealer {
+  top: -10px;
+}
+.scene--compact .seat--top .seat__dealer {
+  bottom: -10px;
+}
+.scene--compact .seat--left .seat__dealer {
+  right: -9px;
+  top: -9px;
+}
+.scene--compact .seat--right .seat__dealer {
+  left: -9px;
+  top: -9px;
+}
+.scene--compact .seat__timer {
+  left: 14px;
+  right: 14px;
+  bottom: -5px;
+  height: 3px;
+}
+.scene--compact .seat__clock {
+  top: -8px;
+  right: -6px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+.scene--compact .seat__tags {
+  top: calc(100% + 4px);
+  width: 150px;
+  gap: 3px;
+}
+/* A seat at the stage's edge: its tags run toward the middle, not off the stage. */
+.scene--compact .seat--left .seat__tags {
+  left: 0;
+  transform: none;
+  justify-content: flex-start;
+}
+.scene--compact .seat--right .seat__tags {
+  left: auto;
+  right: 0;
+  transform: none;
+  justify-content: flex-end;
+}
+.scene--compact .tag {
+  height: 17px;
+  padding: 0 6px;
+  font-size: 10px;
+  line-height: 17px;
+}
+.scene--compact .tag--win {
+  font-size: 10.5px;
+}
+.scene--compact .seat-empty {
+  width: 76px;
+  height: 32px;
+  font-size: 11px;
+}
+.scene--compact .banner {
+  min-width: 0;
+  max-width: none;
+  padding: 8px 14px 10px;
+  border-radius: 13px;
+}
+.scene--compact .banner__title {
+  font-size: 16px;
+}
+.scene--compact .banner__sub,
+.scene--compact .banner__lines {
+  font-size: 11.5px;
+}
+.scene--compact .banner__lines {
+  margin-top: 5px;
+  gap: 2px;
+}
+.scene--compact .chat-bubble {
+  max-width: 150px;
+  padding: 4px 9px;
+  font-size: 12px;
+  transform: translate(52px, calc(-100% - 4px));
+}
+.scene--compact .chat-bubble--left {
+  transform: translate(calc(-100% - 52px), calc(-100% - 4px));
+}
+.scene--compact .chat-bubble--reaction {
+  font-size: 20px;
+}
+
+/* Compact table: the status is one line that keeps to the middle (on the tall table between the side
+   seats, whose plates hold no text at their inner ends), so that it never reaches the player's own
+   cards: the title, the details cut short, the deadline's time; the progress a thin line along its
+   foot. Details with no room for a few letters wrap onto a second line, which is cut off. After a fold
+   the line names the hand's step: the action bar says to stay online. */
+.scene--compact .status {
+  position: relative;
+  gap: 8px;
+  max-width: calc(var(--stage-w, 390px) * 0.56);
+  padding: 6px 10px;
+  border-radius: 11px;
+}
+.scene--compact .status__main {
+  flex: 1 1 0;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+}
+.scene--compact .status__title {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+}
+.scene--compact .status__title > * {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.scene--compact .status__sub {
+  display: block;
+  flex: 1 1 0;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.scene--compact .status__sub > span + span {
+  margin-left: 6px;
+}
+.scene--compact .status__kicker,
+.scene--compact .status__why,
+.scene--compact .status--folded .status__title + .status__sub {
+  display: none;
+}
+.scene--compact .status--folded {
+  width: auto;
+  white-space: nowrap;
+}
+.scene--compact .status__deadline {
+  padding-left: 6px;
+  font-size: 0;
+}
+.scene--compact .status__deadline b {
+  font-size: 13px;
+}
+.scene--compact .status .progress {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  width: auto;
+  height: 3px;
+}
+
+/* Tall table (a phone held upright): the felt stands upright, the board a little above the middle
+   (geometry.ts TALL_CENTER), clear of the player's own cards. */
+.scene--tall .felt {
+  left: 12%;
+  right: 12%;
+  top: 9%;
+  bottom: 11%;
+}
+.scene--tall .center {
+  top: 40%;
+}
+/* A low stage (a phone sideways): the board a little higher, the status below it and the player's own
+   bet clear of the player's own cards. */
+.scene--wide.scene--compact .center {
+  top: 41%;
+}
+.scene--wide.scene--compact .bet--mine {
+  margin-top: -8px;
+}
+
+/* Touch devices: no keyboard shortcuts on the action buttons. */
+@media (hover: none) {
+  .abtn .kbd {
+    display: none;
+  }
+}
+
+/* Below 1024 px and on phones: the seat's switches and buttons, then the action bar with buttons
+   across the width, stand under the table; the header drops the rule badges and the hand number. */
+@media (max-width: 1023px), (max-height: 500px) {
+  .tbar > .rules-badges,
+  .tbar > .tbar__meta {
+    display: none;
+  }
+  .tfoot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    height: auto;
+    padding: 8px 10px 10px;
+  }
+  .seatctl {
+    min-width: 0;
+    gap: 6px;
+  }
+  .seatctl__row {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .seatctl .units-toggle {
+    margin-left: 0;
+  }
+  .seatctl .switch {
+    font-size: 12.5px;
+  }
+  .seatctl .btn--sm {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .window-note {
+    margin: 0;
+  }
+  /* The action bar keeps one height whatever it shows (turn, pre-actions, waiting), so the table
+     above never jumps when the player's turn comes. */
+  .actions {
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .tfoot--seated .actions {
+    min-height: 168px;
+  }
+  .actions > .row {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .actions__row {
+    gap: 6px;
+  }
+  .actions__row > .tip {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .abtn {
+    width: 100%;
+    min-width: 0;
+    height: 52px;
+    padding: 0 6px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .abtn__amt {
+    font-size: 12px;
+  }
+  .raise {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 10px;
+  }
+  .raise__presets {
+    flex: 1 1 100%;
+    gap: 4px;
+  }
+  .raise__presets > .tip {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .raise__presets .btn {
+    width: 100%;
+    padding: 0 4px;
+  }
+  .raise__slider {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 30px;
+  }
+  .raise__input {
+    width: 96px;
+    height: 34px;
+  }
+  .actions__wait {
+    height: 48px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .actions__wait--slim {
+    height: 36px;
+  }
+  .pre__opt {
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    gap: 6px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .stayon {
+    max-width: none;
+    padding: 9px 12px;
+    font-size: 12.5px;
+  }
+}
+
+/* Phones (ui/kit/media.ts PHONE): the table takes the whole window. Its header (back to the lobby,
+   the table, the hand's current step, sound, side panel) replaces the app's top bar. */
+@media (max-width: 760px), (max-height: 500px) {
+  .topbar.topbar--table {
+    display: none;
+  }
+  .tscreen {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .tbar {
+    gap: 6px;
+    padding: 5px 8px;
+  }
+  .tbar__back {
+    display: inline-flex;
+    flex: none;
+  }
+  .tbar__title {
+    min-width: 0;
+    gap: 6px;
+  }
+  .tbar__title h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 15px;
+  }
+  .tbar__meta {
+    font-size: 12px;
+  }
+  .tbar > .badge,
+  .tbar > .rules-badges,
+  .tbar > .tbar__meta,
+  .tscreen--window .tbar .net {
+    display: none;
+  }
+  .rail-steps {
+    flex: none;
+    margin: 0 0 0 auto;
+  }
+  .rail-step:not(.rail-step--now),
+  .rail-sep {
+    display: none;
+  }
+  .rail-step--now {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .sound-toggle {
+    width: 32px;
+    height: 32px;
+  }
+  .rail-steps:not(:has(.rail-step--now)) + .sound-toggle {
+    margin-left: auto;
+  }
+
+}
+
+/* A phone held upright: every pixel of height goes to the table. The seat's buttons and switches
+   share one line (scrolling sideways when a language needs more), Top up and Leave first; the action
+   bar's reserved height fits the turn with its raise row. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .seatctl {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin: 0 -10px;
+    padding: 0 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .seatctl::-webkit-scrollbar {
+    display: none;
+  }
+  .seatctl__row {
+    display: contents;
+  }
+  .seatctl > .seatctl__row:last-child > * {
+    order: -1;
+  }
+  .seatctl > *,
+  .seatctl__row > * {
+    flex: none;
+  }
+  .seatctl .switch,
+  .window-note {
+    white-space: nowrap;
+  }
+  .tfoot {
+    gap: 6px;
+    padding: 6px 10px 8px;
+  }
+  .actions {
+    gap: 4px;
+  }
+  .tfoot--seated .actions {
+    min-height: 142px;
+  }
+  .abtn {
+    height: 46px;
+  }
+  .raise {
+    gap: 4px;
+    padding: 4px;
+  }
+  .raise__presets .btn {
+    height: 28px;
+  }
+  .raise__slider {
+    height: 26px;
+  }
+  .raise__input {
+    height: 30px;
+  }
+  .actions__wait {
+    height: 44px;
+  }
+  .pre__opt {
+    height: 44px;
+  }
+}
+
+/* A phone turned sideways: the actions stand right of the table, which keeps the window's height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tscreen {
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 36vw, 330px);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .tbar {
+    grid-column: 1 / -1;
+  }
+  .tmain {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .tfoot {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: space-between;
+    overflow-y: auto;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .tfoot--seated .actions {
+    min-height: 0;
+  }
+  .abtn {
+    height: 46px;
+  }
 }
