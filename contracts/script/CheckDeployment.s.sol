@@ -20,6 +20,7 @@ import {TestG1} from "../test/utils/TestG1.sol";
 import {
     Point,
     KeyProof,
+    KeyEscrow,
     TableParams,
     TableView,
     HandView,
@@ -258,9 +259,12 @@ contract CheckDeployment is DeployBase {
             KeyProof(abi.decode(sx.readBytes(".key.proof.R"), (Point)), sx.readUint(".key.proof.z"));
         Point memory pk = abi.decode(sx.readBytes(".key.pk"), (Point));
         bytes32 kctx = sx.readBytes32(".key.ctx");
-        _require(SigmaVerifier(rec.sigma).verifyKey(kctx, pk, kp), "SigmaVerifier rejects the key fixture");
+        Point[] memory none = new Point[](0);
         _require(
-            !SigmaVerifier(rec.sigma).verifyKey(kctx ^ bytes32(uint256(1)), pk, kp),
+            SigmaVerifier(rec.sigma).verifyKey(kctx, pk, kp, none), "SigmaVerifier rejects the key fixture"
+        );
+        _require(
+            !SigmaVerifier(rec.sigma).verifyKey(kctx ^ bytes32(uint256(1)), pk, kp, none),
             "SigmaVerifier: other ctx accepted"
         );
         console2.log("verifiers accept the client fixtures and reject them changed");
@@ -330,7 +334,7 @@ contract CheckDeployment is DeployBase {
             Point memory pk = TestG1.mulG(sk);
             sum = G1.add(sum, pk);
             _as(owners[i], keys[i]);
-            core.submitKey(tid, pk, kp);
+            core.submitKey(tid, pk, _noEscrow(), kp);
             _end();
         }
         h = core.handView(tid);
@@ -349,9 +353,20 @@ contract CheckDeployment is DeployBase {
         if (broadcastSmoke && vm.envOr("SMOKE_MINT", false)) TestDollar(rec.token).mint(owner, value);
         TestDollar(rec.token).approve(rec.bank, value);
         TokenBank(rec.bank).deposit(chips);
-        core.join(tid, uint8(i), buyIn, BotKind.None, "", _noGrant(), "");
+        _end();
+        // The seat key (protocol §4.2) with its `seat`-domain proof, computed outside the broadcast.
+        uint256 encSk = TestG1.scalar(abi.encode("smoke-seat", tid, i));
+        bytes32 ctx =
+            keccak256(abi.encode(Ctx.DOMAIN_SEAT, block.chainid, rec.core, tid, uint64(0), uint8(i), owner));
+        KeyProof memory kp =
+            SigmaProver.proveKey(ctx, encSk, TestG1.scalar(abi.encode("smoke-seat-nonce", ctx)));
+        Point memory encPk = TestG1.mulG(encSk);
+        _as(owner, key);
+        core.join(tid, uint8(i), buyIn, BotKind.None, encPk, kp, "", _noGrant(), "");
         _end();
     }
+
+    function _noEscrow() internal pure returns (KeyEscrow memory e) {}
 
     /// @dev Simulation only: gives `owner` `value` more dollar tokens by writing the token's
     ///      balance slot, or with `MONEY_SHARES_NATIVE=true` (a token that mirrors the native

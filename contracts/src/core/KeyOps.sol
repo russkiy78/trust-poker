@@ -4,24 +4,57 @@ pragma solidity ^0.8.39;
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
 import {ISigmaVerifier} from "../interfaces/ISigmaVerifier.sol";
 import {IShuffleVerifier} from "../interfaces/IShuffleVerifier.sol";
-import {Point, KeyProof} from "../interfaces/ITrustPokerTypes.sol";
+import {Point, KeyProof, KeyEscrow} from "../interfaces/ITrustPokerTypes.sol";
 import {Deps} from "./Types.sol";
 import {G1, PointS} from "./G1.sol";
+import {Escrow} from "./Escrow.sol";
 
-/// @title Keys and shuffle rounds (docs/PROTOCOL.md sections 6.1, 6.2), shared by a hand's own key
-///        generation and shuffle (`CryptoLib`), a new deck (`RedealLib`) and the preparation of the
-///        next hand (`PrepLib`).
+/// @title Keys, escrows and shuffle rounds (docs/PROTOCOL.md sections 6.1, 6.2, 6.13), shared by a
+///        hand's own key generation and shuffle and the preparation of the next hand (`PrepLib`),
+///        a new deck (`RedealLib`) and seat keys (`SeatsLib`).
 /// @notice Internal library. Every point taken from calldata is validated by the verifier call
 ///         that receives it (a `G1MSM`, protocol §2.7) before it is stored or added.
 library KeyOps {
-    /// @notice A key with its key proof (§2.2): `pk ≠ O` and a valid proof for `ctx`.
-    function verifyKey(Deps memory deps, bytes32 ctx, Point calldata pk, KeyProof calldata proof)
-        internal
-        view
-    {
+    /// @notice A key with its key proof (§2.2) and, in a resilient hand of `n` players, its escrow
+    ///         (§6.13): `pk ≠ O`; strict: `escrow` empty; resilient: `A` has `n − 2` entries, `ct`
+    ///         `n − 1`, every `ct < r`, and the commitments validated in the proof's check. The
+    ///         caller picks the proof's domain in `ctx`. Returns the escrow hash (0 for strict).
+    function verifyKey(
+        Deps memory deps,
+        bytes32 ctx,
+        Point calldata pk,
+        KeyEscrow calldata e,
+        KeyProof calldata proof,
+        uint256 n,
+        bool resilient
+    ) internal view returns (bytes32 escrowHash) {
+        Point[] memory extra;
+        if (resilient) {
+            if (e.A.length != n - 2 || e.ct.length != n - 1) revert ITrustPoker.InvalidEscrow();
+            for (uint256 j; j < n - 1; ++j) {
+                // forge-lint: disable-next-line(require-revert-in-loop)
+                if (e.ct[j] >= G1.R) revert ITrustPoker.InvalidEscrow();
+            }
+            extra = e.A;
+            escrowHash = Escrow.hash(pk, e);
+        } else {
+            if (e.A.length != 0 || e.ct.length != 0) revert ITrustPoker.InvalidEscrow();
+        }
+        verifyPlainKey(deps, ctx, pk, proof, extra);
+    }
+
+    /// @notice A key with its key proof (§2.2): `pk ≠ O` and a valid proof for `ctx`; the points of
+    ///         `extra` are validated in the same check.
+    function verifyPlainKey(
+        Deps memory deps,
+        bytes32 ctx,
+        Point calldata pk,
+        KeyProof calldata proof,
+        Point[] memory extra
+    ) internal view {
         if (G1.isZeroCd(pk)) revert ITrustPoker.IdentityKey();
         bool ok;
-        try ISigmaVerifier(deps.sigma).verifyKey(ctx, pk, proof) returns (bool v) {
+        try ISigmaVerifier(deps.sigma).verifyKey(ctx, pk, proof, extra) returns (bool v) {
             ok = v;
         } catch {}
         if (!ok) revert ITrustPoker.InvalidProof();

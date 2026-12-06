@@ -2,8 +2,16 @@
 pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
+import {TestG1} from "../utils/TestG1.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
-import {TableParams, TableView, SessionGrant, BotKind} from "../../src/interfaces/ITrustPokerTypes.sol";
+import {
+    Point,
+    KeyProof,
+    TableParams,
+    TableView,
+    SessionGrant,
+    BotKind
+} from "../../src/interfaces/ITrustPokerTypes.sol";
 
 /// @notice Table profile and bot declaration (protocol §4.1–§4.3): scenarios S21–S27 of
 ///         section 15.6.
@@ -69,9 +77,11 @@ contract TableProfileScenarios is TableHarness {
     function _expectBotJoin(string memory name, uint8 seat, BotKind kind, bytes4 err) internal {
         Player memory p = _player(name);
         bytes memory invite = _tv().inviteSigner == address(0) ? bytes("") : _invite(tid, p.owner);
+        Point memory encPk = TestG1.mulG(p.encSk);
+        KeyProof memory kp = _seatProof(p, seat);
         vm.prank(p.op);
         vm.expectRevert(err);
-        core.join(tid, seat, 500, kind, invite, _noGrant(), "");
+        core.join(tid, seat, 500, kind, encPk, kp, invite, _noGrant(), "");
     }
 
     function _repeat(string memory unit, uint256 n) internal pure returns (string memory out) {
@@ -240,10 +250,12 @@ contract TableProfileScenarios is TableHarness {
     function test_joinEventCarriesBotKind() public {
         _createTable(_profileParams(0, 1, false));
         Player memory p = _player("strong");
+        Point memory encPk = TestG1.mulG(p.encSk);
+        KeyProof memory kp = _seatProof(p, 3);
         vm.expectEmit(true, true, true, true, address(core));
-        emit ITrustPoker.SeatJoined(tid, 3, p.owner, p.op, bytes32(0), 500, BotKind.Strong);
+        emit ITrustPoker.SeatJoined(tid, 3, p.owner, p.op, bytes32(0), 500, BotKind.Strong, encPk);
         vm.prank(p.op);
-        core.join(tid, 3, 500, BotKind.Strong, "", _noGrant(), "");
+        core.join(tid, 3, 500, BotKind.Strong, encPk, kp, "", _noGrant(), "");
     }
 
     /// S25: a vacated bot seat stops counting toward the limit.

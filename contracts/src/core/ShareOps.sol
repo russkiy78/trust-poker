@@ -10,7 +10,7 @@ import {HandOps} from "./HandOps.sol";
 import {G1} from "./G1.sol";
 
 /// @title Decryption-share batches, accumulators and card reveal (docs/ARCHITECTURE.md
-///        sections 5.4, 5.5). Internal library of `CryptoLib`.
+///        sections 5.4, 5.5). Internal library of `CryptoLib`, `RedealLib` and `SettlementLib`.
 /// @notice A batch is one share proof (protocol §2.3) for 1..26 cards. `P` and every `c1` come
 ///         from storage, never from calldata; the verifier's `G1MSM` validates every share `d`
 ///         before it is added to an accumulator.
@@ -24,9 +24,14 @@ library ShareOps {
     /// @dev Largest batch: every used card at 9 seats.
     uint256 internal constant MAX_BATCH = 26;
 
-    /// @notice Working data of one submission: `P = pk_i`; shares go to `acc` as the share of `i`.
+    /// @notice Working data of one submission. Regular shares: `P = pk_i`, the shares go to `acc`
+    ///         as the share of `i`. Recovery shares (`recovery`, section 8.11): `P = λ_i·P_di` for the
+    ///         recovered roster index `d = recovered`; they go to `rec`, and once every helper's is
+    ///         in, their sum goes to `acc` as the share of `d`.
     struct Submission {
         uint8 i; // roster index of the submitter
+        bool recovery; // recovery shares for `recovered`
+        uint8 recovered; // the recovered roster index (recovery shares only)
         uint32 owed; // deck indices that must be covered exactly
         uint32 seen; // deck indices covered so far
         uint256 pos; // next free entry of `cards` / `ds`
@@ -84,7 +89,8 @@ library ShareOps {
         for (uint256 j; j < batch.cards.length; ++j) {
             uint8 idx = batch.cards[j];
             Point memory d = batch.d[j];
-            addShare(t, idx, d, sub.i);
+            if (sub.recovery) _addRecoveryShare(t, idx, d, sub.i, sub.recovered);
+            else addShare(t, idx, d, sub.i);
             sub.cards[sub.pos] = idx;
             sub.ds[sub.pos] = d;
             ++sub.pos;
@@ -98,6 +104,7 @@ library ShareOps {
         c.tag = handId;
         c.mask = 0;
         c.cardId = 0;
+        c.recMask = 0;
     }
 
     /// @notice acc[idx] += d as the share of roster index `i`. The first share of the hand
@@ -108,6 +115,20 @@ library ShareOps {
         if (c.mask == 0) G1.store(c.acc, d);
         else G1.store(c.acc, G1.add(G1.load(c.acc), d));
         c.mask |= HandOps.bit(i);
+    }
+
+    /// @notice rec[idx] += d as the recovery share of helper `j` for the recovered roster index `d`
+    ///         (section 8.11). When every other participant's share is in, `rec = sk_d·c1` is added
+    ///         to `acc` as the share of `d`.
+    function _addRecoveryShare(Table storage t, uint256 idx, Point memory d, uint256 j, uint256 rd) private {
+        CardSlot storage c = t.hand.cards[idx];
+        _touch(t, c);
+        uint16 m = c.recMask;
+        Point memory rec = m == 0 ? d : G1.add(G1.load(c.rec), d);
+        m |= HandOps.bit(j);
+        c.recMask = m;
+        if (m == HandOps.all(t.hand.n) & ~HandOps.bit(rd)) addShare(t, idx, rec, rd);
+        else G1.store(c.rec, rec);
     }
 
     /// @notice M = c2 − acc of a card whose accumulator includes every holder of its deck.

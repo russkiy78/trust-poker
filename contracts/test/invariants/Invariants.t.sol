@@ -9,6 +9,7 @@ import {D0} from "../../src/core/Types.sol";
 import {
     Point,
     TableParams,
+    TableMode,
     SessionGrant,
     HandState,
     RedealStep,
@@ -34,10 +35,17 @@ import {Handler} from "./Handler.sol";
 ///         is taken, once). Checked by the handler during the calls and asserted here through its
 ///         ghost counters: 3, 4, 5, 6, 7, 9, 10 (on every revealed card of a new deck), 12
 ///         (releases go to the owner), 13 (locks by operators), 15 (preparation calls leave the
-///         current hand alone), 16 (the drawn contender), 18 (penalty recipients). Invariant 11 is
-///         covered by test/regression/. `failOne` drives hands into community failures and new
-///         decks on purpose.
+///         current hand alone), 16 (the drawn contender), 18 (penalty recipients), 20 (recovery
+///         obligations). Invariant 11 is covered by test/regression/. `failOne` drives hands into
+///         community failures on purpose: on the resilient table (`InvariantsTest`) a single
+///         offender's seat is recovered and a failure during the recovery starts a new deck; on the
+///         strict table (`InvariantsStrictTest`) every community failure starts a new deck.
 contract InvariantsTest is Test {
+    /// @notice The table's mode (protocol §4.1); `InvariantsStrictTest` overrides it.
+    function _mode() internal pure virtual returns (TableMode) {
+        return TableMode.Resilient;
+    }
+
     TrustPoker internal core;
     PlayChipsBank internal bank;
     Handler internal handler;
@@ -60,6 +68,7 @@ contract InvariantsTest is Test {
         p.minBuyIn = 20; // short stacks: all-ins, busts and side pots happen often
         p.maxBuyIn = 600;
         p.bond = 50; // = P_mid, the smallest bond protocol section 4.1 allows
+        p.mode = _mode();
         SessionGrant memory noGrant;
         tid = core.createTable(p, noGrant, "");
         handler = new Handler(core, bank, tid);
@@ -259,8 +268,8 @@ contract InvariantsTest is Test {
         }
     }
 
-    /// Ghost checks made by the handler during the calls (inv. 3-7, 9, 10, 12, 13, 15, 16, 18; legal
-    /// calls succeed).
+    /// Ghost checks made by the handler during the calls (inv. 3-7, 9, 10, 12, 13, 15, 16, 18, 20;
+    /// legal calls succeed).
     function invariant_handlerGhosts() public view {
         assertEq(handler.violations(), 0, handler.lastViolation());
         assertEq(handler.unexpected(), 0, handler.lastUnexpected());
@@ -277,6 +286,8 @@ contract InvariantsTest is Test {
         emit log_named_uint("showdowns and runouts", handler.showdowns());
         emit log_named_uint("grants", handler.grantCount());
         emit log_named_uint("largest hand (players)", handler.maxN());
+        emit log_named_uint("recoveries started", handler.recoveriesStarted());
+        emit log_named_uint("recovery submissions", handler.recoverySubmissions());
         emit log_named_uint("new decks started", handler.redealsStarted());
         emit log_named_uint("exclusion passes", handler.passesTested());
         emit log_named_uint("designations checked", handler.designationChecks());
@@ -284,5 +295,13 @@ contract InvariantsTest is Test {
         emit log_named_uint("players dealt in by posting", handler.posters());
         emit log_named_uint("penalty pools shared", handler.penaltyShares());
         emit log_named_uint("penalty pools forfeited", handler.penaltyForfeits());
+    }
+}
+
+/// @notice The same invariants on a strict table (protocol §4.1): no escrow, and every community
+///         failure starts a new deck.
+contract InvariantsStrictTest is InvariantsTest {
+    function _mode() internal pure override returns (TableMode) {
+        return TableMode.Strict;
     }
 }

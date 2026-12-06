@@ -12,6 +12,7 @@ import {IBank} from "../../src/interfaces/IBank.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
 import {
     Point,
+    KeyProof,
     HandState,
     Action,
     HandView,
@@ -105,6 +106,7 @@ contract Review2FindingsRegression is TableHarness {
     /// H may still withhold blind: H pays P_mid and a strike, and X and V go on with a new deck
     /// (section 9). The withhold refunds nobody.
     function test_review2_M1_blindWithholdRefundsNobody() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _table3([uint128(500), 500, 500]);
         _dealHand(_deal3("2c3d", "7h2s", "AsAd", "Ah7c9d4sJh"));
         _timeout(); // H: automatic fold, unreleased
@@ -188,8 +190,10 @@ contract Review2FindingsRegression is TableHarness {
         vm.prank(owner);
         vm.expectRevert(ITrustPoker.InvalidConsent.selector);
         core.setOperator(tid, victim.owner, wrong);
+        Point memory victimEnc = TestG1.mulG(victim.encSk);
+        KeyProof memory victimKp = _seatProof(victim, 2);
         vm.prank(victim.owner);
-        core.join(tid, 2, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 2, 500, BotKind.None, victimEnc, victimKp, "", _noGrant(), "");
         assertEq(_seatView(2).owner, victim.owner, "the victim joined");
         // With consent the change goes through.
         (address session, uint256 sessionKey) = makeAddrAndKey("session");
@@ -403,10 +407,13 @@ contract Review2EndOfHandOrder is Test {
         bank.claim();
         vm.prank(bob);
         bank.claim();
+        // The accepting Σ verifier takes any seat key proof.
+        KeyProof memory anyProof;
+        Point memory g = TestG1.G();
         vm.prank(alice);
-        core.join(tid, 0, 500, BotKind.None, "", noGrant, "");
+        core.join(tid, 0, 500, BotKind.None, g, anyProof, "", noGrant, "");
         vm.prank(bob);
-        core.join(tid, 1, 500, BotKind.None, "", noGrant, "");
+        core.join(tid, 1, 500, BotKind.None, g, anyProof, "", noGrant, "");
         core.startHand(tid);
         vm.prank(bob);
         core.leaveTable(tid); // in a hand: deferred to its end

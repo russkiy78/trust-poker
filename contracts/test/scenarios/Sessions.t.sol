@@ -79,8 +79,10 @@ contract SessionScenarios is TableHarness {
         bytes memory sig,
         bytes memory invite
     ) internal {
+        Point memory encPk = TestG1.mulG(p.encSk);
+        KeyProof memory kp = _seatProof(p, seat);
         vm.prank(g.session);
-        core.join(tid, seat, buyIn, BotKind.None, invite, g, sig);
+        core.join(tid, seat, buyIn, BotKind.None, encPk, kp, invite, g, sig);
         p.op = g.session;
         seated[tid][seat] = p;
     }
@@ -93,9 +95,11 @@ contract SessionScenarios is TableHarness {
         bytes memory invite,
         bytes4 err
     ) internal {
+        Point memory encPk = TestG1.mulG(7);
+        KeyProof memory none; // every expected error comes before the key proof
         vm.prank(sender);
         vm.expectRevert(err);
-        core.join(tid, seat, 500, BotKind.None, invite, g, sig);
+        core.join(tid, seat, 500, BotKind.None, encPk, none, invite, g, sig);
     }
 
     /// The core's EIP-712 domain is name "TrustPoker", version "1", chain id, core address, no
@@ -144,8 +148,10 @@ contract SessionScenarios is TableHarness {
         bytes memory garbage = new bytes(65);
         _expectJoin(alice.op, 0, _noGrant(), "", garbage, ITrustPoker.BadInvite.selector);
         bytes memory inv = _invite(inviteKey, tid, alice.owner);
+        Point memory encPk = TestG1.mulG(alice.encSk);
+        KeyProof memory kp = _seatProof(alice, 0);
         vm.prank(alice.op);
-        core.join(tid, 0, 500, BotKind.None, inv, _noGrant(), "");
+        core.join(tid, 0, 500, BotKind.None, encPk, kp, inv, _noGrant(), "");
         assertEq(_seatView(0).owner, alice.owner);
         _checkInvariants();
     }
@@ -185,8 +191,10 @@ contract SessionScenarios is TableHarness {
         core.setInviteSigner(tid, newSigner);
         _expectJoin(alice.op, 0, _noGrant(), "", oldInvite, ITrustPoker.BadInvite.selector);
         bytes memory inv = _invite(newKey, tid, alice.owner);
+        Point memory encPk = TestG1.mulG(alice.encSk);
+        KeyProof memory kp = _seatProof(alice, 0);
         vm.prank(alice.op);
-        core.join(tid, 0, 500, BotKind.None, inv, _noGrant(), "");
+        core.join(tid, 0, 500, BotKind.None, encPk, kp, inv, _noGrant(), "");
         _checkInvariants();
     }
 
@@ -196,7 +204,7 @@ contract SessionScenarios is TableHarness {
     function test_S11_joinWithGrant() public {
         _createTable(_params());
         (address owner, uint256 ownerKey) = makeAddrAndKey("owner");
-        Player memory p = Player(owner, owner);
+        Player memory p = Player(owner, owner, 11);
         vm.prank(owner);
         bank.claim();
         claimers.push(owner);
@@ -218,6 +226,7 @@ contract SessionScenarios is TableHarness {
     function _owner(string memory name) internal returns (Player memory p, uint256 key) {
         (p.owner, key) = makeAddrAndKey(name);
         p.op = p.owner;
+        p.encSk = TestG1.scalar(abi.encode("enc", name));
         vm.prank(p.owner);
         bank.claim();
         claimers.push(p.owner);
@@ -312,10 +321,10 @@ contract SessionScenarios is TableHarness {
         KeyProof memory none;
         vm.prank(session);
         vm.expectRevert(ITrustPoker.NotObligated.selector); // the replaced session is not tied to the seat
-        core.submitKey(tid, pk, none);
+        core.submitKey(tid, pk, _noEscrow(), none);
         vm.prank(p.owner);
         vm.expectRevert(ITrustPoker.NotOperator.selector); // the owner is not the operator
-        core.submitKey(tid, pk, none);
+        core.submitKey(tid, pk, _noEscrow(), none);
         seated[tid][0].op = fresh;
         _submitKey(0);
         _assertState(HandState.Shuffle);
@@ -362,7 +371,7 @@ contract SessionScenarios is TableHarness {
         claimed += bank.CLAIM_AMOUNT();
         address session = makeAddr("session");
         SessionGrant memory g = _grant(address(wallet), session, tid, 1000);
-        _joinWithGrant(Player(address(wallet), session), 0, 500, g, _sign(key, core.grantId(g)), "");
+        _joinWithGrant(Player(address(wallet), session, 5), 0, 500, g, _sign(key, core.grantId(g)), "");
         assertEq(_seatView(0).owner, address(wallet));
         _expectJoin(makeAddr("s2"), 1, g, _sign(key, core.grantId(g)), "", ITrustPoker.InvalidGrant.selector);
         _checkInvariants();

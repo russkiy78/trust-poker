@@ -57,7 +57,8 @@ library ViewLib {
                 leaveRequested: seat.leaveRequested,
                 sitOutNext: seat.sitOutNext,
                 postToEnter: seat.postToEnter,
-                botKind: seat.botKind
+                botKind: seat.botKind,
+                encPk: G1.load(seat.encPk)
             });
         }
     }
@@ -89,6 +90,9 @@ library ViewLib {
         if (h.state == HandState.Runout) v.runoutStep = h.runoutHands ? 2 : 1;
         if (HandOps.phased(h)) v.sharePhase = h.contenderPhase ? 2 : 1;
         v.deckGen = h.deckGen;
+        v.resilient = h.resilient;
+        // `recovered` is set per hand by `startHand`; a table without a hand yet has n = 0.
+        v.recoveredSeat = n == 0 || h.recovered == NONE ? NONE : h.roster[h.recovered];
         v.designatedSeat = NONE;
         if (live && HandOps.phased(h) && h.designate) {
             v.designating = true;
@@ -113,6 +117,7 @@ library ViewLib {
             v.players[i] = HandPlayerView({
                 seat: h.roster[i],
                 pk: G1.load(h.pk[i]),
+                escrowHash: h.resilient && h.keyMask & b != 0 ? h.escrowHash[i] : bytes32(0),
                 contribution: c,
                 streetAmount: live ? h.streetAmount[i] : 0,
                 level: live ? h.level[i] : 0,
@@ -175,12 +180,16 @@ library ViewLib {
         }
         if (s == HandState.Redeal && h.redeal.step != RedealStep.Reencrypt) return _exclusionObligations(h);
         uint16 obliged = s == HandState.KeyGen ? HandOps.all(n) : h.obligedMask;
+        uint16 recObliged = h.recObligedMask;
         // A drawable designated contender owes nothing in phase A (section 6.11).
         if (HandOps.phased(h) && h.designate && !h.contenderPhase) {
             uint8 d = _designated(t, tableId);
-            if (d != NONE) obliged &= ~HandOps.bit(d);
+            if (d != NONE) {
+                obliged &= ~HandOps.bit(d);
+                recObliged &= ~HandOps.bit(d);
+            }
         }
-        out = new Obligation[](HandOps.count(obliged));
+        out = new Obligation[](HandOps.count(obliged) + HandOps.count(recObliged));
         uint256 k = 0;
         for (uint256 i; i < n; ++i) {
             uint16 b = HandOps.bit(i);
@@ -190,6 +199,17 @@ library ViewLib {
                 kind: _kind(h, s, b),
                 cardMask: HandOps.owed(t, i),
                 fulfilled: h.pendingMask & b == 0
+            });
+        }
+        // Recovery shares for the recovered seat (section 8.11).
+        for (uint256 j; recObliged >> j != 0; ++j) {
+            uint16 b = HandOps.bit(j);
+            if (recObliged & b == 0) continue;
+            out[k++] = Obligation({
+                seat: h.roster[j],
+                kind: ObligationKind.Recovery,
+                cardMask: HandOps.recOwed(t, j),
+                fulfilled: h.recPendingMask & b == 0
             });
         }
     }
@@ -242,8 +262,9 @@ library ViewLib {
     function openTables(mapping(uint256 => Table) storage tables, uint256 start, uint256 count)
         external
         view
-        returns (uint256 total, bytes memory entries)
+        returns (uint256 blockNumber, uint256 total, bytes memory entries)
     {
+        blockNumber = block.number;
         OpenTableSet storage set = OpenTables.set();
         total = set.ids.length;
         uint256 end = start < total && count < total - start ? start + count : total;
@@ -333,6 +354,7 @@ library ViewLib {
             out[i] = TableInfo({
                 createdBlock: t.createdBlock,
                 maxSeats: p.maxSeats,
+                mode: p.mode,
                 isPrivate: t.inviteSigner != address(0),
                 actionTimeout: p.timeouts.action,
                 smallBlind: p.smallBlind,

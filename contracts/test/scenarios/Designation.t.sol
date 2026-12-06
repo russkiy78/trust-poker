@@ -233,6 +233,7 @@ contract DesignationScenarios is TableHarness {
     /// L4 (n = 4): the designated seat misses phase B: it folds and pays P_mid; a new deck among
     ///    the other three.
     function test_L4_designatedMissesPhaseB() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _table(4);
         Deal memory d = _deal(4);
         (d.holes[0], d.holes[1], d.holes[2], d.holes[3]) = ("AsAd", "KsKd", "QsQd", "JcJd");

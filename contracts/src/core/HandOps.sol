@@ -170,13 +170,15 @@ library HandOps {
     ///         obligation is open in the current phase (`pendingMask`). After the deal the set
     ///         shrinks as the seat's shares arrive, so it is empty once fulfilled. Community cards
     ///         are owed only by holders of the current deck (section 6); non-folded seats always
-    ///         are holders.
+    ///         are holders. An offender owes nothing after its failure (its shares are recovered in
+    ///         a resilient hand, section 8.11; it holds no new deck, section 9.1).
     function rawOwed(Table storage t, uint256 i) internal view returns (uint32) {
         Hand storage h = t.hand;
         uint16 b = bit(i);
         uint256 n = h.n;
         HandState s = h.state;
         if (s == HandState.DealHole) return holesMask(n) & ~holeMask(n, i);
+        if (h.offenderMask & b != 0) return 0;
         bool folded = h.foldedMask & b != 0;
         if (s == HandState.Showdown || (s == HandState.Runout && h.runoutHands)) {
             // Own hole cards, from every non-folded player (sections 6.7 step 2, 6.8).
@@ -195,6 +197,60 @@ library HandOps {
     /// @notice Cards roster index `i` still owes now.
     function owed(Table storage t, uint256 i) internal view returns (uint32) {
         return t.hand.pendingMask & bit(i) == 0 ? 0 : rawOwed(t, i);
+    }
+
+    // ------------------------------------------------------------------ recovery (section 8.11)
+
+    /// @notice Cards whose share of the recovered seat is recovered now: the first deck's unrevealed
+    ///         community cards lacking it, in `Reveal` and `Runout` step 1; none without a recovered
+    ///         seat, after a new deck, or once every share is in.
+    function recoveryCards(Table storage t) internal view returns (uint32) {
+        Hand storage h = t.hand;
+        uint8 d = h.recovered;
+        if (d == NONE || h.deckGen != 0 || !communityState(h)) return 0;
+        return lacking(t, unrevealed(t), d);
+    }
+
+    /// @notice Cards of `set` whose recovery accumulator lacks helper `j`.
+    function recLacking(Table storage t, uint32 set, uint256 j) internal view returns (uint32 out) {
+        uint16 b = bit(j);
+        uint64 handId = t.handId;
+        for (uint256 idx = 0; set >> idx != 0; ++idx) {
+            if ((set >> idx) & 1 == 0) continue;
+            CardSlot storage c = t.hand.cards[idx];
+            uint16 recMask = c.tag == handId ? c.recMask : 0;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (recMask & b == 0) out |= uint32(1 << idx);
+        }
+    }
+
+    /// @notice Recovery cards helper `j` still owes now (its obligation open in the current phase).
+    function recOwed(Table storage t, uint256 j) internal view returns (uint32) {
+        if (t.hand.recPendingMask & bit(j) == 0) return 0;
+        return recLacking(t, recoveryCards(t), j);
+    }
+
+    /// @notice Starts the recovery of roster index `i`, the only offender of the hand's first failure
+    ///         (sections 8.10, 8.11), folded and penalized by the caller with at least two contenders
+    ///         left. The designation (section 6.11) stays if it did not fail and three or more
+    ///         contenders are left, is drawn again from this block if it failed, and lapses with two;
+    ///         then the obligations open again from phase A and the deadline is armed.
+    function startRecovery(Table storage t, uint256 tableId, uint8 i) internal {
+        Hand storage h = t.hand;
+        h.recovered = i;
+        if (count(contenders(h)) < 3) {
+            h.designate = false;
+            h.designated = NONE;
+        } else if (!h.designate || h.designated == i || h.designated == NONE) {
+            h.designate = true;
+            h.designated = NONE;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            h.phaseBlock = uint64(block.number);
+        }
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.RecoveryStarted(tableId, t.handId, h.roster[i], recoveryCards(t));
+        _openFirst(t);
+        _armShare(t, tableId);
     }
 
     /// @notice Non-folded seats: the players that can still win the pot (section 6, contenders).
@@ -233,27 +289,37 @@ library HandOps {
     }
 
     /// @notice Sets the obligations of the current phase: every seat of the phase scope with a
-    ///         non-empty owed set.
-    function _openPhase(Table storage t) private returns (uint16 own) {
+    ///         non-empty owed set, and, while a recovery runs (section 8.11), every helper of the
+    ///         scope that still lacks recovery shares. Returns both kinds together.
+    function _openPhase(Table storage t) private returns (uint16) {
         Hand storage h = t.hand;
         uint16 scope = phaseScope(h);
         uint256 n = h.n;
+        uint16 own;
+        uint16 rec;
+        uint32 cards = recoveryCards(t);
+        uint8 d = h.recovered;
         for (uint256 i; i < n; ++i) {
-            if (scope & bit(i) != 0 && rawOwed(t, i) != 0) own |= bit(i);
+            uint16 b = bit(i);
+            if (scope & b == 0) continue;
+            if (rawOwed(t, i) != 0) own |= b;
+            if (cards != 0 && i != d && recLacking(t, cards, i) != 0) rec |= b;
         }
         h.obligedMask = own;
         h.pendingMask = own;
+        h.recObligedMask = rec;
+        h.recPendingMask = rec;
+        return own | rec;
     }
 
     /// @notice Opens the obligations of the current share state from phase A; if phase A owes
     ///         nothing, phase B at once.
-    function _openFirst(Table storage t) private returns (uint16 own) {
+    function _openFirst(Table storage t) private {
         Hand storage h = t.hand;
         h.contenderPhase = false;
-        own = _openPhase(t);
-        if (own == 0 && phased(h)) {
+        if (_openPhase(t) == 0 && phased(h)) {
             h.contenderPhase = true;
-            own = _openPhase(t);
+            _openPhase(t);
         }
     }
 
@@ -285,6 +351,8 @@ library HandOps {
             uint16 keep = ~bit(d);
             h.obligedMask &= keep;
             h.pendingMask &= keep;
+            h.recObligedMask &= keep;
+            h.recPendingMask &= keep;
         }
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.Designated(tableId, t.handId, h.roster[d]);
@@ -345,6 +413,8 @@ library HandOps {
         h.designate = false;
         h.obligedMask = 0;
         h.pendingMask = 0;
+        h.recObligedMask = 0;
+        h.recPendingMask = 0;
         h.deadline = 0;
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.StateChanged(tableId, t.handId, HandState.Settle, h.street, 0);
@@ -404,6 +474,8 @@ library HandOps {
         h.designate = false;
         h.obligedMask = 0;
         h.pendingMask = 0;
+        h.recObligedMask = 0;
+        h.recPendingMask = 0;
         h.toAct = NONE;
         h.toActMask = _activeMask(h);
         if (s != Street.Preflop) {
@@ -488,7 +560,7 @@ library HandOps {
         // nothing costs one more round.
         for (uint256 guard; guard < 8; ++guard) {
             HandState s = h.state;
-            bool open = h.pendingMask != 0;
+            bool open = (h.pendingMask | h.recPendingMask) != 0;
             if (s == HandState.DealHole) {
                 if (open) return;
                 _enterBet(t, Street.Preflop);

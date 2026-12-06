@@ -2,12 +2,16 @@
 pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
+import {TestG1} from "../utils/TestG1.sol";
 import {TrustPoker} from "../../src/TrustPoker.sol";
 import {PlayChipsBank} from "../../src/PlayChipsBank.sol";
 import {IBank} from "../../src/interfaces/IBank.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
 import {
     Point,
+    KeyProof,
+    KeyEscrow,
+    ShareBatch,
     TableParams,
     TableView,
     BotKind,
@@ -103,25 +107,61 @@ contract CoreSetupTest is TableHarness {
         _createTable(_params());
         Player memory alice = _player("alice");
         Player memory bob = _player("bob");
+        Point memory enc = TestG1.mulG(alice.encSk);
+        KeyProof memory kp0 = _seatProof(alice, 0);
+        KeyProof memory kp1 = _seatProof(alice, 1);
+        KeyProof memory bad;
         vm.startPrank(alice.op);
         vm.expectRevert(ITrustPoker.SeatOutOfRange.selector);
-        core.join(tid, 6, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 6, 500, BotKind.None, enc, kp0, "", _noGrant(), "");
         vm.expectRevert(ITrustPoker.BuyInOutOfRange.selector);
-        core.join(tid, 0, 99, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 0, 99, BotKind.None, enc, kp0, "", _noGrant(), "");
         vm.expectRevert(ITrustPoker.BuyInOutOfRange.selector);
-        core.join(tid, 0, 2001, BotKind.None, "", _noGrant(), "");
-        core.join(tid, 0, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 0, 2001, BotKind.None, enc, kp0, "", _noGrant(), "");
+        // Not on the curve / not in G1: the proof's G1MSM rejects it (protocol §2.7).
+        vm.expectRevert(ITrustPoker.InvalidProof.selector);
+        core.join(tid, 0, 500, BotKind.None, Point(0, 1, 0, 2), kp0, "", _noGrant(), "");
+        vm.expectRevert(ITrustPoker.IdentityKey.selector);
+        core.join(tid, 0, 500, BotKind.None, TestG1.O(), kp0, "", _noGrant(), "");
+        vm.expectRevert(ITrustPoker.InvalidProof.selector);
+        core.join(tid, 0, 500, BotKind.None, enc, bad, "", _noGrant(), "");
+        vm.expectRevert(ITrustPoker.InvalidProof.selector);
+        core.join(tid, 0, 500, BotKind.None, enc, kp1, "", _noGrant(), ""); // proof for another seat's context
+        core.join(tid, 0, 500, BotKind.None, enc, kp0, "", _noGrant(), "");
         vm.expectRevert(ITrustPoker.AlreadySeated.selector);
-        core.join(tid, 1, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 1, 500, BotKind.None, enc, kp1, "", _noGrant(), "");
         vm.stopPrank();
+        KeyProof memory bobKp = _seatProof(bob, 0);
+        Point memory bobEnc = TestG1.mulG(bob.encSk);
         vm.prank(bob.op);
         vm.expectRevert(ITrustPoker.SeatTaken.selector);
-        core.join(tid, 0, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 0, 500, BotKind.None, bobEnc, bobKp, "", _noGrant(), "");
         // Not enough chips in the bank.
-        Player memory poor = Player(makeAddr("poor"), makeAddr("poor"));
+        Player memory poor = Player(makeAddr("poor"), makeAddr("poor"), 7);
+        KeyProof memory poorKp = _seatProof(poor, 1);
+        Point memory poorEnc = TestG1.mulG(7);
         vm.prank(poor.op);
         vm.expectRevert(IBank.InsufficientBalance.selector);
-        core.join(tid, 1, 500, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 1, 500, BotKind.None, poorEnc, poorKp, "", _noGrant(), "");
+    }
+
+    /// A two-player hand is strict on a resilient table (protocol §6.1): no escrow, no recovery.
+    function test_twoPlayerHandHasNoEscrow() public {
+        _headsUp(0, 500, 1, 500);
+        _startHand();
+        assertFalse(_hv().resilient, "two players: strict hand");
+        KeyEscrow memory e;
+        e.ct = new uint256[](1);
+        Point memory pk = TestG1.mulG(5);
+        KeyProof memory kp;
+        vm.prank(seated[tid][0].op);
+        vm.expectRevert(ITrustPoker.InvalidEscrow.selector);
+        core.submitKey(tid, pk, e, kp);
+        KeyEscrow memory none;
+        vm.expectRevert(ITrustPoker.WrongState.selector);
+        core.submitRecoveryShares(tid, none, new ShareBatch[](0));
+        _submitKeys();
+        assertEq(_hv().players[0].escrowHash, bytes32(0), "strict hand: no escrow");
     }
 
     /// Calls of the new deck (§9) outside `Redeal` are rejected.

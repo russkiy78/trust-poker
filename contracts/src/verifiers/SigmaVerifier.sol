@@ -6,7 +6,7 @@ import {ISigmaVerifier} from "../interfaces/ISigmaVerifier.sol";
 import {G1} from "../core/G1.sol";
 import {Transcript} from "./Transcript.sol";
 
-/// @title Σ-protocol verifiers on BLS12-381 `G1` (docs/PROTOCOL.md sections 2.1–2.3, 2.5, 2.8).
+/// @title Σ-protocol verifiers on BLS12-381 `G1` (docs/PROTOCOL.md sections 2.1–2.3, 2.5, 2.8, 2.9).
 /// @notice Stateless; no setup. Every check is one `BLS12_G1MSM` call whose result must be the
 ///         identity; the call also validates every point it is given (canonical encoding, on the
 ///         curve, in `G1`, also with scalar 0), and an invalid point makes it revert (EIP-2537 errors
@@ -16,6 +16,7 @@ contract SigmaVerifier is ISigmaVerifier {
     bytes32 internal constant TAG_SHARES = keccak256("TrustPoker/v3/shares");
     bytes32 internal constant TAG_REENCRYPT = keccak256("TrustPoker/v3/reencrypt");
     bytes32 internal constant TAG_BLIND = keccak256("TrustPoker/v3/blind");
+    bytes32 internal constant TAG_COMPLAINT = keccak256("TrustPoker/v2/complaint");
 
     /// @dev Largest batch of shares or blinded differences in one proof: share weights are
     ///      `ρ_k = Ch(st, k)` with `k ≤ m` and challenge numbers stop at 127 (§2.1). The core asks
@@ -25,7 +26,11 @@ contract SigmaVerifier is ISigmaVerifier {
     uint256 internal constant ENT = 160;
 
     /// @inheritdoc ISigmaVerifier
-    function verifyKey(bytes32 ctx, Point calldata P, KeyProof calldata proof) external view returns (bool) {
+    function verifyKey(bytes32 ctx, Point calldata P, KeyProof calldata proof, Point[] calldata extra)
+        external
+        view
+        returns (bool)
+    {
         uint256 r = G1.R;
         uint256 z = proof.z;
         if (z >= r) return false;
@@ -33,12 +38,43 @@ contract SigmaVerifier is ISigmaVerifier {
         st = keccak256(abi.encode(st, proof.R));
         uint256 c = Transcript.challenge(st, 0);
         if (c == 0) return false;
-        // z·G − R − c·P = O
-        uint256 buf = _alloc(3);
+        // z·G − R − c·P = O; the points of `extra` are validated with scalar 0 (§6.13).
+        uint256 k = 3 + extra.length;
+        uint256 buf = _alloc(k);
         _entry(buf, 0, G1.generator(), z);
         _entryCd(buf, 1, proof.R, r - 1);
         _entryCd(buf, 2, P, r - c);
-        return _msmIsZero(buf, 3);
+        for (uint256 i; i < extra.length; ++i) {
+            _entryCd(buf, 3 + i, extra[i], 0);
+        }
+        return _msmIsZero(buf, k);
+    }
+
+    // ------------------------------------------------------------------ escrow complaint (§2.9)
+
+    /// @inheritdoc ISigmaVerifier
+    function verifyComplaint(Point calldata E, Point calldata B, Point calldata K, DleqProof calldata proof)
+        external
+        view
+        returns (bool)
+    {
+        uint256 r = G1.R;
+        if (proof.z >= r) return false;
+        bytes32 st = keccak256(abi.encode(TAG_COMPLAINT, E, B, K));
+        st = keccak256(abi.encode(st, proof.T0, proof.T1));
+        uint256 c = Transcript.challenge(st, 0);
+        st = keccak256(abi.encode(st, proof.z));
+        uint256 beta = Transcript.challenge(st, 0);
+        if (c == 0 || beta == 0) return false;
+        // (z·G − T0 − c·E) + β·(z·B − T1 − c·K) = O
+        uint256 buf = _alloc(6);
+        _entry(buf, 0, G1.generator(), proof.z);
+        _entryCd(buf, 1, proof.T0, r - 1);
+        _entryCd(buf, 2, E, r - c);
+        _entryCd(buf, 3, B, mulmod(beta, proof.z, r));
+        _entryCd(buf, 4, proof.T1, r - beta);
+        _entryCd(buf, 5, K, r - mulmod(beta, c, r));
+        return _msmIsZero(buf, 6);
     }
 
     // ------------------------------------------------------------------ shares (§2.3)

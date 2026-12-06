@@ -1,6 +1,6 @@
-# Trust Poker — Contract Architecture v2.1
+# Trust Poker — Contract Architecture v2.2
 
-Implements `docs/PROTOCOL.md` v2.1. Interfaces: `contracts/src/interfaces/`. The current deployment (Plasma Testnet) is recorded in `contracts/deployments/plasma-testnet.json`; deployment procedure and checks: `docs/DEPLOYMENT.md`. Where this document and the protocol disagree, the protocol wins and this document must be fixed.
+Implements `docs/PROTOCOL.md` v2.2. Interfaces: `contracts/src/interfaces/`. The current deployment (Plasma Testnet) is recorded in `contracts/deployments/plasma-testnet.json`; it runs the protocol v2.1 core (strict hands only); deployment procedure and checks: `docs/DEPLOYMENT.md`. Where this document and the protocol disagree, the protocol wins and this document must be fixed.
 
 "§N" alone is a section of this document; "protocol §N" is `docs/PROTOCOL.md`, "CLIENT §N" is `docs/CLIENT.md`.
 
@@ -13,7 +13,7 @@ Implements `docs/PROTOCOL.md` v2.1. Interfaces: `contracts/src/interfaces/`. The
 | A1 | **One singleton core contract** (`TrustPoker`) hosts all tables, keyed by `tableId` | No per-table deployment cost; one storage domain, so no cross-contract authorization (a privileged `authorizeSystem`-style hook between table contracts is a backdoor) |
 | A2 | Core logic split into **external linked libraries** operating on `Table storage` | EIP-170 (24 KB) per contract. Library addresses are fixed at link time, so this is not delegatecall to a mutable address |
 | A3 | All wiring through **constructor immutables**; no owner, no setters, no proxies | Protocol §3 |
-| A4 | **Two stateless verifier contracts**: `SigmaVerifier` (Schnorr, batched Chaum–Pedersen, hole re-encryption and blinding proofs) and `ShuffleVerifier` (Bayer–Groth). `ShuffleVerifier` derives its commitment key in its constructor with RFC 9380 hash-to-curve on the EVM, so no deployer input can weaken it. Core holds their addresses as immutables | No setup, no keys; library size limits; a verifier is code anyone can read |
+| A4 | **Two stateless verifier contracts**: `SigmaVerifier` (Schnorr, batched Chaum–Pedersen, hole re-encryption, blinding and escrow complaint proofs) and `ShuffleVerifier` (Bayer–Groth). `ShuffleVerifier` derives its commitment key in its constructor with RFC 9380 hash-to-curve on the EVM, so no deployer input can weaken it. Core holds their addresses as immutables | No setup, no keys; library size limits; a verifier is code anyone can read |
 | A5 | **Generated constant card table** (`CardTable.sol`, pure lookup of `keccak256(encoded M)` among 52 constants, written by `script/gen-card-table.mjs`) instead of a lookup filled by a setter after deployment | No deployer power over card points; bytecode is reproducible; a test and CI (`gen-card-table.mjs --check`) recompute it |
 | A6 | **Bank bound to exactly one core** (`IBank.core` immutable; core address predicted at deploy) | Players' free balances live in the bank; the core only moves funds between free and custody |
 | A7 | **Only hole and community cards are stored** (`2n + 5` of 52 ciphertexts: 9 heads-up, 23 at nine seats) | Burn and unused cards are never decrypted |
@@ -30,11 +30,11 @@ Implements `docs/PROTOCOL.md` v2.1. Interfaces: `contracts/src/interfaces/`. The
 ```
 TrustPoker (core, solady EIP712: name "TrustPoker", version "1")
  ├─ immutables: bank, cardTable, sigmaVerifier, shuffleVerifier
- └─ linked libraries: SeatsLib, HandLib, BettingLib, CryptoLib, RedealLib, SettlementLib, ViewLib, PrepLib
+ └─ linked libraries: SeatsLib, HandLib, CryptoLib, PrepLib, ComplaintLib, RedealLib, SettlementLib, ViewLib
 TokenBank (IBank)          core = predicted TrustPoker address, treasury, the network's dollar token
 CardTable                  pure, generated (52 point hashes)
-SigmaVerifier              stateless: verifyKey, verifyShares, verifyReencrypt, verifyBlinds
-                           (protocol §2.2, §2.3, §2.5, §2.8)
+SigmaVerifier              stateless: verifyKey, verifyShares, verifyReencrypt, verifyBlinds,
+                           verifyComplaint (protocol §2.2, §2.3, §2.5, §2.8, §2.9)
 ShuffleVerifier            Bayer–Groth (protocol §2.4); constructor derives g_1..g_52, h (protocol §2.6)
                            and keeps them via SSTORE2
 TableChat                  immutable core; events only: seated players' messages and reactions while the
@@ -63,17 +63,19 @@ The core's constructor rejects a bank whose `core()` is not the new core (`BankN
 
 | Library | Responsibility | Entry points delegated from core |
 |---|---|---|
-| `SeatsLib` | Table creation (host and host operator, bot limits, name), parameter validation, seats and bot declarations, invites and session grants (EIP-712, ERC-1271 via solady `SignatureCheckerLib`), operator changes, grant revocation, top-up, sit-out, posting to enter, leave, evict | `createTable`, `setInviteSigner`, `setTableRules`, `join`, `topUp`, `topUpBond`, `sitOut`, `sitIn`, `postToEnter`, `leaveTable`, `evict`, `setOperator`, `revokeGrant` |
-| `HandLib` | `startHand`, positions, roster, blinds, `muck`, `timeout` dispatch: penalties, folds of community offenders, forced mucks | `startHand`, `muck`, `timeout` |
-| `BettingLib` | Turn check, `act` (with release shares on fold) | `act` |
-| `CryptoLib` | Keys (Schnorr proof), deck chain and shuffle rounds, share batches; a contender's share first fixes the designated contender (protocol §6.11) | `submitKey`, `submitShuffle`, `submitShuffleLast`, `submitShares` |
+| `SeatsLib` | Table creation (host and host operator, mode, bot limits, name), parameter validation, seats and bot declarations, the seat key (`encPk` with its key proof in the `seat` domain, protocol §4.2), invites and session grants (EIP-712 digests, ERC-1271 via solady `SignatureCheckerLib`), operator changes, grant revocation, top-up, sit-out, posting to enter, leave, evict | `createTable`, `setInviteSigner`, `setTableRules`, `join`, `topUp`, `topUpBond`, `sitOut`, `sitIn`, `postToEnter`, `leaveTable`, `evict`, `setOperator`, `revokeGrant`; `grantDigest` for the core's `grantId` view |
+| `HandLib` | `startHand` (a resilient hand: a resilient table and `n ≥ 3`, protocol §6.1), positions, roster, blinds, `muck`, `timeout` dispatch: penalties, folds of community offenders, the recovered seat of a resilient hand's first failure (protocol §8.10), forced mucks | `startHand`, `muck`, `timeout` |
+| `CryptoLib` | The hand's calls that carry decryption shares, so that share acceptance, the reveal and `advance` are compiled once for all of them: share batches (a contender's share first fixes the designated contender, protocol §6.11); `act` with the turn check (`StaleAction`), the action and the release shares of a fold; recovery shares for the recovered seat (protocol §8.11: `P = λ_j·P_ij` from the re-supplied escrow, the recovery accumulator, the recovered seat's share added when every helper's is in) | `submitShares`, `act`, `submitRecoveryShares` |
+| `PrepLib` | Keys and shuffle rounds. The hand's own: keys (Schnorr proof; in a resilient hand the escrow's shape, `ct < r`, its commitments in the key proof's MSM and `escrowHash`, protocol §6.13), deck chain and shuffle rounds. Preparing the next hand (protocol §6.10): fingerprint (with the seat keys), prepared keys (Schnorr with `handId + 1`, escrows in a resilient preparation), prepared shuffle rounds against `J_next` and the preparation's chain, `adopt` called by `startHand` | `submitKey`, `submitShuffle`, `submitShuffleLast`, `submitNextKey`, `submitNextShuffle`, `submitNextShuffleLast`, `nextHand`; `adopt` from `HandLib.startHand` |
+| `ComplaintLib` | Escrow complaints in the hand or the open preparation (protocol §6.13: the share decrypted with the proven `K` and checked against the commitments; the hand cancelled or the preparation discarded) | `complainEscrow` |
 | `RedealLib` | The new deck after a community failure (protocol §9): `afterCommunityFailure` (with the offenders folded: `Settle`, a void if the holders' key sum is `O`, or generation `deckGen + 1` among the holders, folded ones included), the holders' hole re-encryption step, shuffle rounds by the non-folded holders from `D0` under the holders' `J`, the exclusion passes (blinds, openings, the burn decision, installation of the clean candidates), the view | `submitReencrypt`, `submitRedeal`, `submitBlinds`, `submitOpenings`, `redealView`; `afterCommunityFailure` from `HandLib.timeout` |
 | `SettlementLib` | Protocol §10: decoding the hole cards, `HandRank`, pot levels, odd chips, the split settlement (protocol §8.5), cancel and void with refunds, penalty sharing, end-of-hand processing, bank calls | `settle`; `cancel` from `HandLib`, `voidHand` from `CryptoLib` and `RedealLib` |
 | `ViewLib` | Read-only views; the lobby views (records packed into `bytes` with `mstore`, protocol §4.6) | `tableView`, `handView`, `obligations`, `card`, `openTables`, `tableInfos` |
-| `PrepLib` | Preparing the next hand (protocol §6.10): fingerprint, prepared keys (Schnorr with `handId + 1`), prepared shuffle rounds against `J_next` and the preparation's chain, `adopt` called by `startHand` | `submitNextKey`, `submitNextShuffle`, `submitNextShuffleLast`, `nextHand`; `adopt` from `HandLib.startHand` |
 | `HandOps` (internal, compiled into the libraries that use it) | Masks, deck layout, owed sets (§7.1), phases and the designated contender (protocol §6.11), deadlines, protocol §7 betting rules (`applyAction`, betting closed, round complete, next to act), the transition loop `advance` (§7.2), penalties, seat vacating | — |
 | `ShareOps` (internal) | Share batches (one `SigmaVerifier.verifyShares` call per batch, `P` and every `c1` from state), accumulator `acc` (`G1ADD`), community reveal | — |
 | `KeyOps` (internal) | Key checks (proof, distinct keys, `J ≠ O`), `keySum` over a set of holders, a shuffle round against the deck chain (`verifyRound`) | — |
+| `Escrow` (internal) | Escrow hash, recipient slots, the share commitment `P_ij` (one `G1MSM`), the pad, the evaluation of a complaint (`convict`) | — |
+| `Lagrange` (internal) | `λ_j` over the helpers' sharing points (protocol §8.11), the inverse mod `r` with `MODEXP` | — |
 | `G1` (internal) | Point load/store (3 slots), `G1ADD`, negation, identity, `DeckHash` | — |
 | `Ctx` (internal) | Proof context (§5.2) | — |
 | `Typed` (internal) | EIP-712 struct hashes of grants, invites and operator consents | — |
@@ -83,25 +85,25 @@ The core's constructor rejects a bank whose `core()` is not the new core (`BankN
 
 The external libraries, which forge links into the core, are exactly the `<Name>Lib` contracts (`contracts/src/core/<Name>Lib.sol`); internal libraries are named otherwise. The deployment tooling relies on this: a deployment record lists the linked libraries, and `scripts/lib/networks.mjs` (`coreLibraries`) refuses a record whose set differs from the sources' (`docs/DEPLOYMENT.md` A6).
 
-The core itself holds only the wrappers, the session-grant views (`grantSpent`, `grantRevoked`, `grantId`) and the small views `seatOf` and `tableRules`. Libraries call each other through internal functions where possible; cross-library external calls (`HandLib` → `PrepLib.adopt`, `SettlementLib.cancel`, `RedealLib.afterCommunityFailure`; `BettingLib` → `CryptoLib.acceptRelease`; `CryptoLib`, `RedealLib` → `SettlementLib.voidHand`) are delegatecalls within the core's context. A state-changing library function called directly, not through the core, reverts (Solidity's library call protection; `test/regression/ReviewFindings.t.sol`). If a size limit is hit, code moves between libraries; every contract and library stays under 24,576 bytes.
+The core itself holds only the wrappers, the session-grant views (`grantSpent`, `grantRevoked`, `grantId`) and the small views `seatOf` and `tableRules`. The views a library answers (`tableView`, `handView`, `obligations`, `card`, `redealView`, `nextHand`, `openTables`, `tableInfos`) are forwarded: the core delegatecalls the library view with the table's storage slot and returns its return data unchanged (`_forward`, `_view`), since the library view's return types are the interface's; decoding and encoding the large view structs again in the core would cost about 5.5 KB of its code. Libraries call each other through internal functions where possible; cross-library external calls (`HandLib` → `PrepLib.adopt`, `SettlementLib.cancel`, `RedealLib.afterCommunityFailure`; `ComplaintLib` → `SettlementLib.cancel`; `CryptoLib`, `RedealLib` → `SettlementLib.voidHand`) are delegatecalls within the core's context. A state-changing library function called directly, not through the core, reverts (Solidity's library call protection; `test/regression/ReviewFindings.t.sol`). If a size limit is hit, code moves between libraries; every contract and library stays under 24,576 bytes.
 
-`via_ir = false`: stack-too-deep is avoided with memory structs (`JoinArgs` for `join`, `Submission` for share batches, `Pot` for pot distribution, `Pass` for an exclusion submission) and scoping.
+`via_ir = false`: stack-too-deep is avoided with memory structs (`JoinArgs` for `join`, `Submission` for share batches, `Complaint` for a complaint, `Pot` for pot distribution, `Pass` for an exclusion submission) and scoping.
 
-Runtime sizes (`forge build`, then `bash script/check-sizes.sh`; `forge build --sizes` skips linked contracts), measured 2026-12-04:
+Runtime sizes (`forge build`, then `bash script/check-sizes.sh`; `forge build --sizes` skips linked contracts), measured 2026-12-06:
 
 | Contract | Bytes | Margin to 24,576 |
 |---|---|---|
-| `TrustPoker` | 23,060 | 1,516 |
-| `RedealLib` | 18,680 | 5,896 |
-| `CryptoLib` | 15,302 | 9,274 |
-| `HandLib` | 14,773 | 9,803 |
-| `SeatsLib` | 13,973 | 10,603 |
-| `ViewLib` | 13,784 | 10,792 |
-| `SettlementLib` | 11,447 | 13,129 |
-| `PrepLib` | 10,212 | 14,364 |
+| `RedealLib` | 19,168 | 5,408 |
+| `TrustPoker` | 18,556 | 6,020 |
+| `CryptoLib` | 17,466 | 7,110 |
+| `HandLib` | 15,986 | 8,590 |
+| `ViewLib` | 15,043 | 9,533 |
+| `PrepLib` | 14,920 | 9,656 |
+| `SeatsLib` | 14,755 | 9,821 |
+| `SettlementLib` | 11,488 | 13,088 |
 | `CardTable` | 9,978 | 14,598 |
-| `BettingLib` | 8,941 | 15,635 |
-| `SigmaVerifier` | 6,966 | 17,610 |
+| `SigmaVerifier` | 7,798 | 16,778 |
+| `ComplaintLib` | 7,039 | 17,537 |
 | `ShuffleVerifier` | 4,190 | 20,386 |
 | `NameRegistry` | 3,938 | 20,638 |
 | `TokenBank` | 3,534 | 21,042 |
@@ -109,7 +111,7 @@ Runtime sizes (`forge build`, then `bash script/check-sizes.sh`; `forge build --
 | `PlayChipsBank` | 1,624 | 22,952 |
 | `TableChat` | 1,532 | 23,044 |
 
-The core has 1,516 bytes left: new entry points belong in a library.
+A state-changing wrapper costs the core about 80 to 400 bytes (`join` and `createTable` about 1.3 KB, for their argument structs), so new entry points still belong in a library. Internal helpers are compiled into every library that calls them (`HandOps.advance` alone is about 5.4 KB), which is why the entry points are grouped by the helpers they share: everything that accepts decryption shares in `CryptoLib`, every key and shuffle round in `PrepLib`.
 
 ---
 
@@ -124,7 +126,7 @@ Sessions _sessions;                          // grants[grantId] = GrantState(own
                                              // revoked[owner][grantId]
 // ERC-7201 slot "trustpoker.openTables": OpenTableSet { uint256[] ids; mapping(tableId => index + 1) position }
 
-struct Table {                               // 1,271 slots
+struct Table {                               // 1,396 slots
     TableParams params;                      // creation values; setTableRules updates maxMediumBots,
                                              // maxStrongBots and chat of a private table
     address host; uint64 createdBlock;       // one slot: the creator (grant owner, else the caller)
@@ -134,16 +136,17 @@ struct Table {                               // 1,271 slots
     Seat[9] seats;
     mapping(address => uint8) seatOf;        // seat + 1 for the owner and the operator of every seat
     mapping(address => uint8) strikesOf;     // strikes of a vacated owner, at most strikeLimit − 1
-    Hand hand;                               // the current (or last) hand, 1,032 slots, reused (A9)
-    Prep prep;                               // preparation of the next hand, 190 slots
+    Hand hand;                               // the current (or last) hand, 1,120 slots, reused (A9)
+    Prep prep;                               // preparation of the next hand, 199 slots
 }
 
-struct Seat {                                // 4 slots
+struct Seat {                                // 7 slots
     address owner; SeatStatus status; bool established, leaveRequested, sitOutNext, postToEnter;
     uint8 strikes; uint16 handsSinceStrike; uint32 sitOutSince;   // slot 0, packed
     address operator; BotKind botKind;                             // slot 1
     uint128 stack; uint128 bond;                                   // slot 2
     bytes32 grantId;                                               // 0 without a session grant
+    PointS encPk;                                                  // the seat key (protocol §4.2, §6.13)
 }
 
 struct Hand {
@@ -155,11 +158,16 @@ struct Hand {
     uint128 currentBet, raiseIncrement; uint128 penaltyPool;      // penaltyPool in a slot of its own
     uint128[9] contribution, streetAmount, level;
     PointS[9] pk; PointS J; bytes32 deckChain;
+    bool resilient; uint8 recovered; uint16 recObligedMask, recPendingMask;   // protocol §6.1, §8.11
+    bytes32[9] escrowHash;                   // keccak256(abi.encode(pk, A, ct)) per participant (§6.13)
     CardSlot[26] cards;                      // deck indices 0 .. 2n+7; only hole and community slots written
     Redeal redeal;                           // the new deck (protocol §9), 719 slots
 }
 
-struct CardSlot { PointS c1; PointS c2; PointS acc; uint64 tag; uint16 mask; uint8 cardId; }   // 10 slots
+struct CardSlot {                            // 13 slots
+    PointS c1; PointS c2; PointS acc; uint64 tag; uint16 mask; uint16 recMask; uint8 cardId;
+    PointS rec;                              // recovery accumulator (protocol §8.11)
+}
 ```
 
 - `seatOf[address] = seat + 1` holds both the owner and the operator of every seat: one map enforces "one seat per address and table in either role" (protocol §4.5).
@@ -168,10 +176,11 @@ struct CardSlot { PointS c1; PointS c2; PointS acc; uint64 tag; uint16 mask; uin
 - Grants (`Sessions`): terms recorded on first use (needed for operator top-ups); `spent` never decreases.
 - Open tables (protocol §4.6): `OpenTableSet` lives at the ERC-7201 slot `trustpoker.openTables` of the core (`core/OpenTables.sol`), not in `Table`: a seat is vacated deep inside settlement, timeouts, `leaveTable` and `evict`, and every library runs in the core's storage context, so the set is reached from `HandOps.vacateSeat` without a parameter on every path. A table enters when `join` raises `Table.seated` from 0 to 1 (two fresh slots, the array entry and the position: about 66k gas on that `join` only) and leaves when `vacateSeat` lowers it to 0 (the last entry moves into its place; both slots are cleared, with the refund). `Table.createdBlock` shares the `host` slot, so `createTable` writes no extra slot. `openTables` reads one id and about `4 + maxSeats` slots per table (≈ 30k gas at 9 seats, so a page of 200 stays near 6M gas in an `eth_call`).
 - `Hand`: `obligedMask` (seats with an own obligation when the current state or phase was opened) and `pendingMask` (not yet fulfilled); `contenderPhase` (phase B of a phased share state, §7.1); `offenderMask` (seats penalized in this hand: no strike decay, no share of the penalty pool); `penaltyPool` (protocol §10.4: `HandOps.penalize` adds every penalty taken; `SettlementLib._sharePenalties` empties it at the end of the hand, so it is 0 in `Idle` and needs no reset in `startHand`; a hand with a penalty pays one fresh-slot write and gets the clearing refund); `toActMask` (in `Bet`: active players who still have to act this round — set to all active players on entering a street and after every raise, cleared for the actor; round complete ⇔ empty, which equals protocol §7.4 without reading every player's street amount); `rosterPos[seat]` (roster index + 1) for O(1) lookup; `sbPosted` (false when no participant sits at the positional `sbSeat`: no small blind; `sbSeat` is kept for the position history); `posters` (roster bits of the players who posted to enter; each dead small blind is exactly `smallBlind`, so the hand's dead money is `count(posters) · smallBlind` and needs no slot of its own: settlement adds it to the lowest pot level, a cancel or void returns it, the view adds it to `pot`); `settleKind` (`Normal` or `Split` = equal hands, protocol §8.5).
-- `CardSlot`: `c1`, `c2`, `acc` as stored points (A11) and a `tag` (handId): the meta fields (`mask`, `cardId`) of a slot whose tag is not the current hand read as zero, so `submitShuffleLast` writes only the six ciphertext slots per card; the first share of a hand initializes `acc`.
+- `CardSlot`: `c1`, `c2`, `acc` as stored points (A11) and a `tag` (handId): the meta fields (`mask`, `recMask`, `cardId`) of a slot whose tag is not the current hand read as zero, so `submitShuffleLast` writes only the six ciphertext slots per card; the first share of a hand initializes `acc`.
 - The new deck (protocol §9): `Hand.holders` (roster bits; every participant for the first deck, for a new one the previous holders without the hand's offenders, folded or not), `deckGen`, and `Hand.redeal` (`Redeal`): `step`, `round`, the pass `[passStart, passEnd)`, `cleanMask`, `blindMask[21]` / `openMask[21]` (holders that covered candidate `k` in the current pass), `candC1[21]` / `candC2[21]` (candidates, `K = 5 + 2m ≤ 21`), `reenc[9]` (each holder's two re-encrypted hole cards, by roster index, written by `submitReencrypt`) and `pairs[80]` (`PetPair`: the running sums `S1` and `Z` of one (candidate, target) pair; a pass has at most 5 candidates × 16 targets). Fixed arrays sized for nine seats and reused by every generation of every hand (A9): a pass resets only its candidates' masks, the first blind of a candidate overwrites its pairs, so stale sums are never read, and `submitReencrypt` and the last `submitRedeal` overwrite the re-encryptions and candidates they store. A new deck also clears `releasedMask`: a folded holder owes its release of the new deck's cards. The clean candidates are copied into the empty board positions' `CardSlot`s with the current `tag` and `mask = 0`. Designation (protocol §6.11): `designate` (the current phases have a designated contender) and `designated` (its roster index once drawn, `NONE` before) in slot 0, `phaseBlock` (the block that entered the state) in slot 1.
+- Resilient hands (protocol §6.13, §8.11): `Seat.encPk` is proven at `join`; `Hand.resilient` is set by `startHand` (or `adopt`); `escrowHash[i]` by `submitKey` (the escrow itself is only in the `KeySubmitted` event, re-supplied by helpers and complainers); `recovered` is the recovered seat's roster index (`NONE` otherwise), `recObligedMask`/`recPendingMask` the helpers' recovery bits of the current phase, like `obligedMask`/`pendingMask`. A card's helper parts are summed in `CardSlot.rec` (bits in `recMask`); when every helper's part is in, `rec` is added to `acc` as the recovered seat's share and its bit is set in `mask`, so the reveal rule is unchanged (§5.5).
 - `deckChain` (the `DeckHash` of the last accepted deck, protocol §6.2) is set to `D0` by `startHand`, and `createTable` writes the generator `G` into `J` as a placeholder (`J` is meaningful from `Shuffle` on): both keep fresh-slot writes off the last key of a table's first hand.
-- `Table.prep` (`Prep`, protocol §6.10): the preparation of hand `handId`, valid only while `handId = Table.handId + 1`; `startHand` sets it to 0 whether it adopts or not, and `adopt` ignores a preparation opened more than `PrepLib.MAX_AGE_BLOCKS` = 10,000 blocks earlier. `submitNextKey` names the fingerprint its key was made for and reverts `StaleAction` on another. Header slot `handId`, `startBlock` (`prepBlock`), `players` (seat bitmask), `keyMask`, `n`, `round`, `ready`; `fingerprint` (keccak chain of `(seat, owner)`, recomputed by every submission); `roster`, `pk[9]`, `J`, `deckChain` in the preparation's roster order, which is the hand's (protocol §5 lists the roster in ascending seats); `deck[52]` = stored points `c1`, `c2` of the stored cards of the final deck (card `idx` at `2·idx`, `2·idx+1`), indexed like `Hand.cards`. A separate area, not a second `Hand`: the current hand's storage is never written by a preparation call (protocol §13 inv. 15). Adoption copies keys, `J`, the deck chain and, with a final deck, the `2n + 5` stored cards (six slots each; their slots' `tag` still names an earlier hand, so their meta reads as zero, as after `submitShuffleLast`). The preparation's slots are never cleared: later preparations rewrite them non-zero to non-zero.
+- `Table.prep` (`Prep`, protocol §6.10): the preparation of hand `handId`, valid only while `handId = Table.handId + 1`; `startHand` sets it to 0 whether it adopts or not, and `adopt` ignores a preparation opened more than `PrepLib.MAX_AGE_BLOCKS` = 10,000 blocks earlier. `submitNextKey` names the fingerprint its key was made for and reverts `StaleAction` on another. Header slot `handId`, `startBlock` (`prepBlock`), `players` (seat bitmask), `keyMask`, `n`, `round`, `ready`, `resilient`; `fingerprint` (keccak chain of `(seat, owner, encPk)`, recomputed by every submission); `escrowHash[9]` of the prepared keys; `roster`, `pk[9]`, `J`, `deckChain` in the preparation's roster order, which is the hand's (protocol §5 lists the roster in ascending seats); `deck[52]` = stored points `c1`, `c2` of the stored cards of the final deck (card `idx` at `2·idx`, `2·idx+1`), indexed like `Hand.cards`. A separate area, not a second `Hand`: the current hand's storage is never written by a preparation call (protocol §13 inv. 15). Adoption copies keys, escrow hashes, `J`, the deck chain and, with a final deck, the `2n + 5` stored cards (six slots each; their slots' `tag` still names an earlier hand, so their meta reads as zero, as after `submitShuffleLast`). The preparation's slots are never cleared: later preparations rewrite them non-zero to non-zero.
 
 Re-initialization points (A9): `startHand` resets the hand header, masks and betting variables (`_resetHand`) and writes `contribution`, `streetAmount` and `level` for the `n` participants (`_postBlinds`); `submitShuffleLast` (or an adopted preparation) writes `c1`, `c2` of the `2n + 5` stored slots, whose meta resets through the `tag`. Nothing is read before it is initialized for the current hand; tests cover a hand following a hand with more players (stale entries beyond `n`).
 
@@ -183,25 +192,26 @@ Re-initialization points (A9): `startHand` resets the hand header, masks and bet
 
 - `r` (order of `G1`), `p` (base field, as two words), `G` (EIP-2537 encoding) — `contracts/src/core/G1.sol`.
 - `D0` — protocol constant (protocol §1), `core/Types.sol`; tests recompute it from `deck_0` (Solidity and `client/core`).
-- Transcript tags: `keccak256("TrustPoker/v2/key" | "TrustPoker/v3/shares" | "TrustPoker/v3/reencrypt" | "TrustPoker/v3/blind" | "TrustPoker/v2/shuffle")` (protocol §2); commitment-key DST `TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_` (protocol §2.6).
-- EIP-2537 precompiles: `BLS12_G1ADD` 0x0b and `BLS12_G1MSM` 0x0c on every proof-carrying call; `BLS12_MAP_FP_TO_G1` 0x10, SHA-256 (0x02) and `MODEXP` (0x05) only in the constructor of `ShuffleVerifier` (hash-to-curve). Availability on a network is checked by `CheckDeployment` (§12).
+- Transcript tags: `keccak256("TrustPoker/v2/key" | "TrustPoker/v3/shares" | "TrustPoker/v3/reencrypt" | "TrustPoker/v3/blind" | "TrustPoker/v2/complaint" | "TrustPoker/v2/shuffle")` (protocol §2) and the escrow pad's `"TrustPoker/v2/escrow-pad"` (protocol §6.13); commitment-key DST `TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_` (protocol §2.6).
+- EIP-2537 precompiles: `BLS12_G1ADD` 0x0b and `BLS12_G1MSM` 0x0c on every proof-carrying call; `BLS12_MAP_FP_TO_G1` 0x10 and SHA-256 (0x02) only in the constructor of `ShuffleVerifier` (hash-to-curve); `MODEXP` (0x05) there and for the Lagrange coefficient of every recovery submission (`Lagrange.inverse`). Availability on a network is checked by `CheckDeployment` (§12).
 
 ### 5.2 Proof context
 
 ```
 ctx = keccak256(abi.encode(DOMAIN, block.chainid, address(this), tableId, handId, seat, owner))   // bytes32, not reduced
-DOMAIN ∈ { keccak256("TrustPoker.v2.hand"), keccak256("TrustPoker.v2.shuffle") }
+DOMAIN ∈ { keccak256("TrustPoker.v2.seat"), keccak256("TrustPoker.v2.hand"), keccak256("TrustPoker.v2.escrow"), keccak256("TrustPoker.v2.shuffle") }
 ```
-`address(this)` is the core (library code runs in its context); `owner` is the seat owner. Prepared keys and rounds use `handId + 1`. A new deck's rounds (protocol §9.2) use the `shuffle` domain of the hand; the deck's key `J` and the chain from `D0` keep them apart from the first deck's rounds.
+`address(this)` is the core (library code runs in its context); `owner` is the seat owner. The seat key's proof uses the `seat` domain with `handId = 0` (protocol §4.2); a hand key uses `escrow` in a resilient hand (its escrow pad is bound to the same context) and `hand` in a strict one. Prepared keys and rounds use `handId + 1`. A new deck's rounds (protocol §9.2) use the `shuffle` domain of the hand; the deck's key `J` and the chain from `D0` keep them apart from the first deck's rounds.
 
 ### 5.3 Verifier interfaces
 
 | Function | Statement (protocol) | Calldata |
 |---|---|---|
-| `SigmaVerifier.verifyKey(ctx, P, proof)` | §2.2 | `bytes32`, `Point`, `KeyProof {Point R; uint256 z}` |
+| `SigmaVerifier.verifyKey(ctx, P, proof, extra)` | §2.2; `extra` = the escrow's commitments, validated in the same `G1MSM` with scalar 0 | `bytes32`, `Point`, `KeyProof {Point R; uint256 z}`, `Point[]` |
 | `SigmaVerifier.verifyShares(P, c1[], d[], proof)` | §2.3; at most 127 items | `Point`, `Point[]`, `Point[]`, `DleqProof {Point T0; Point T1; uint256 z}` |
 | `SigmaVerifier.verifyReencrypt(pk, J, c1[2], R[2], H1[2], H2[2], proof)` | §2.5 | `Point × 2`, `Point[2] × 4`, `ReencProof {Point T0; Point[2] T1; Point[2] T2; uint256 z; uint256[2] zr}` |
 | `SigmaVerifier.verifyBlinds(D1[], D2[], B1[], B2[], proof)` | §2.8; at most 127 items | `Point[] × 4`, `BlindProof {Point[] U1; Point[] U2; uint256[] z}` |
+| `SigmaVerifier.verifyComplaint(E, B, K, proof)` | §2.9: `K = w·B` for the `w` with `E = w·G` (`E` the complainer's seat key, `B` the dealer's key) | `Point × 3`, `DleqProof` |
 | `ShuffleVerifier.verify(ctx, J, X, Y, proof)` | §2.4 | `bytes32`, `Point`, `Point[104] × 2`, `bytes` (6,272) |
 | `ShuffleVerifier.commitmentKey()` | §2.6 | — (returns `Point[53]`: `g_1..g_52, h`) |
 
@@ -210,7 +220,7 @@ All verification functions return `bool`; an invalid point makes the call revert
 ### 5.4 Share batches
 
 - A batch is one share proof for `m = cards.length` cards, `1 ≤ m ≤ 26` (no fixed sizes, no padding). A submission may carry several batches; together they must cover the owed set exactly.
-- `P` and every `c1` come from contract state, never from calldata (protocol §2.3): `P = pk[i]`; the openings of the exclusion (§5.6) are share proofs with `P = pk[i]` over the pairs' stored sums `S1`.
+- `P` and every `c1` come from contract state, never from calldata (protocol §2.3): `P = pk[i]`; the openings of the exclusion (§5.6) are share proofs with `P = pk[i]` over the pairs' stored sums `S1`; a recovery batch (§5.7) has `P = λ_j·P_ij`, computed on chain from the stored key and the escrow whose hash is stored.
 - Each `d` is validated by the share proof's `G1MSM` before it is added to an accumulator.
 
 ### 5.5 Accumulators and reveal
@@ -226,6 +236,12 @@ All verification functions return `bool`; an invalid point makes the call revert
 - **Blinds.** `Δ = Y_k − T_t` for every candidate and target is computed on chain (two `G1ADD` with a negation per pair); the caller sends `B = a·Δ` with one blinding proof (protocol §2.8). The sums `S1 = Σ B1`, `Z = Σ B2` are kept per pair; the first blind of a candidate in a pass overwrites them.
 - **Openings.** The open step starts when every holder has blinded the pass. The caller sends `e = sk·S1` per pair with one share proof (`P = pk[i]`, the `c1` being the pairs' `S1`); `Z −= e`. The holder that opens a candidate last decides it: burned if some pair has `Z = O` (the candidate equals that target's card), clean otherwise. When the pass is done, the clean candidates are installed if there are enough, otherwise the next pass opens with the following candidates. The view (`redealView`) shows `O` for pairs nobody blinded yet in the pass.
 - **Sizes.** At nine seats (eight holders) a pass has at most 5 candidates × 16 targets = 80 pairs. One `submitBlinds` with 32 pairs costs 6.50M gas, the whole pass of openings (80 pairs) 3.54M (§10): clients send blinds in parts of at most 32 pairs and openings for the whole pass at once (CLIENT §5c).
+
+### 5.7 Key escrow and recovery (protocol §6.13, §8.11)
+
+- **Escrow at `submitKey`** (and `submitNextKey` in a resilient preparation). `A` must have `n − 2` points and `ct` `n − 1` scalars below `r`; the commitments go into the key proof's `G1MSM` as `extra` points with scalar 0, so each is validated (protocol §2.7) at no extra call. Only `escrowHash[i] = keccak256(abi.encode(pk_i, A, ct))` is stored; the escrow is in the `KeySubmitted` event. A strict hand takes an empty escrow.
+- **Complaint** (`ComplaintLib.complainEscrow`). The re-supplied escrow must match the stored hash (of the hand or of the preparation). The complaint proof is checked with `E` = the complainer's `encPk`, `B` = the dealer's key, `K` from calldata; then `Escrow.convict` computes the pad from the dealer's `escrow`-domain context, the complainer's sharing point, `pk_i`, `K` and `keccak256(abi.encode(A))`, decrypts `s' = ct − pad mod r` and compares `s'·G` with `P_ij = pk_i + Σ x_j^m·A_m` (one `G1MSM`). A correct share reverts `InvalidComplaint`. A conviction in the hand penalizes the dealer as at a timeout of the state (`P_pre` in `KeyGen`/`Shuffle`, `P_deal` in `DealHole`) and cancels through `SettlementLib.cancel`; in a preparation it discards the preparation without a penalty. The window (protocol §6.13) is checked from `pendingMask` in `DealHole`: the complainer's own bit and at least one other participant's must still be set.
+- **Recovery** (`CryptoLib.submitRecoveryShares`). When the first failure of a resilient hand (`offenderMask = 0`, so on the first deck) in `Reveal` or `Runout` step 1 has a single offender and leaves at least two contenders, `HandLib._shareTimeout` penalizes and folds it as usual and then, instead of `afterCommunityFailure`, calls `HandOps.startRecovery`: `Hand.recovered` = its roster index, the designation (protocol §6.11) stays if it did not fail and three or more contenders are left, is drawn again from this block if it failed, and lapses with two; the state's obligations open again from phase A with the helpers' recovery bits and a new deadline. The recovery cards (`HandOps.recoveryCards`) are the unrevealed community cards whose `mask` lacks the recovered seat: the whole rest of the board, recovered at once. A helper re-supplies the recovered seat's escrow (checked against `escrowHash`); the core computes `λ_j` (`Lagrange.coefficient`) and `P = λ_j·P_ij` (`Escrow.shareCommitment`, one `G1MSM`), verifies the batches with `verifyShares` against `P` and the cards' stored `c1`, and adds each part to the card's `rec` (§4). With every helper's part in, `rec` joins `acc` as the recovered seat's share (`ShareOps`), which may reveal the card. A non-folded helper's submission in block `phaseBlock` reverts `DesignationPending`, like a contender's shares. A helper that misses its phase is an offender like any other: recovery is then no longer available, the collected parts are dropped and `afterCommunityFailure` decides among the rest.
 
 ---
 
@@ -244,7 +260,7 @@ All verification functions return `bool`; an invalid point makes the call revert
 
 ## 7. Obligation engine
 
-Notation for roster index `i` in the current hand: `F` folded, `A` all-in, `act = ¬F ∧ ¬A`, `R` released, `H` holder of the current deck (every participant for the first deck; for a new deck the participants that have not failed in the hand, folded or not, protocol §9.1). `lacks(c, i)` = bit `i` not in `cards[c].mask`. `U` = unrevealed community cards. `street(s)` = deck indices of street `s`. `hole(i)` = `{i, i+n}`.
+Notation for roster index `i` in the current hand: `F` folded, `A` all-in, `act = ¬F ∧ ¬A`, `R` released, `H` holder of the current deck (every participant for the first deck; for a new deck the participants that have not failed in the hand, folded or not, protocol §9.1). `lacks(c, i)` = bit `i` not in `cards[c].mask`; `recLacks(c, j)` = bit `j` not in `cards[c].recMask`. `U` = unrevealed community cards. `d` = the recovered seat (`Hand.recovered`, protocol §8.10). `street(s)` = deck indices of street `s`. `hole(i)` = `{i, i+n}`.
 
 ### 7.1 Owed cards per state
 
@@ -253,20 +269,21 @@ Notation for roster index `i` in the current hand: `F` folded, `A` all-in, `act 
 | `DealHole` | `{c ∈ hole(k), k ≠ i : lacks(c, i)}` |
 | `Reveal[s]` | `H ∧ ¬F`: `{c ∈ street(s) : lacks(c,i)}` (all-in players too); `H ∧ F ∧ ¬R`: `{c ∈ U : lacks(c,i)}`; else `∅` |
 | `Runout` step 1 (board) | `H ∧ ¬(F ∧ R)`: `{c ∈ U : lacks(c,i)}`; else `∅` |
+| Recovery (`Reveal`, `Runout` step 1; `d ≠ NONE`, first deck) | Besides the row above, every participant `j ≠ d`, folded or not: `{c ∈ U : lacks(c,d) ∧ recLacks(c,j)}` (`HandOps.recoveryCards`, `recLacking`); a separate obligation (`ObligationKind.Recovery`, bit in `recPendingMask`) |
 | `Runout` step 2 (hands) | `¬F`: `{c ∈ hole(i) : lacks(c,i)}`; else `∅` |
 | `Showdown` | `¬F`: `{c ∈ hole(i) : lacks(c,i)}` (or `muck`) |
 | `Redeal` | Re-encryption step: every holder that has not re-encrypted. Shuffle step: the shuffler of the current round. Blind and open steps: every holder, for the candidates of the pass it has not covered yet (`blindMask` / `openMask`) |
 
-- Phases (protocol §6): in `Reveal`, `Runout` and `Showdown` the owed sets above are opened per phase. Contenders are the non-folded seats (`HandOps.contenders`). Without a designated contender phase A (`contenderPhase = false`) is the folded seats and phase B the contenders; with one (protocol §6.11: `Reveal` and `Runout` step 1 with three or more contenders) phase A is everyone but the designated seat (everyone while it is not drawn) and phase B the designated seat alone (`HandOps.phaseScope`). `HandOps._openPhase` sets `obligedMask`/`pendingMask` to the scope's seats with a non-empty owed set; `_openFirst` opens phase A and falls through to phase B when A is empty; `advance()` opens phase B when A is done and leaves the state when B is done. Every owed set after the deal is lacking-based, so opening a phase again never re-obliges a seat that already delivered.
-- Designation (protocol §6.11): `enterShareState` sets `designate`, `designated = NONE` and `phaseBlock = block.number`. `HandOps.resolveDesignation` draws `keccak256(abi.encode(blockhash(phaseBlock), tableId, handId, deckGen, state, street)) mod c` among the `c` contenders in roster order, records it, emits `Designated` and takes its bit out of phase A's masks. It runs on a contender's `submitShares`, which reverts `DesignationPending` in block `phaseBlock` itself, and on `timeout()`, whose deadline lies after that block; a folded holder's release does not draw. After 256 blocks `blockhash` reads 0 and the draw is still a fixed function of public data. `handView` and `obligations` show the seat the next such call will fix as soon as `block.number > phaseBlock`.
-- Share-state timeouts (`HandLib._shareTimeout`): every seat with an open obligation of the current phase failed. In `Reveal`, `Runout` step 1 and `Redeal` each offender pays `P_mid` and folds, all-in or not; a folded holder pays the same and stays folded (protocol §8.6), and `RedealLib.afterCommunityFailure` decides: one contender left → `Settle`; none → `Settle`, the pot forfeited; the holders' key sum is `O` → void (protocol §9.1); otherwise a new deck among them. In `Runout` step 2 and `Showdown` the offenders muck by force without a penalty and sit out next (protocol §8.5); if nobody else is left they stay in with equal hands (`Split` settlement).
+- Phases (protocol §6): in `Reveal`, `Runout` and `Showdown` the owed sets above are opened per phase. Contenders are the non-folded seats (`HandOps.contenders`). Without a designated contender phase A (`contenderPhase = false`) is the folded seats and phase B the contenders; with one (protocol §6.11: `Reveal` and `Runout` step 1 with three or more contenders) phase A is everyone but the designated seat (everyone while it is not drawn) and phase B the designated seat alone (`HandOps.phaseScope`). `HandOps._openPhase` sets `obligedMask`/`pendingMask` to the scope's seats with a non-empty owed set, and `recObligedMask`/`recPendingMask` to the scope's helpers that still owe recovery shares; `_openFirst` opens phase A and falls through to phase B when A is empty; `advance()` opens phase B when both masks of phase A are clear and leaves the state when B's are. Every owed set after the deal is lacking-based, so opening a phase again never re-obliges a seat that already delivered.
+- Designation (protocol §6.11): `enterShareState` sets `designate`, `designated = NONE` and `phaseBlock = block.number`. `HandOps.resolveDesignation` draws `keccak256(abi.encode(blockhash(phaseBlock), tableId, handId, deckGen, state, street)) mod c` among the `c` contenders in roster order, records it, emits `Designated` and takes its bit out of phase A's masks. It runs on a contender's `submitShares` or `submitRecoveryShares`, which revert `DesignationPending` in block `phaseBlock` itself, and on `timeout()`, whose deadline lies after that block; a folded holder's release does not draw. After 256 blocks `blockhash` reads 0 and the draw is still a fixed function of public data. `handView` and `obligations` show the seat the next such call will fix as soon as `block.number > phaseBlock`.
+- Share-state timeouts (`HandLib._shareTimeout`): every seat with an open obligation of the current phase (`pendingMask | recPendingMask`) failed. In `Reveal`, `Runout` step 1 and `Redeal` each offender pays `P_mid` and folds, all-in or not; a folded holder pays the same and stays folded (protocol §8.6). The single offender of a resilient hand's first failure, with at least two contenders left, becomes the recovered seat (§5.7, protocol §8.10); otherwise `RedealLib.afterCommunityFailure` decides: one contender left → `Settle`; none → `Settle`, the pot forfeited; the holders' key sum is `O` → void (protocol §9.1); otherwise a new deck among them. In `Runout` step 2 and `Showdown` the offenders muck by force without a penalty and sit out next (protocol §8.5); if nobody else is left they stay in with equal hands (`Split` settlement).
 - `Redeal` (protocol §9): the re-encryption step obliges every holder at once (deadline `reveal`); the shuffle step obliges one shuffler per round (`pendingMask` = its bit, deadline `shuffleRound`); each exclusion step obliges every holder (deadline `reveal`). A holder may cover the pass's candidates over several transactions; its bit clears once it has covered all of them. The open step opens when the last holder has blinded; the last opening of a pass opens the next pass or installs the clean candidates and resumes the hand in `Reveal` of the current street, or in `Runout` if betting is closed.
 - `Runout` runs in two steps (protocol §6.7): `Hand.runoutHands` is false in step 1; when step 1 has no open obligation the board is complete, `advance()` sets the flag and enters step 2 with a new deadline (a `Runout` entered with the board already complete passes through step 1 at once). A step-1 failure is a community failure, a step-2 failure a hole failure (protocol §8.4) — the timeout classification needs no special case. `handView().runoutStep` reports 1 or 2.
 - A seat's own shares must cover its full owed set in one call (`submitShares` may carry several batches); partial submissions are rejected (`BadCardSet`). Hence a seat's obligation in a share state is a single bit of `pendingMask`, set on entering the state or phase for every seat with a non-empty owed set and cleared by its call; `advance()` leaves the state when `pendingMask = 0`. A timeout classifies exactly the `pendingMask` seats.
 - `released` is set when a folded holder delivers all of `U`. All-in players owe the street's shares like active players.
 - `Showdown`: `revealHole` = shares for `hole(i)`; `muck(tableId, handId)` (phase B only) sets folded and clears the seat's pending bit.
-- `Bet`: `act(tableId, handId, street, currentBet, action, raiseTo, release)`; `BettingLib.checkTurn` rejects a mismatch with `StaleAction` before anything else (protocol §7.2).
-- A voluntary fold goes through `BettingLib.foldWithRelease` and `CryptoLib.acceptRelease` with exactly `U` (empty on the river), so it is always released; `HandOps.applyAction` alone is used only by the `Bet` timeout (an unreleased fold).
+- `Bet`: `act(tableId, handId, street, currentBet, action, raiseTo, release)` goes to `CryptoLib.act`, which rejects a mismatch with `StaleAction` before anything else (protocol §7.2).
+- A voluntary fold passes its release to the share acceptance of `CryptoLib` with exactly `U` (empty on the river), so it is always released; `HandOps.applyAction` alone is used only by the `Bet` timeout (an unreleased fold).
 
 ### 7.2 Transition check
 
@@ -293,9 +310,9 @@ The betting entry check can lead straight to `Settle`, `Runout`, `Showdown` or `
 
 | State | Handler |
 |---|---|
-| `KeyGen`, `Shuffle`, `DealHole` | Offenders = seats with unfulfilled obligations → penalties (`P_pre`, or `P_deal` in `DealHole`) into the pool → cancel (protocol §8.1, §8.2), which shares the pool |
+| `KeyGen`, `Shuffle`, `DealHole` | Offenders = seats with unfulfilled obligations → penalties (`P_pre`, or `P_deal` in `DealHole`) into the pool → cancel (protocol §8.1, §8.2), which shares the pool. A proven escrow complaint (§5.7) cancels the same way with the dealer as the offender |
 | `Bet` | Auto check/fold for `toAct` (protocol §7.6), the seat sits out next; `advance()` |
-| `Reveal`, `Runout`, `Showdown` | Draw a pending designation; offenders = `pendingMask`. Community states: `P_mid`, fold, `RedealLib.afterCommunityFailure` (`Settle`, void or `Redeal`); hole states: forced mucks, or the split settlement when nobody else is left, then `advance()`. The penalties stay in the pool until the end of the hand |
+| `Reveal`, `Runout`, `Showdown` | Draw a pending designation; offenders = `pendingMask | recPendingMask`. Community states: `P_mid`, fold; the single offender of a resilient hand's first failure with two or more contenders left is recovered (`HandOps.startRecovery`, protocol §8.10), otherwise `RedealLib.afterCommunityFailure` (`Settle`, void or `Redeal`); hole states: forced mucks, or the split settlement when nobody else is left, then `advance()`. The penalties stay in the pool until the end of the hand |
 | `Redeal` | As a community state: every holder that has not re-encrypted, the shuffler of the round, or every holder that has not covered the pass, pays `P_mid` and folds (a folded holder stays folded); then `afterCommunityFailure` among the rest |
 | `Settle` | Not applicable (`settle()` instead) |
 
@@ -303,7 +320,7 @@ The betting entry check can lead straight to `Settle`, `Runout`, `Showdown` or `
 
 ### 7.4 Deadlines
 
-Armed only by `HandOps.arm` (protocol §13 inv. 3), which is called on: `startHand` (`KeyGen`, or the state an adopted preparation enters, `PrepLib.adopt`); each shuffle round (`CryptoLib`); entering a share state or its phase B (`HandOps.enterShareState`, `advance()`); each new player to act in `Bet` (`advance()`); and each step and round of a new deck (`RedealLib`). `enterSettle` and the end of the hand clear the deadline. No seat-management or preparation call touches it.
+Armed only by `HandOps.arm` (protocol §13 inv. 3), which is called on: `startHand` (`KeyGen`, or the state an adopted preparation enters, `PrepLib.adopt`); each shuffle round (`CryptoLib`); entering a share state or its phase B (`HandOps.enterShareState`, `advance()`); each new player to act in `Bet` (`advance()`); the start of a recovery (`HandOps.startRecovery`); and each step and round of a new deck (`RedealLib`). `enterSettle` and the end of the hand clear the deadline. No seat-management or preparation call touches it.
 
 ---
 
@@ -338,27 +355,27 @@ Hand strength: `HandRank` (`src/lib/HandRank.sol`, protocol §10.3). One `uint32
 |---|---|---|---|
 | Library and setup unit tests | `contracts/test/lib/` (`Core.t.sol`: `CardTable`, `G1`, `Ctx`; `HandRank.t.sol`; `CoreSetup.t.sol`: constructor wiring, table parameters, join validation, `PlayChipsBank`) | Real where used | Real (`G1`, `CardTable`, `D0`) |
 | Verifier tests | `contracts/test/verifiers/` | Real `SigmaVerifier`, `ShuffleVerifier` | Proofs from the Solidity test provers (`SigmaProver`, `ShuffleProver`) and from `client/core` fixtures (`test/fixtures/sigma/`, written by `client/core` `scripts/contract-fixtures.ts` and `src/protocol/bls/fixtures.ts`); cheating provers, bit flips, non-canonical, off-curve and non-subgroup points; the commitment key against RFC 9380 and against the client |
-| Scenario tests (protocol §15) | `contracts/test/scenarios/` | Real `SigmaVerifier` and `ShuffleVerifier` with proofs from `SigmaProver` and `ShuffleProver`; the harness fixes the deal through a chosen permutation in the last round. `AcceptAllShuffle` with `DeckRigger` only for decks with plaintexts no real shuffle can produce (a point that is not a card, D17) | Real points: keys, shares `sk·c1`, hole re-encryptions, blinds and openings computed with `TestG1` (precompiles) |
+| Scenario tests (protocol §15) | `contracts/test/scenarios/` (escrow complaints E1–E9 in `EscrowComplaints.t.sol`, recovery V1–V13 in `Recovery.t.sol`) | Real `SigmaVerifier` and `ShuffleVerifier` with proofs from `SigmaProver` and `ShuffleProver`; the harness fixes the deal through a chosen permutation in the last round. `AcceptAllShuffle` with `DeckRigger` only for decks with plaintexts no real shuffle can produce (a point that is not a card, D17) | Real points: keys, escrows (Feldman commitments, padded shares), shares `sk·c1`, recovery shares `λ_j·s_dj·c1`, complaint keys, hole re-encryptions, blinds and openings computed with `TestG1` (precompiles) |
 | Bank tests | `contracts/test/bank/` | As scenarios | `TokenBank` against hostile tokens (blocklist, fee on transfer, transfer hooks, odd decimals); the seat, failure and settlement suites rerun on a `TokenBank` core |
 | Chat and names | `contracts/test/chat/`, `contracts/test/names/` | As scenarios / — | `TableChat` against the core's seats; `NameRegistry` |
 | Regression tests | `contracts/test/regression/` (`DesignAttacks.t.sol`: the attacks of protocol §13 inv. 11 and the subgroup check of inv. 14; `ReviewFindings.t.sol`, `Review2Findings.t.sol`: findings of earlier reviews) | As scenarios; a few deploy a bare core with accepting verifiers | Real points |
 | Gas per entry point | `contracts/test/gas/` (profile `gas`, isolated transactions) | Real | `snapshots/HeadsUpGas.json`, `snapshots/MultiWayGas.json`; every multi-way transaction is asserted < 10M gas |
-| Invariant tests | `contracts/test/invariants/` | `AcceptAllSigma`, `AcceptAllShuffle` (proofs are not checked: the fuzzer's decks may carry any plaintext) | Real curve arithmetic with small scalars (hand keys < 2^40, deck randomness < 2^12) |
-| End-to-end hands | `client/core` `npm run test:e2e` (`scripts/e2e.sh`): throwaway anvil (Prague), `Deploy.s.sol`, the client library's own provers and planner; run by hand, not in CI | Real | Real |
+| Invariant tests | `contracts/test/invariants/` (`InvariantsTest` on a resilient table, `InvariantsStrictTest` on a strict one) | `AcceptAllSigma`, `AcceptAllShuffle` (proofs are not checked: the fuzzer's decks may carry any plaintext) | Real curve arithmetic with small scalars (hand keys < 2^40, deck randomness < 2^12); correct escrows, so recovery shares are real |
+| End-to-end hands | `client/core` `npm run test:e2e` (`scripts/e2e.sh`): throwaway anvil (Prague), `Deploy.s.sol`, the client library's own provers and planner (heads-up checklist, a new deck, a recovered seat at a resilient table: `resilient.e2e.test.ts`); `bots` `scripts/local-e2e.sh` (bots at a resilient table); run by hand, not in CI | Real | Real |
 
 Test harness (`contracts/test/utils/`):
 - `TestG1` — `G1` helpers on the EIP-2537 precompiles (`mul`, `mulG`, `add`, `neg`, scalars mod `r`).
-- `SigmaProver` — TEST ONLY Solidity prover for key, share, re-encryption and blinding proofs (same transcripts as `client/core`), so scenarios run the real `SigmaVerifier`. `ShuffleProver` — the same for shuffle rounds.
+- `SigmaProver` — TEST ONLY Solidity prover for key, share, re-encryption, blinding and complaint proofs (same transcripts as `client/core`), so scenarios run the real `SigmaVerifier`. `ShuffleProver` — the same for shuffle rounds.
 - `AcceptAllShuffle`, `AcceptAllSigma` (`AcceptAllVerifier.sol`) — accepting stand-ins for the decks a real shuffle cannot produce, the invariant fuzzer and bare-core tests.
 - `DeckRigger` — with the accepting shuffle verifier, builds a final deck encrypting chosen plaintexts under `J` with known randomness.
 - `LobbyRecords` — decodes the records of `openTables`.
-- `TableHarness` — deploys the core (real verifiers by default), seats simulated players (`Player`: owner, operator, deterministic `sk`, `pk`; shares, hole re-encryptions, blinds and openings), runs `startHand`, fulfils obligations on request (shuffle rounds with a chosen permutation in the last round, a new deck's re-encryption step and rounds with a chosen order of its first cards, `_setRedealTop`; the exclusion passes), warps time and moves to the next block before a deadline passes or a contender's share (protocol §6.11). `_checkInvariants()` (called at the end of every scenario) asserts protocol §13 inv. 1 and 18 (custody, also bank balances vs. claims; the pool in `Idle`), 2 (drives the current state to `Idle` with `timeout`/`settle` only, on a snapshot), 3 (outsider calls do not move the deadline), 8 (keys distinct, `J = Σ pk` of the holders `≠ O`) and 19 (the set of open tables); while logs are drained it checks 4 (every `OffenderPenalized` ≥ `P_pre` unless the seat is left without chips), 5 (every `PotAwarded` winner is a live roster seat), 6 (every `CardRevealed` card has the mask of its deck's holders), 10 (a new deck's community card is on the board once and is no holder's hole card) and 18 (penalty recipients); inv. 9 is checked after every last key and by F7; inv. 7 by S10; inv. 11 and 14 by `DesignAttacks.t.sol` and F10; inv. 15 by N1–N12; inv. 16 by L1–L6; inv. 17 by D3–D5 and R1–R15.
+- `TableHarness` — deploys the core (real verifiers by default), seats simulated players (`Player`: owner, operator, seat key, deterministic `sk`, `pk`; escrows, shares, recovery shares, complaints, hole re-encryptions, blinds and openings), runs `startHand`, fulfils obligations on request (shuffle rounds with a chosen permutation in the last round, a new deck's re-encryption step and rounds with a chosen order of its first cards, `_setRedealTop`; the exclusion passes), warps time and moves to the next block before a deadline passes or a contender's share (protocol §6.11). `_checkInvariants()` (called at the end of every scenario) asserts protocol §13 inv. 1 and 18 (custody, also bank balances vs. claims; the pool in `Idle`), 2 (drives the current state to `Idle` with `timeout`/`settle` only, on a snapshot), 3 (outsider calls do not move the deadline), 8 (keys distinct, `J = Σ pk` of the holders `≠ O`) and 19 (the set of open tables); while logs are drained it checks 4 (every `OffenderPenalized` ≥ `P_pre` unless the seat is left without chips), 5 (every `PotAwarded` winner is a live roster seat), 6 (every `CardRevealed` card has the mask of its deck's holders), 10 (a new deck's community card is on the board once and is no holder's hole card) and 18 (penalty recipients); inv. 20 on the recovery obligations; inv. 9 is checked after every last key and by F7; inv. 7 by S10; inv. 11 and 14 by `DesignAttacks.t.sol` and F10; inv. 15 by N1–N12; inv. 16 by L1–L6; inv. 17 by D3–D5 and R1–R15; inv. 20 also by V1–V13.
 
 Rules:
 - Test names carry the scenario ID: `test_D3_foldedUnreleasedMissesRelease()`.
 - Every scenario in protocol §15 has exactly one test with its ID; `contracts/script/check-scenarios.sh [maxStage]` lists missing and duplicated IDs (greps the matrix against test names; the last column of a protocol §15 row is read as its stage, and an optional `maxStage` limits failures for missing IDs to rows up to that stage). A row whose last column is `—` is a removed scenario: no test may carry its ID. `contracts/script/check-scenarios.test.sh` tests the script on fixtures.
 - Tests outside protocol §15 never start with a scenario-shaped ID (`test_<letter><digits>_`): regression tests carry their review's namespace (`test_review2_M1_...`) or `test_attack_...`.
-- Invariant handler actions (`test/invariants/Handler.sol`, one 9-seat table, 12 owners with session keys): `join` (direct or through a session grant; every other newcomer turns on `postToEnter`), `leaveSeat`, `topUp` / `topUpBond` by owner or operator, `sitOut` / `sitIn`, `postToEnter` (after every `startHand` the handler checks protocol §5 rule 5a for each poster), `evict`, `setOperator`, `revokeGrant`, `warp`, `startHand`, `progress` (1–24 honest steps: keys, shuffle rounds, share batches of random sizes, random legal betting actions, reveal or muck, settle; 1 in 32 final decks carries a non-card point; a new deck's re-encryptions, rounds with a random permutation, blinds and openings for random parts of a pass; a contender's share in block `phaseBlock`, which must revert `DesignationPending`), `prepare` (preparation calls; the current hand's state, deadline, turn, chain and obligations must not change: inv. 15), `timeoutNow` (skip obligations, partly fulfilled first), `failOne` (one seat misses the current obligation; in a community state that starts a new deck), `badShares` (invalid submissions that must revert). Invariants (`Invariants.t.sol`) on the state after every call: protocol §13 inv. 1 and 18, 2, 8 and 9 (also: a new deck's chain starts at `D0` under `Σ pk` of its holders, and after a new deck every participant holds it unless it was penalized in the hand), 12, 13, 16 (`invariant_designation`: a designation exactly in a community state with three or more contenders, of a non-folded contender, out of phase A, alone in phase B), 19 (`invariant_openTables`); as handler ghost counters: 3, 4, 5, 6, 7, 9, 10, 12, 13, 15, 16, 18; every call the handler expects to succeed must succeed (`fail_on_revert = true`).
+- Invariant handler actions (`test/invariants/Handler.sol`, one 9-seat table, 12 owners with session keys): `join` (direct or through a session grant; every other newcomer turns on `postToEnter`), `leaveSeat`, `topUp` / `topUpBond` by owner or operator, `sitOut` / `sitIn`, `postToEnter` (after every `startHand` the handler checks protocol §5 rule 5a for each poster), `evict`, `setOperator`, `revokeGrant`, `warp`, `startHand`, `progress` (1–24 honest steps: keys, shuffle rounds, share batches of random sizes, random legal betting actions, reveal or muck, settle; 1 in 32 final decks carries a non-card point; a new deck's re-encryptions, rounds with a random permutation, blinds and openings for random parts of a pass; a contender's share in block `phaseBlock`, which must revert `DesignationPending`; recovery shares from the helpers), `prepare` (preparation calls, escrows in a resilient preparation; the current hand's state, deadline, turn, chain and obligations must not change: inv. 15), `timeoutNow` (skip obligations, partly fulfilled first), `failOne` (one seat misses the current obligation; in a community state that recovers its seat on the resilient table's first failure and starts a new deck otherwise), `badShares` (invalid submissions that must revert). Invariants (`Invariants.t.sol`) on the state after every call: protocol §13 inv. 1 and 18, 2, 8 and 9 (also: a new deck's chain starts at `D0` under `Σ pk` of its holders, and after a new deck every participant holds it unless it was penalized in the hand), 12, 13, 16 (`invariant_designation`: a designation exactly in a community state with three or more contenders, of a non-folded contender, out of phase A, alone in phase B), 19 (`invariant_openTables`); as handler ghost counters: 3, 4, 5, 6, 7, 9, 10, 12, 13, 15, 16, 18, 20; both suites (resilient and strict table) run the same handler; every call the handler expects to succeed must succeed (`fail_on_revert = true`).
 - Foundry profiles (`contracts/foundry.toml`): `default` (fuzz 256 runs; invariant 64 runs × depth 64; `test/gas/` excluded), `ci` (fuzz 2,048 runs; invariant 256 runs × depth 128), `gas` (only `test/gas/`, every call an isolated transaction). Gas snapshots are committed: `.gas-snapshot` (`forge snapshot`, `make snapshot`) and the per-entry-point `snapshots/HeadsUpGas.json` and `snapshots/MultiWayGas.json` written by `FOUNDRY_PROFILE=gas forge test`; changes are reviewed in the diff, no gas threshold is enforced automatically.
 - CI (`.github/workflows/ci.yml`) runs only when started by hand (`workflow_dispatch`). Contracts job: `forge build --sizes`, `forge fmt --check`, `FOUNDRY_PROFILE=ci forge test`, `node script/gen-card-table.mjs --check`, `check-scenarios.test.sh`, `check-scenarios.sh 6`, `check-sizes.sh`, `FOUNDRY_PROFILE=gas forge test`. Client jobs: `client/core` typecheck and unit tests (real Σ proofs and shuffle rounds); `web`, `app` and `bots` typecheck, tests and builds.
 
@@ -366,85 +383,101 @@ Rules:
 
 ## 10. Gas budget
 
-From the committed snapshots (`FOUNDRY_PROFILE=gas forge test`, every call an isolated transaction, intrinsic gas and calldata included; `snapshots/HeadsUpGas.json`, `snapshots/MultiWayGas.json`, written 2026-12-04). Every proof is real: Σ proofs from `test/utils/SigmaProver.sol`, shuffle proofs from `test/utils/ShuffleProver.sol`, verified by the deployed `SigmaVerifier` / `ShuffleVerifier`. Steady state = a later hand at the table (storage slots reused); first hand at a fresh table in brackets where it differs.
+From the committed snapshots (`FOUNDRY_PROFILE=gas forge test`, every call an isolated transaction, intrinsic gas and calldata included; `snapshots/HeadsUpGas.json`, `snapshots/MultiWayGas.json`, written 2026-12-06). Every proof is real: Σ proofs from `test/utils/SigmaProver.sol`, shuffle proofs from `test/utils/ShuffleProver.sol`, verified by the deployed `SigmaVerifier` / `ShuffleVerifier`. Steady state = a later hand at the table (storage slots reused); first hand at a fresh table in brackets where it differs. Tables of three or more seats are resilient unless a table says otherwise; heads-up hands never have an escrow.
 
-Verifier cost alone (`test/verifiers/Verifiers.t.sol`, external call, measured 2026-12-04): key proof 39k; share proof 85k / 137k / 314k / 2.11M for 2 / 5 / 16 / 127 items; re-encryption proof 156k; blinding proof 73k / 768k / 4.42M for 1 / 16 / 80 pairs; shuffle proof 1.98M (one 272-point `G1MSM`, 6,272-byte proof). Deploying `ShuffleVerifier` costs 3.94M (it hashes the 53 commitment-key generators to the curve in its constructor).
+Verifier cost alone (`test/verifiers/Verifiers.t.sol`, external call, measured 2026-12-06): key proof 39k (without escrow points); complaint proof 78k; share proof 85k / 137k / 314k / 2.11M for 2 / 5 / 16 / 127 items; re-encryption proof 156k; blinding proof 73k / 768k / 4.42M for 1 / 16 / 80 pairs; shuffle proof 1.98M (one 272-point `G1MSM`, 6,272-byte proof). Deploying `ShuffleVerifier` costs 3.94M (it hashes the 53 commitment-key generators to the curve in its constructor).
 
 | Target (every transaction) | Measured |
 |---|---|
-| < 10M gas at 9 seats (hard limit, A10) | largest: `submitBlinds` with 32 pairs at n = 9, **6.50M**; without a new deck the first-hand `submitNextShuffleLast` at n = 9, 5.63M |
-| `submitShuffle` ≤ 3.0M | 2.60–2.68M (prepared and new-deck rounds included) |
-| `submitShuffleLast` ≤ 6.0M | 2.82M heads-up … 5.62M (first hand, n = 9) |
-| `act` ≤ 0.15M | ≤ 0.16M (n = 9 check: 156k, above the target) |
-| `settle`, n = 9 ≤ 1.5M | 0.74M |
+| < 10M gas at 9 seats (hard limit, A10) | largest: `submitBlinds` with 32 pairs at n = 9 (strict table), **6.50M**; without a new deck the first-hand `submitNextShuffleLast` at n = 9, 5.69M |
+| `submitShuffle` ≤ 3.0M | 2.60–2.74M (prepared and new-deck rounds included) |
+| `submitShuffleLast` ≤ 6.0M | 2.83M heads-up … 5.62M (first hand, n = 9) |
+| `act` ≤ 0.15M | ≤ 0.17M (n = 9 check: 163k, above the target) |
+| `settle`, n = 9 ≤ 1.5M | 0.75M |
 | `timeout` ≤ 1.0M | ≤ 0.35M |
+| `submitRecoveryShares` ≤ 1.0M | ≤ 0.78M (n = 9) |
 | A new deck's transactions ≤ 7.0M | ≤ 6.50M (n = 9) |
 
 Heads-up:
 
 | Call | Gas |
 |---|---|
-| `createTable` | 329k |
-| `join` (first seat of a table: it enters the set of open tables) | 261k |
-| `startHand` | 155k (284k) |
-| `submitKey` (key proof) | 110k (161k) |
-| `submitKey`, last (computes `J`) | 146k (197k) |
+| `createTable` | 327k |
+| `join` (first seat of a table: it enters the set of open tables; seat key proof) | 371k |
+| `startHand` | 158k (286k) |
+| `submitKey` (key proof) | 117k (168k) |
+| `submitKey`, last (computes `J`) | 153k (204k) |
 | `submitShuffle` | 2.60M (2.60M) |
-| `submitShuffleLast` | 2.82M (3.75M) |
-| `submitShares` DealHole (2 cards) | 218–232k (355–369k) |
-| `submitShares` flop (3 cards; last one reveals 3) | 276–373k (373–481k) |
-| `submitShares` turn / river (1 card) | 172–221k (219–241k) |
-| `submitShares` showdown (2 cards) | 221–228k |
-| `act` (check / call / raise) | 71–128k (72–129k) |
-| `act` fold preflop with release (5 cards) | 565k |
-| `settle` (showdown, 2 hands / one player left) | 237k (236k) / 109k |
-| `timeout` (KeyGen cancel / Bet / Reveal community failure: the last player left wins) | 105k / 84k / 92k |
-| `leaveTable` / `sitIn` / `topUpBond` | 82k / 41k / 60k |
+| `submitShuffleLast` | 2.83M (3.75M) |
+| `submitShares` DealHole (2 cards) | 220–235k (357–372k) |
+| `submitShares` flop (3 cards; last one reveals 3) | 279–376k (376–484k) |
+| `submitShares` turn / river (1 card) | 175–224k (222–244k) |
+| `submitShares` showdown (2 cards) | 224–231k |
+| `act` (check / call / raise) | 74–131k (75–132k) |
+| `act` fold preflop with release (5 cards) | 560k |
+| `settle` (showdown, 2 hands / one player left) | 239k / 111k |
+| `timeout` (KeyGen cancel / Bet / Reveal community failure: the last player left wins) | 107k / 86k / 95k |
+| `leaveTable` / `sitIn` / `topUpBond` | 93k / 41k / 60k |
 
 n = 3, 6, 9 (maximum over the transactions of a kind; hand: everyone limps, checks down, all reveal):
 
 | Call | n = 3 | n = 6 | n = 9 |
 |---|---|---|---|
-| `startHand` | 201k (345k) | 207k (377k) | 243k (414k) |
-| `submitKey` | 112k (163k) | 119k (170k) | 126k (177k) |
-| `submitKey`, last (computes `J`) | 153k (205k) | 177k (228k) | 200k (251k) |
+| `startHand` | 206k (350k) | 212k (382k) | 247k (419k) |
+| `submitKey` (with escrow) | 138k (206k) | 184k (253k) | 230k (299k) |
+| `submitKey`, last (computes `J`) | 179k (248k) | 242k (310k) | 304k (373k) |
 | `submitShuffle` | 2.66M | 2.66M | 2.66M |
-| `submitShuffleLast` | 2.88M (4.01M) | 3.07M (4.82M) | 3.26M (5.62M) |
-| `submitShares` DealHole | 337k, 4 cards (593k) | 645k, 10 cards (1.30M) | 946k, 16 cards (2.01M) |
-| `submitShares` flop / turn, river / showdown | 394k / 227k / 228k (490k / 251k / 228k) | 410k / 237k / 229k (493k / 253k / 229k) | 434k / 251k / 230k (496k / 256k / 230k) |
-| `act` (call / check) | 107k / 99k (107k / 116k) | 143k / 126k (143k / 125k) | 144k / 156k |
-| `settle`, all reveal | 308k | 527k (526k) | 744k |
-| `timeout` KeyGen, everyone misses | 212k | 278k | 346k |
-| `timeout` Reveal, phase A misses (`n − 1` offenders fold, one player left) | 115k | 164k | 214k |
-| `settle`, one player left | 133k | 173k | 212k |
-| Whole hand (transactions) | 13.9M (35) | 29.2M (68) | 46.5M (101) |
-| ... first hand at a fresh table | 16.1M | 32.5M | 51.0M |
+| `submitShuffleLast` | 2.89M (4.02M) | 3.07M (4.82M) | 3.26M (5.62M) |
+| `submitShares` DealHole | 340k, 4 cards (596k) | 648k, 10 cards (1.31M) | 949k, 16 cards (2.01M) |
+| `submitShares` flop / turn, river / showdown | 397k / 230k / 231k (491k / 251k / 231k) | 413k / 240k / 232k (493k / 253k / 232k) | 437k / 254k / 233k (496k / 256k / 233k) |
+| `act` (call / check) | 110k / 104k (110k / 120k) | 146k / 131k | 147k / 163k (147k / 162k) |
+| `settle`, all reveal | 310k | 529k (528k) | 746k |
+| `timeout` KeyGen, everyone misses | 214k | 280k | 348k |
+| `timeout` Reveal, phase A misses (`n − 1` offenders fold, one player left) | 119k | 169k | 219k |
+| `settle`, one player left | 135k | 175k | 214k |
+| Whole hand (transactions) | 14.0M (35) | 29.8M (68) | 47.6M (101) |
+| ... first hand at a fresh table | 16.3M | 33.2M | 52.3M |
+| Strict table: `submitKey` / last | 119k / 161k | 126k / 184k | 133k / 207k |
+| Strict table: whole hand | 14.0M | 29.4M | 46.8M |
+
+The escrow costs `submitKey` its commitments and ciphertexts in calldata and their `n − 2` extra points in the key proof's `G1MSM`: about 0.9M per hand at n = 9.
 
 Prepared hands (protocol §6.10; the preparation's transactions are counted in the hand that sends them):
 
 | Call | n = 3 | n = 9 |
 |---|---|---|
-| `submitNextKey` | 128k (254k) | 154k (271k) |
-| `submitNextKey`, last (computes `J_next`) | 156k (259k) | 219k (322k) |
-| `submitNextShuffle` | 2.67M | 2.68M |
-| `submitNextShuffleLast` (stores the deck in `Prep`) | 2.88M (4.01M) | 3.27M (5.63M) |
-| `startHand` adopting a final deck | 0.79M | 1.51M |
-| Whole hand incl. the next hand's preparation | 14.5M | 48.1M |
+| `submitNextKey` (with escrow) | 177k (320k) | 319k (456k) |
+| `submitNextKey`, last (computes `J_next`) | 203k (322k) | 385k (504k) |
+| `submitNextShuffle` | 2.69M | 2.74M |
+| `submitNextShuffleLast` (stores the deck in `Prep`) | 2.90M (4.03M) | 3.33M (5.69M) |
+| `startHand` adopting a final deck | 0.84M | 1.64M |
+| Whole hand incl. the next hand's preparation | 14.8M | 50.5M |
 
-A new deck (protocol §9; `test/gas/MultiWayGas.t.sol` `test_gas_redeal_n*`): one player misses its flop shares, the other `n − 1` make a new deck (nobody folded, so all of them shuffle); blinds sent two candidates per transaction (32 pairs at n = 9), openings five (the whole pass):
+A recovered seat (protocol §8.11; `test/gas/MultiWayGas.t.sol` `test_gas_recovery_n3`, `test_V10_recoveryGas_n9`): the designated contender misses its flop shares after the others delivered theirs; it pays `P_mid` and folds, and each of the `n − 1` others supplies its part of the five community cards in one transaction:
+
+| Call | n = 3 | n = 9 |
+|---|---|---|
+| `timeout` Reveal, one offender (a recovery starts) | 184k | 266k |
+| `submitRecoveryShares` (5 cards) | 688k | 776k |
+| `submitRecoveryShares`, last (opens the flop) | 592k | 706k |
+| Whole hand with the recovery (transactions) | 14.3M (31) | 51.3M (103) |
+
+An escrow complaint at n = 3 that convicts the dealer and cancels the hand costs at most 297k (`forge test --gas-report` over `test/scenarios/EscrowComplaints.t.sol`).
+
+A new deck (protocol §9; strict table, `test/gas/MultiWayGas.t.sol` `test_gas_redeal_n*`): one player misses its flop shares, the other `n − 1` make a new deck (nobody folded, so all of them shuffle); blinds sent two candidates per transaction (32 pairs at n = 9), openings five (the whole pass):
 
 | Call | n = 3 | n = 6 | n = 9 |
 |---|---|---|---|
-| `timeout` Reveal, one offender (the new deck starts) | 158k | 185k | 212k |
+| `timeout` Reveal, one offender (the new deck starts) | 161k | 188k | 215k |
 | `submitReencrypt` (two hole cards) | 0.55M | 0.55M | 0.55M |
 | `submitReencrypt`, last (the shuffle opens) | 0.56M | 0.56M | 0.56M |
 | `submitRedeal` (a round) | 2.61M | 2.67M | 2.67M |
 | `submitRedeal`, last (stores the candidates) | 3.88M | 4.69M | 5.49M |
 | `submitBlinds` (≤ 2 candidates) | 1.77M | 4.12M | **6.50M** |
 | `submitOpenings` (≤ 5 candidates) | 1.30M | 2.29M | 3.54M |
-| Whole hand with the new deck (transactions) | 30.3M (43) | 100.3M (107) | 201.2M (167) |
+| Whole hand with the new deck (transactions) | 30.4M (43) | 100.5M (107) | 201.5M (167) |
 
-A shuffle round is dominated by the Bayer–Groth check (one 272-point `G1MSM`, 1.98M of the 2.6–2.7M). The largest transaction is a new deck's `submitBlinds` (6.50M at 32 pairs), below the 10M design limit and the EIP-7825 cap of 2^24. The exclusion's cost grows with the pairs (candidates × targets): a client that sent a whole flop pass of blinds at once (80 pairs at n = 9) would exceed 10M, so the client splits blinds into parts of at most 32 pairs (CLIENT §5c).
+A shuffle round is dominated by the Bayer–Groth check (one 272-point `G1MSM`, 1.98M of the 2.6–2.7M). A recovery adds 3.7M to a hand at n = 9 (51.3M against 47.6M); a new deck quadruples it (201.5M). The largest transaction is a new deck's `submitBlinds` (6.50M at 32 pairs), below the 10M design limit and the EIP-7825 cap of 2^24. The exclusion's cost grows with the pairs (candidates × targets): a client that sent a whole flop pass of blinds at once (80 pairs at n = 9) would exceed 10M, so the client splits blinds into parts of at most 32 pairs (CLIENT §5c).
 
 ---
 

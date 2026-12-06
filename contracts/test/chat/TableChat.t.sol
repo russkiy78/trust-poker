@@ -2,9 +2,10 @@
 pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
+import {TestG1} from "../utils/TestG1.sol";
 import {TableChat} from "../../src/TableChat.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
-import {TableParams, SessionGrant, BotKind} from "../../src/interfaces/ITrustPokerTypes.sol";
+import {Point, KeyProof, TableParams, SessionGrant, BotKind} from "../../src/interfaces/ITrustPokerTypes.sol";
 
 /// @notice TableChat (docs/CLIENT.md §4.4; protocol §4.1 `chat`): only seated players write,
 ///         only while the table's chat is on; length limits; reactions.
@@ -84,8 +85,11 @@ contract TableChatTest is TableHarness {
         SessionGrant memory g = SessionGrant(owner, session, 0, 1e9, uint64(block.timestamp + 1 days), 1);
         bytes memory sig = _sign(ownerKey, _digest(keccak256(abi.encode(GRANT_TYPEHASH, g))));
         _fund(owner);
+        Player memory p = Player(owner, session, 99);
+        Point memory encPk = TestG1.mulG(p.encSk);
+        KeyProof memory kp = _seatProof(p, 1);
         vm.prank(session);
-        core.join(tid, 1, 500, BotKind.None, "", g, sig);
+        core.join(tid, 1, 500, BotKind.None, encPk, kp, "", g, sig);
         vm.expectEmit(true, true, false, true, address(chat));
         emit TableChat.Message(tid, owner, 1, "gl");
         vm.prank(session);

@@ -7,6 +7,7 @@ import {IBank} from "./interfaces/IBank.sol";
 import {
     Point,
     KeyProof,
+    KeyEscrow,
     DleqProof,
     TableParams,
     Action,
@@ -24,14 +25,13 @@ import {
     TableInfo
 } from "./interfaces/ITrustPokerTypes.sol";
 import {Table, Deps, Sessions, JoinArgs} from "./core/Types.sol";
-import {Typed} from "./core/Typed.sol";
 import {SeatsLib} from "./core/SeatsLib.sol";
 import {HandLib} from "./core/HandLib.sol";
-import {BettingLib} from "./core/BettingLib.sol";
 import {CryptoLib} from "./core/CryptoLib.sol";
 import {RedealLib} from "./core/RedealLib.sol";
 import {SettlementLib} from "./core/SettlementLib.sol";
 import {PrepLib} from "./core/PrepLib.sol";
+import {ComplaintLib} from "./core/ComplaintLib.sol";
 import {ViewLib} from "./core/ViewLib.sol";
 
 /// @title Trust Poker core: every table, keyed by `tableId` (docs/ARCHITECTURE.md A1).
@@ -82,6 +82,46 @@ contract TrustPoker is ITrustPoker, EIP712 {
         return _tables[tableId];
     }
 
+    /// @dev Delegatecalls a linked library with `data` and returns its return data unchanged (or
+    ///      bubbles its revert): a view's result is not decoded and encoded again here.
+    function _forward(address lib, bytes memory data) private {
+        assembly ("memory-safe") {
+            let ok := delegatecall(gas(), lib, add(data, 0x20), mload(data), 0, 0)
+            let m := mload(0x40)
+            returndatacopy(m, 0, returndatasize())
+            if iszero(ok) { revert(m, returndatasize()) }
+            return(m, returndatasize())
+        }
+    }
+
+    /// @dev `_forward` for view functions. Only library views are passed here, and a DELEGATECALL
+    ///      inside a STATICCALL stays static, so the cast to `view` cannot hide a state change.
+    ///      The library view's return types are the interface's, so its return data is the
+    ///      answer as `ITrustPoker` declares it.
+    function _view(address lib, bytes memory data) private view {
+        function(address, bytes memory) internal view f;
+        function(address, bytes memory) internal g = _forward;
+        assembly {
+            f := g
+        }
+        f(lib, data);
+    }
+
+    /// @dev Storage slot of an existing table, the `Table storage` argument of a library view.
+    function _slot(uint256 tableId) private view returns (uint256 s) {
+        Table storage t = _table(tableId);
+        assembly {
+            s := t.slot
+        }
+    }
+
+    /// @dev Storage slot of the table mapping, the `mapping storage` argument of a library view.
+    function _tablesSlot() private pure returns (uint256 s) {
+        assembly {
+            s := _tables.slot
+        }
+    }
+
     function _deps() private view returns (Deps memory d) {
         d.domainSeparator = _domainSeparator();
         d.bank = bank;
@@ -115,6 +155,8 @@ contract TrustPoker is ITrustPoker, EIP712 {
         uint8 seat,
         uint128 buyIn,
         BotKind botKind,
+        Point calldata encPk,
+        KeyProof calldata keyProof,
         bytes calldata inviteSig,
         SessionGrant calldata grant,
         bytes calldata grantSig
@@ -124,6 +166,8 @@ contract TrustPoker is ITrustPoker, EIP712 {
         a.seat = seat;
         a.buyIn = buyIn;
         a.botKind = botKind;
+        a.encPk = encPk;
+        a.keyProof = keyProof;
         a.inviteSig = inviteSig;
         a.grant = grant;
         a.grantSig = grantSig;
@@ -176,8 +220,21 @@ contract TrustPoker is ITrustPoker, EIP712 {
         HandLib.startHand(_table(tableId), tableId);
     }
 
-    function submitKey(uint256 tableId, Point calldata pk, KeyProof calldata proof) external {
-        CryptoLib.submitKey(_table(tableId), _deps(), tableId, pk, proof);
+    function submitKey(uint256 tableId, Point calldata pk, KeyEscrow calldata escrow, KeyProof calldata proof)
+        external
+    {
+        PrepLib.submitKey(_table(tableId), _deps(), tableId, pk, escrow, proof);
+    }
+
+    function complainEscrow(
+        uint256 tableId,
+        uint64 handId,
+        uint8 dealerSeat,
+        KeyEscrow calldata escrow,
+        Point calldata K,
+        DleqProof calldata proof
+    ) external {
+        ComplaintLib.complainEscrow(_table(tableId), _deps(), tableId, handId, dealerSeat, escrow, K, proof);
     }
 
     function submitShuffle(
@@ -186,7 +243,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
         Point[104] calldata deckOut,
         bytes calldata proof
     ) external {
-        CryptoLib.submitShuffle(_table(tableId), _deps(), tableId, deckIn, deckOut, proof);
+        PrepLib.submitShuffle(_table(tableId), _deps(), tableId, deckIn, deckOut, proof);
     }
 
     function submitShuffleLast(
@@ -195,7 +252,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
         Point[104] calldata deckOut,
         bytes calldata proof
     ) external {
-        CryptoLib.submitShuffleLast(_table(tableId), _deps(), tableId, deckIn, deckOut, proof);
+        PrepLib.submitShuffleLast(_table(tableId), _deps(), tableId, deckIn, deckOut, proof);
     }
 
     // ------------------------------------------------------------------ new deck (§9)
@@ -244,9 +301,10 @@ contract TrustPoker is ITrustPoker, EIP712 {
         uint64 handId,
         bytes32 participants,
         Point calldata pk,
+        KeyEscrow calldata escrow,
         KeyProof calldata proof
     ) external {
-        PrepLib.submitNextKey(_table(tableId), _deps(), tableId, handId, participants, pk, proof);
+        PrepLib.submitNextKey(_table(tableId), _deps(), tableId, handId, participants, pk, escrow, proof);
     }
 
     function submitNextShuffle(
@@ -273,6 +331,12 @@ contract TrustPoker is ITrustPoker, EIP712 {
         CryptoLib.submitShares(_table(tableId), _deps(), tableId, batches);
     }
 
+    function submitRecoveryShares(uint256 tableId, KeyEscrow calldata escrow, ShareBatch[] calldata batches)
+        external
+    {
+        CryptoLib.submitRecoveryShares(_table(tableId), _deps(), tableId, escrow, batches);
+    }
+
     function act(
         uint256 tableId,
         uint64 handId,
@@ -282,16 +346,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
         uint128 raiseTo,
         ShareBatch[] calldata release
     ) external {
-        Table storage t = _table(tableId);
-        BettingLib.checkTurn(t, handId, street, currentBet);
-        if (action == Action.Fold) {
-            // A fold releases every unrevealed community card (section 6.5); with none left the
-            // release is empty.
-            BettingLib.foldWithRelease(t, _deps(), tableId, release);
-        } else {
-            if (release.length != 0) revert IllegalAction();
-            BettingLib.act(t, tableId, action, raiseTo);
-        }
+        CryptoLib.act(_table(tableId), _deps(), tableId, handId, street, currentBet, action, raiseTo, release);
     }
 
     function muck(uint256 tableId, uint64 handId) external {
@@ -309,7 +364,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
     // ------------------------------------------------------------------ views
 
     function tableView(uint256 tableId) external view returns (TableView memory) {
-        return ViewLib.tableView(_table(tableId));
+        _view(address(ViewLib), abi.encodeWithSelector(ViewLib.tableView.selector, _slot(tableId)));
     }
 
     function seatOf(uint256 tableId, address account)
@@ -334,19 +389,19 @@ contract TrustPoker is ITrustPoker, EIP712 {
     }
 
     function handView(uint256 tableId) external view returns (HandView memory) {
-        return ViewLib.handView(_table(tableId), tableId);
+        _view(address(ViewLib), abi.encodeWithSelector(ViewLib.handView.selector, _slot(tableId), tableId));
     }
 
     function obligations(uint256 tableId) external view returns (Obligation[] memory) {
-        return ViewLib.obligations(_table(tableId), tableId);
+        _view(address(ViewLib), abi.encodeWithSelector(ViewLib.obligations.selector, _slot(tableId), tableId));
     }
 
     function redealView(uint256 tableId) external view returns (RedealView memory) {
-        return RedealLib.redealView(_table(tableId));
+        _view(address(RedealLib), abi.encodeWithSelector(RedealLib.redealView.selector, _slot(tableId)));
     }
 
     function nextHand(uint256 tableId) external view returns (NextHandView memory) {
-        return PrepLib.nextHandView(_table(tableId));
+        _view(address(PrepLib), abi.encodeWithSelector(PrepLib.nextHandView.selector, _slot(tableId)));
     }
 
     function card(uint256 tableId, uint8 deckIndex)
@@ -354,7 +409,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
         view
         returns (Point memory c1, Point memory c2, Point memory acc, uint16 mask, uint8 cardId)
     {
-        return ViewLib.card(_table(tableId), deckIndex);
+        _view(address(ViewLib), abi.encodeWithSelector(ViewLib.card.selector, _slot(tableId), deckIndex));
     }
 
     function grantSpent(bytes32 grantId_) external view returns (uint128) {
@@ -366,7 +421,7 @@ contract TrustPoker is ITrustPoker, EIP712 {
     }
 
     function grantId(SessionGrant calldata grant) external view returns (bytes32) {
-        return Typed.digest(_domainSeparator(), Typed.grantStructHash(grant));
+        return SeatsLib.grantDigest(_domainSeparator(), grant);
     }
 
     // ------------------------------------------------------------------ lobby views (§4.6)
@@ -376,11 +431,15 @@ contract TrustPoker is ITrustPoker, EIP712 {
         view
         returns (uint256 blockNumber, uint256 total, bytes memory entries)
     {
-        (total, entries) = ViewLib.openTables(_tables, start, count);
-        return (block.number, total, entries);
+        _view(
+            address(ViewLib), abi.encodeWithSelector(ViewLib.openTables.selector, _tablesSlot(), start, count)
+        );
     }
 
     function tableInfos(uint256[] calldata ids) external view returns (TableInfo[] memory) {
-        return ViewLib.tableInfos(_tables, nextTableId, ids);
+        _view(
+            address(ViewLib),
+            abi.encodeWithSelector(ViewLib.tableInfos.selector, _tablesSlot(), nextTableId, ids)
+        );
     }
 }

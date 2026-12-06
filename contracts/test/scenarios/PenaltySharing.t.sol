@@ -138,6 +138,7 @@ contract PenaltySharingScenarios is TableHarness {
     ///    both penalties go to the one seat never penalized, which also takes the pot; neither
     ///    offender receives any of them.
     function test_C5_secondOffenderGetsNothing() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _three(_params(), [uint128(500), 500, 500]);
         _dealHand(_deal3("2c3d", "AsAd", "KsKd", "Ah7c9d4sJh"));
         _act(0, Action.Call, 0);
@@ -172,6 +173,7 @@ contract PenaltySharingScenarios is TableHarness {
     ///    (protocol fault, section 8.8): contributions are refunded, and the earlier penalty stands
     ///    and is shared by the other two.
     function test_C6_voidSharesEarlierPenalty() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _useAcceptingShuffle(); // the void needs a deck with a non-card point
         _three(_params(), [uint128(500), 500, 500]);
         _dealHand(_deal3("2c3d", "AsAd", "KsKd", "Ah7c9d4sJh"));
@@ -205,6 +207,7 @@ contract PenaltySharingScenarios is TableHarness {
     ///    whole stack at the showdown: the leaver's share is released with its stack and bond; the
     ///    other keeps its share and is not busted.
     function test_C7_shareReleasedOrKeepsSeat() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _three(_params(), [uint128(500), 500, 100]);
         _dealHand(_deal3("2c3d", "AsAd", "KsKd", "Ah7c9d4sJh")); // button 0, SB 1, BB 2
         address leaver = seated[tid][1].owner;

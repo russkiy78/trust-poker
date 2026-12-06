@@ -5,6 +5,7 @@ import {SignatureCheckerLib} from "solady/utils/SignatureCheckerLib.sol";
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
 import {IBank} from "../interfaces/IBank.sol";
 import {
+    Point,
     TableParams,
     SeatStatus,
     SessionGrant,
@@ -17,6 +18,8 @@ import {HandOps} from "./HandOps.sol";
 import {OpenTables} from "./OpenTables.sol";
 import {G1} from "./G1.sol";
 import {Typed} from "./Typed.sol";
+import {Ctx} from "./Ctx.sol";
+import {KeyOps} from "./KeyOps.sol";
 
 /// @title Tables and seats (docs/PROTOCOL.md sections 4.1 to 4.5).
 /// @notice Linked library; runs in the core's storage context.
@@ -39,6 +42,15 @@ library SeatsLib {
     ///      bytes) and bytes at most.
     uint256 internal constant NAME_MAX_CHARS = 20;
     uint256 internal constant NAME_MAX_BYTES = 80;
+
+    /// @notice The EIP-712 digest of `grant` under the core's domain: its `grantId` (section 4.2).
+    function grantDigest(bytes32 domainSeparator, SessionGrant calldata grant)
+        external
+        pure
+        returns (bytes32)
+    {
+        return Typed.digest(domainSeparator, Typed.grantStructHash(grant));
+    }
 
     /// @notice Validates `params`, resolves defaults (zero = default), stores the table. The host
     ///         (section 4.1) is the grant owner in grant mode, else the caller; the caller is
@@ -172,6 +184,10 @@ library SeatsLib {
         if (a.botKind != BotKind.None) _checkBotLimit(t, a.botKind);
         (address owner, bytes32 grantId) = _resolveOwner(t, ss, deps, tableId, a.buyIn, a.grant, a.grantSig);
         if (t.inviteSigner != address(0)) _checkInvite(t, deps.domainSeparator, tableId, owner, a.inviteSig);
+        // Section 4.2: the seat key, not O, with a `seat`-domain key proof (its `G1MSM` validates it).
+        KeyOps.verifyPlainKey(
+            deps, Ctx.compute(Ctx.DOMAIN_SEAT, tableId, 0, a.seat, owner), a.encPk, a.keyProof, new Point[](0)
+        );
         _seat(t, deps.bank, tableId, a.seat, owner, grantId, a);
     }
 
@@ -224,6 +240,7 @@ library SeatsLib {
         uint128 bond = t.params.bond;
         s.bond = bond;
         s.grantId = grantId;
+        G1.storeCd(s.encPk, a.encPk);
         // Strikes from an earlier seat of the same owner at this table (section 8.9).
         uint8 strikes = t.strikesOf[owner];
         if (strikes != 0) s.strikes = strikes;
@@ -232,7 +249,7 @@ library SeatsLib {
         // Section 4.6: the first seat taken opens the table.
         if (++t.seated == 1) OpenTables.add(tableId);
         // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.SeatJoined(tableId, seat, owner, msg.sender, grantId, buyIn, botKind);
+        emit ITrustPoker.SeatJoined(tableId, seat, owner, msg.sender, grantId, buyIn, botKind, a.encPk);
         IBank(bank).lock(owner, uint256(buyIn) + bond);
     }
 

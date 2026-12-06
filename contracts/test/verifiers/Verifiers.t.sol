@@ -2,11 +2,19 @@
 pragma solidity ^0.8.39;
 
 import {Test, console} from "forge-std/Test.sol";
-import {Point, KeyProof, DleqProof, ReencProof, BlindProof} from "../../src/interfaces/ITrustPokerTypes.sol";
+import {
+    Point,
+    KeyProof,
+    DleqProof,
+    ReencProof,
+    BlindProof,
+    KeyEscrow
+} from "../../src/interfaces/ITrustPokerTypes.sol";
 import {ShuffleVerifier} from "../../src/verifiers/ShuffleVerifier.sol";
 import {SigmaVerifier} from "../../src/verifiers/SigmaVerifier.sol";
 import {HashToCurve} from "../../src/verifiers/HashToCurve.sol";
 import {G1} from "../../src/core/G1.sol";
+import {Escrow} from "../../src/core/Escrow.sol";
 import {TestG1} from "../utils/TestG1.sol";
 import {SigmaProver} from "../utils/SigmaProver.sol";
 import {ShuffleProver} from "../utils/ShuffleProver.sol";
@@ -227,8 +235,47 @@ contract VerifiersTest is Test {
         Point memory pk = _pt(sigmaJson, ".key.pk");
         KeyProof memory kp =
             KeyProof(_pt(sigmaJson, ".key.proof.R"), vm.parseJsonUint(sigmaJson, ".key.proof.z"));
-        assertTrue(sigma.verifyKey(ctx, pk, kp), "key");
-        assertFalse(sigma.verifyKey(ctx ^ bytes32(uint256(1)), pk, kp), "key: other ctx");
+        assertTrue(sigma.verifyKey(ctx, pk, kp, new Point[](0)), "key");
+        assertFalse(sigma.verifyKey(ctx ^ bytes32(uint256(1)), pk, kp, new Point[](0)), "key: other ctx");
+    }
+
+    /// The client's escrow complaint proof (§2.9) verifies; another statement or `z` is rejected.
+    function test_sigma_clientComplaintProof() public view {
+        Point memory E = _pt(sigmaJson, ".complaint.E");
+        Point memory B = _pt(sigmaJson, ".complaint.B");
+        Point memory K = _pt(sigmaJson, ".complaint.K");
+        DleqProof memory p = DleqProof(
+            _pt(sigmaJson, ".complaint.proof.T0"),
+            _pt(sigmaJson, ".complaint.proof.T1"),
+            vm.parseJsonUint(sigmaJson, ".complaint.proof.z")
+        );
+        assertTrue(sigma.verifyComplaint(E, B, K, p), "complaint");
+        assertFalse(sigma.verifyComplaint(B, E, K, p), "swapped statement");
+        p.z = addmod(p.z, 1, G1.R);
+        assertFalse(sigma.verifyComplaint(E, B, K, p), "other z");
+    }
+
+    /// The client's escrow pad and escrow hash (§6.13) equal the core's.
+    function test_escrow_clientPadAndHash() public {
+        EscrowProbe probe = new EscrowProbe();
+        Point memory pk = _pt(sigmaJson, ".escrow.pk");
+        Point memory K = _pt(sigmaJson, ".escrow.K");
+        Point[] memory A = new Point[](1);
+        A[0] = _pt(sigmaJson, ".escrow.A[0]");
+        bytes32 aHash = vm.parseJsonBytes32(sigmaJson, ".escrow.aHash");
+        assertEq(keccak256(abi.encode(A)), aHash, "commitments hash");
+        uint256 pad = probe.pad(
+            vm.parseJsonBytes32(sigmaJson, ".escrow.ctx"),
+            vm.parseJsonUint(sigmaJson, ".escrow.x"),
+            pk,
+            K,
+            aHash
+        );
+        assertEq(pad, vm.parseJsonUint(sigmaJson, ".escrow.pad"), "pad");
+        uint256[] memory ct = vm.parseJsonUintArray(sigmaJson, ".escrow.ct");
+        assertEq(
+            probe.hash(pk, KeyEscrow(A, ct)), vm.parseJsonBytes32(sigmaJson, ".escrow.hash"), "escrow hash"
+        );
     }
 
     /// Share proofs (§2.3) of the client: every vector as flagged; a valid one changed is rejected.
@@ -343,10 +390,10 @@ contract VerifiersTest is Test {
         Point memory pk = TestG1.mulG(sk);
         KeyProof memory kp = SigmaProver.proveKey(ctx, sk, TestG1.scalar("t"));
         uint256 g0 = gasleft();
-        assertTrue(sigma.verifyKey(ctx, pk, kp));
+        assertTrue(sigma.verifyKey(ctx, pk, kp, new Point[](0)));
         console.log("verifyKey gas", g0 - gasleft());
         kp.z = addmod(kp.z, 1, R);
-        assertFalse(sigma.verifyKey(ctx, pk, kp), "tampered z");
+        assertFalse(sigma.verifyKey(ctx, pk, kp, new Point[](0)), "tampered z");
 
         uint256[4] memory sizes = [uint256(2), 5, 16, 127];
         for (uint256 s; s < 4; ++s) {
@@ -370,6 +417,34 @@ contract VerifiersTest is Test {
             bd[k] = TestG1.mul(big[k], sk);
         }
         assertFalse(sigma.verifyShares(pk, big, bd, bp), "128 items rejected");
+
+        // Escrow complaint (§2.9): base B is a dealer's hand key.
+        uint256 skEnc = TestG1.scalar("enc");
+        Point memory B = TestG1.mulG(TestG1.scalar("dealer"));
+        (Point memory K, DleqProof memory cp) = SigmaProver.proveComplaint(skEnc, B, TestG1.scalar("t3"));
+        g0 = gasleft();
+        assertTrue(sigma.verifyComplaint(TestG1.mulG(skEnc), B, K, cp));
+        console.log("verifyComplaint gas", g0 - gasleft());
+        assertFalse(sigma.verifyComplaint(TestG1.mulG(skEnc + 1), B, K, cp), "other seat key");
+        assertFalse(sigma.verifyComplaint(TestG1.mulG(skEnc), TestG1.mulG(7), K, cp), "other base");
+        assertFalse(sigma.verifyComplaint(TestG1.mulG(skEnc), B, TestG1.add(K, TestG1.G()), cp), "other K");
+        cp.z = addmod(cp.z, 1, R);
+        assertFalse(sigma.verifyComplaint(TestG1.mulG(skEnc), B, K, cp), "tampered z");
+    }
+
+    /// `extra` points (escrow commitments) are validated in the key proof's check (§2.2, §6.13).
+    function test_sigma_extraPointsValidated() public {
+        bytes32 ctx = keccak256("ctx");
+        uint256 sk = TestG1.scalar("sk");
+        KeyProof memory kp = SigmaProver.proveKey(ctx, sk, TestG1.scalar("t"));
+        Point[] memory extra = new Point[](2);
+        extra[0] = TestG1.mulG(3);
+        extra[1] = TestG1.mulG(4);
+        Point memory pk = TestG1.mulG(sk);
+        assertTrue(sigma.verifyKey(ctx, pk, kp, extra));
+        extra[1] = abi.decode(NON_SUBGROUP, (Point));
+        vm.expectRevert();
+        sigma.verifyKey(ctx, pk, kp, extra);
     }
 
     /// A point outside G1 in a statement or proof makes the call revert (§2.7).
@@ -378,7 +453,7 @@ contract VerifiersTest is Test {
         KeyProof memory kp = SigmaProver.proveKey(ctx, 5, 6);
         Point memory bad = abi.decode(NON_SUBGROUP, (Point));
         vm.expectRevert();
-        sigma.verifyKey(ctx, bad, kp);
+        sigma.verifyKey(ctx, bad, kp, new Point[](0));
         Point[] memory D = new Point[](1);
         D[0] = TestG1.mulG(3);
         uint256[] memory a = new uint256[](1);
@@ -456,5 +531,20 @@ contract VerifiersTest is Test {
         uint256 sk = TestG1.scalar("J");
         Point memory M = TestG1.sub(Y[2 * 5 + 1], TestG1.mul(Y[2 * 5], sk));
         assertTrue(TestG1.eq(M, TestG1.mulG(perm[5] + 1)), "order");
+    }
+}
+
+/// @notice TEST ONLY: the core's escrow pad and hash (internal `Escrow` functions) as external calls.
+contract EscrowProbe {
+    function pad(bytes32 ctx, uint256 x, Point memory pk, Point calldata K, bytes32 aHash)
+        external
+        pure
+        returns (uint256)
+    {
+        return Escrow.pad(ctx, x, pk, K, aHash);
+    }
+
+    function hash(Point calldata pk, KeyEscrow calldata e) external pure returns (bytes32) {
+        return Escrow.hash(pk, e);
     }
 }

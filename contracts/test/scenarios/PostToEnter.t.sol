@@ -96,7 +96,7 @@ contract PostToEnterScenarios is TableHarness {
         (roster[0], roster[1], roster[2], roster[3]) = (1, 3, 4, 5);
         _drainLogs();
         vm.expectEmit(true, true, false, true, address(core));
-        emit ITrustPoker.HandStarted(tid, 2, roster, 3, 5, 1, uint16(1 << 2));
+        emit ITrustPoker.HandStarted(tid, 2, roster, 3, 5, 1, uint16(1 << 2), true);
         core.startHand(tid);
         HandView memory h = _hv();
         assertEq(h.n, 4, "the poster is dealt in");

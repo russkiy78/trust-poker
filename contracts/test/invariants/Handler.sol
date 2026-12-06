@@ -8,6 +8,8 @@ import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
 import {
     Point,
     KeyProof,
+    KeyEscrow,
+    TableMode,
     HandState,
     Action,
     ShareBatch,
@@ -28,17 +30,18 @@ import {
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 import {TestG1} from "../utils/TestG1.sol";
 import {D0} from "../../src/core/Types.sol";
+import {Lagrange} from "../../src/core/Lagrange.sol";
 
 /// @notice TEST ONLY. Invariant-test handler (docs/ARCHITECTURE.md section 9): drives one
 ///         9-seat table through random joins (direct and through session grants), leaves,
 ///         top-ups, sit-outs, posting to enter, evictions, operator changes, revocations, hands
-///         with random legal actions, owed obligations (new decks after community failures
-///         included), preparations of the next hand, skipped obligations (time warps and
+///         with random legal actions, owed obligations (recoveries and new decks after community
+///         failures included), preparations of the next hand, skipped obligations (time warps and
 ///         timeouts), settlement, and invalid share submissions.
 ///
 ///         Scalars are small (hand keys < 2^40, deck randomness < 2^12) so a run stays fast;
 ///         the curve arithmetic is real. Ghost counters record unexpected reverts and violations
-///         of protocol section 13 invariants 3 to 7, 9, 10, 12, 13, 15, 16 and 18 observed during
+///         of protocol section 13 invariants 3 to 7, 9, 10, 12, 13, 15, 16, 18 and 20 observed during
 ///         the calls; the invariant test asserts them and checks 1, 2, 8, 9, 12, 13, 16, 18 and 19
 ///         on the state.
 contract Handler is Test {
@@ -86,6 +89,8 @@ contract Handler is Test {
     function _proof() internal pure returns (KeyProof memory p) {}
 
     function _noGrant() internal pure returns (SessionGrant memory g) {}
+
+    function _noEscrow() internal pure returns (KeyEscrow memory e) {}
 
     function _tv() internal view returns (TableView memory) {
         return core.tableView(tid);
@@ -139,6 +144,69 @@ contract Handler is Test {
         while (h.players[i].seat != seat) ++i;
     }
 
+    /// @notice Escrow share `s_ij = f_i(x_j)` of `seat` in hand `handId` of `n` players for roster
+    ///         index `j`: `f_i(x) = sk_i + Σ a_m x^m`, degree n − 2, small coefficients.
+    function _escrowShare(uint64 handId, uint8 seat, uint256 n, uint256 j) internal pure returns (uint256 s) {
+        uint256 x = j + 1;
+        uint256 xp = 1;
+        s = _sk(handId, seat);
+        for (uint256 m = 1; m + 2 <= n; ++m) {
+            xp *= x;
+            s += _coef(handId, seat, m) * xp;
+        }
+    }
+
+    function _coef(uint64 handId, uint8 seat, uint256 m) internal pure returns (uint256) {
+        return (uint256(handId) * 256 + uint256(seat) * 16 + m) * 7919;
+    }
+
+    /// @notice Escrow of roster index `i` (`seat`) in hand `handId` of `n` players with real
+    ///         Feldman commitments; `ct` are placeholders (the accepting Σ verifier does not check
+    ///         them, and the handler files no complaints).
+    function _escrow(uint64 handId, uint8 seat, uint256 n, uint256 i)
+        internal
+        view
+        returns (KeyEscrow memory e)
+    {
+        e.A = new Point[](n - 2);
+        for (uint256 m = 1; m + 2 <= n; ++m) {
+            e.A[m - 1] = TestG1.mulG(_coef(handId, seat, m));
+        }
+        e.ct = new uint256[](n - 1);
+        for (uint256 k; k + 1 < n; ++k) {
+            e.ct[k] = _escrowShare(handId, seat, n, k < i ? k : k + 1);
+        }
+    }
+
+    /// @notice Seat key of `actor` (the accepting Σ verifier takes any seat key proof).
+    function _encPk(uint256 actor) internal view returns (Point memory) {
+        return TestG1.mulG(1000 + actor);
+    }
+
+    /// @notice Recovery shares of helper `ob.seat` for the recovered seat: `λ_j·s_dj·c1` (§8.11).
+    ///         Inv. 20: only in a resilient hand, for its recovered seat, on the first deck, in the
+    ///         community states.
+    function _recover(HandView memory h, Obligation memory ob) internal {
+        bool community = h.state == HandState.Reveal || (h.state == HandState.Runout && h.runoutStep == 1);
+        if (!h.resilient || h.recoveredSeat == type(uint8).max || h.deckGen != 0 || !community) {
+            _violation("inv 20: a recovery obligation outside a resilient hand's first-deck recovery");
+            return;
+        }
+        if (ob.seat == h.recoveredSeat) _violation("inv 20: the recovered seat owes its own recovery");
+        uint256 d = _rosterOf(h, h.recoveredSeat);
+        uint256 j = _rosterOf(h, ob.seat);
+        uint256 scalar = mulmod(
+            Lagrange.coefficient(h.n, d, j), _escrowShare(h.handId, h.recoveredSeat, h.n, j), Lagrange.R
+        );
+        ShareBatch[] memory b = _sharesWith(scalar, ob.cardMask, 16);
+        KeyEscrow memory e = _escrow(h.handId, h.recoveredSeat, h.n, d);
+        vm.prank(_tv().seats[ob.seat].operator);
+        try core.submitRecoveryShares(tid, e, b) {}
+        catch (bytes memory err) {
+            _unexpected("submitRecoveryShares", err);
+        }
+    }
+
     // ------------------------------------------------------------------ seat actions
 
     function join(uint256 actorSeed, uint256 seatSeed, uint256 buyInSeed, bool viaGrant, uint256 budgetSeed)
@@ -181,8 +249,9 @@ contract Handler is Test {
     }
 
     function _joinDirect(uint256 actor, uint8 seat, uint128 buyIn) internal {
+        Point memory encPk = _encPk(actor);
         vm.prank(owners[actor]);
-        try core.join(tid, seat, buyIn, BotKind.None, "", _noGrant(), "") {}
+        try core.join(tid, seat, buyIn, BotKind.None, encPk, _proof(), "", _noGrant(), "") {}
         catch (bytes memory err) {
             _unexpected("join", err);
         }
@@ -208,8 +277,9 @@ contract Handler is Test {
         }
         bool expectFail = core.grantRevoked(owners[actor], gid) || core.grantSpent(gid) + cost > maxLock;
         uint256 lockedBefore = bank.totalLocked();
+        Point memory encPk = _encPk(actor);
         vm.prank(sessions[actor]);
-        try core.join(tid, seat, buyIn, BotKind.None, "", g, sig) {
+        try core.join(tid, seat, buyIn, BotKind.None, encPk, _proof(), "", g, sig) {
             if (expectFail) _violation("join through a revoked or exhausted grant");
             if (maxLockOf[gid] == 0) grantIds.push(gid);
             maxLockOf[gid] = maxLock;
@@ -535,10 +605,16 @@ contract Handler is Test {
             _open(h, ob, op, seed);
             return;
         }
+        if (ob.kind == ObligationKind.Recovery) {
+            _recover(h, ob);
+            return;
+        }
         if (ob.kind == ObligationKind.Key) {
             Point memory pk = TestG1.mulG(_sk(h.handId, ob.seat));
+            KeyEscrow memory e =
+                h.resilient ? _escrow(h.handId, ob.seat, h.n, _rosterOf(h, ob.seat)) : _noEscrow();
             vm.prank(op);
-            try core.submitKey(tid, pk, _proof()) {}
+            try core.submitKey(tid, pk, e, _proof()) {}
             catch (bytes memory err) {
                 _unexpected("submitKey", err);
             }
@@ -829,7 +905,7 @@ contract Handler is Test {
             return false;
         }
         if (h.players[_rosterOf(h, ob.seat)].folded) return false; // releases are accepted
-        if ((seed >> 40) % 2 == 0) {
+        if ((seed >> 40) % 2 == 0 && ob.kind != ObligationKind.Recovery) {
             ShareBatch[] memory b = _shares(h.handId, ob.seat, ob.cardMask, seed);
             vm.prank(op);
             try core.submitShares(tid, b) {
@@ -847,16 +923,16 @@ contract Handler is Test {
     /// @notice Inv. 16: the designated contender is the one drawn from block `b`'s hash and the
     ///         hand's data, a contender; phase A holds no obligation of it, phase B only its own.
     function _checkDesignated(HandView memory h) internal {
-        uint8[9] memory seats;
-        uint256 c;
-        for (uint256 i; i < h.n; ++i) {
-            if (!h.players[i].folded) seats[c++] = h.players[i].seat;
-        }
-        if (c < 3) _violation("inv 16: a designation with fewer than three contenders");
         uint256 draw = uint256(
             keccak256(abi.encode(blockhash(h.phaseBlock), tid, h.handId, h.deckGen, h.state, h.street))
         );
-        if (h.designatedSeat != seats[draw % c]) {
+        (uint8 drawn, uint256 c) = _drawAmong(h, draw, type(uint8).max);
+        if (c < 3) _violation("inv 16: a designation with fewer than three contenders");
+        // A designation that stays when a recovery starts (section 6.11) was drawn among the
+        // contenders of its block, the recovered seat included if it was one then.
+        bool kept = h.recoveredSeat != type(uint8).max && recoveryBlock[h.handId] > h.phaseBlock;
+        if (kept && h.designatedSeat != drawn) (drawn,) = _drawAmong(h, draw, h.recoveredSeat);
+        if (h.designatedSeat != drawn) {
             _violation("inv 16: the designated contender was not drawn");
         }
         Obligation[] memory obs = core.obligations(tid);
@@ -866,6 +942,19 @@ contract Handler is Test {
             if (h.sharePhase == 2 && !own) _violation("inv 16: phase B holds another obligation");
         }
         ++designationChecks;
+    }
+
+    /// @notice The draw `draw` among the non-folded seats of `h` and `also` (roster order).
+    function _drawAmong(HandView memory h, uint256 draw, uint8 also)
+        internal
+        pure
+        returns (uint8, uint256 c)
+    {
+        uint8[9] memory seats;
+        for (uint256 i; i < h.n; ++i) {
+            if (!h.players[i].folded || h.players[i].seat == also) seats[c++] = h.players[i].seat;
+        }
+        return (c == 0 ? type(uint8).max : seats[draw % c], c);
     }
 
     /// @notice A random legal action of the player to act (sections 7.2, 7.3).
@@ -1012,8 +1101,10 @@ contract Handler is Test {
             if (sv.owner == address(0)) return;
             Point memory pk = TestG1.mulG(_sk(next, seat));
             bytes32 f = _fingerprint(h);
+            KeyEscrow memory e =
+                _tv().params.mode == TableMode.Resilient && n >= 3 ? _escrow(next, seat, n, i) : _noEscrow();
             vm.prank(sv.operator);
-            try core.submitNextKey(tid, next, f, pk, _proof()) {
+            try core.submitNextKey(tid, next, f, pk, e, _proof()) {
                 if (!window) _violation("6.10: a preparation call outside the window");
             } catch (bytes memory err) {
                 if (window) _unexpected("submitNextKey", err);
@@ -1068,7 +1159,7 @@ contract Handler is Test {
         TableView memory t = _tv();
         for (uint256 i; i < h.n; ++i) {
             uint8 s = h.players[i].seat;
-            f = keccak256(abi.encode(f, s, t.seats[s].owner));
+            f = keccak256(abi.encode(f, s, t.seats[s].owner, t.seats[s].encPk));
         }
     }
 
@@ -1188,7 +1279,7 @@ contract Handler is Test {
         Obligation[] memory obs = core.obligations(tid);
         for (uint256 k; k < obs.length; ++k) {
             Obligation memory ob = obs[k];
-            if (ob.fulfilled || ob.cardMask == 0) continue;
+            if (ob.fulfilled || ob.cardMask == 0 || ob.kind == ObligationKind.Recovery) continue;
             uint256 i;
             while (h.players[i].seat != ob.seat) ++i;
             uint64 own = uint64((1 << i) | (1 << (i + h.n)));
@@ -1244,6 +1335,11 @@ contract Handler is Test {
     uint256 public adoptions;
     /// @notice New decks started (section 9), passes of their exclusion, designations checked.
     uint256 public redealsStarted;
+    /// @notice Recoveries started (section 8.11) and recovery submissions accepted.
+    uint256 public recoveriesStarted;
+    uint256 public recoverySubmissions;
+    /// @notice The block in which a hand's recovery started.
+    mapping(uint64 handId => uint256) internal recoveryBlock;
     uint256 public passesTested;
     uint256 public designationChecks;
     /// @notice Hands that ended with a penalty pool (section 10.4); of them forfeited (nobody clean).
@@ -1355,6 +1451,11 @@ contract Handler is Test {
                 _checkShare(lg);
             } else if (sig == ITrustPoker.RedealStarted.selector) {
                 ++redealsStarted;
+            } else if (sig == ITrustPoker.RecoveryStarted.selector) {
+                ++recoveriesStarted;
+                recoveryBlock[uint64(uint256(lg.topics[2]))] = block.number;
+            } else if (sig == ITrustPoker.RecoverySharesSubmitted.selector) {
+                ++recoverySubmissions;
             } else if (sig == ITrustPoker.PassTested.selector) {
                 ++passesTested;
             } else if (sig == ITrustPoker.HandEnded.selector) {

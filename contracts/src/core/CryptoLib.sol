@@ -2,18 +2,22 @@
 pragma solidity ^0.8.39;
 
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
-import {Point, KeyProof, HandState, ShareBatch} from "../interfaces/ITrustPokerTypes.sol";
-import {Table, Hand, CardSlot, Deps} from "./Types.sol";
+import {Point, KeyEscrow, HandState, ShareBatch, Street, Action} from "../interfaces/ITrustPokerTypes.sol";
+import {Table, Hand, Deps, NONE} from "./Types.sol";
+import {Lagrange} from "./Lagrange.sol";
+import {Escrow} from "./Escrow.sol";
 import {ShareOps} from "./ShareOps.sol";
 import {HandOps} from "./HandOps.sol";
-import {KeyOps} from "./KeyOps.sol";
 import {G1} from "./G1.sol";
-import {Ctx} from "./Ctx.sol";
 import {SettlementLib} from "./SettlementLib.sol";
 
-/// @title Keys, deck chain and shuffle rounds, decryption shares and card reveal
-///        (docs/PROTOCOL.md sections 6.1 to 6.8, docs/ARCHITECTURE.md section 5).
-/// @notice Linked library; runs in the core's storage context.
+/// @title The hand's calls that carry decryption shares: shares and card reveal (docs/PROTOCOL.md
+///        sections 6.4 to 6.8), betting actions with the release shares of a fold (sections 6.5,
+///        7) and recovery shares for the recovered seat (section 8.11).
+/// @notice Linked library; runs in the core's storage context. The three calls share the share
+///         acceptance (`ShareOps.accept`), the reveal and the state machine (`HandOps.advance`),
+///         which are compiled into this library once. The rules of a betting action live in
+///         `HandOps.applyAction` (shared with the timeout handler).
 ///
 ///         Lint suppressions (`forge-lint: disable-*`) in this file are false positives:
 ///         - calls-loop: loops are bounded (at most 9 seats or 5 cards) and call only the bank or CardTable.
@@ -25,130 +29,6 @@ import {SettlementLib} from "./SettlementLib.sol";
 ///           and block numbers (fit uint32/uint64), amounts bounded by the uint96 caps of section 4.1.
 
 library CryptoLib {
-    // ------------------------------------------------------------------ KeyGen (section 6.1)
-
-    /// @notice `pk` with a key proof in the `hand` domain.
-    function submitKey(
-        Table storage t,
-        Deps memory deps,
-        uint256 tableId,
-        Point calldata pk,
-        KeyProof calldata proof
-    ) external {
-        Hand storage h = t.hand;
-        if (h.state != HandState.KeyGen) revert ITrustPoker.WrongState();
-        uint8 i = HandOps.rosterIndex(t, msg.sender);
-        uint16 b = HandOps.bit(i);
-        if (h.keyMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
-        uint8 seat = h.roster[i];
-        KeyOps.verifyKey(
-            deps, Ctx.compute(Ctx.DOMAIN_HAND, tableId, t.handId, seat, t.seats[seat].owner), pk, proof
-        );
-        KeyOps.checkUnique(h.pk, h.keyMask, h.n, pk);
-        G1.storeCd(h.pk[i], pk);
-        uint16 keys = h.keyMask | b;
-        h.keyMask = keys;
-        h.pendingMask &= ~b;
-        // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.KeySubmitted(tableId, t.handId, seat, pk);
-        if (keys == HandOps.all(h.n)) _jointKey(t, tableId);
-    }
-
-    /// @notice After the last key: J = sum of the hand keys, J != O. The deck chain is already D0
-    ///         (set by `startHand`), so round 0 is bound to deck_0.
-    function _jointKey(Table storage t, uint256 tableId) private {
-        Hand storage h = t.hand;
-        Point memory J = KeyOps.jointKey(h.pk, h.n);
-        G1.store(h.J, J);
-        // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.JointKeyReady(tableId, t.handId, J);
-        _enterShuffleRound(t, tableId, 0);
-    }
-
-    // ------------------------------------------------------------------ Shuffle (section 6.2)
-
-    function _enterShuffleRound(Table storage t, uint256 tableId, uint8 r) private {
-        Hand storage h = t.hand;
-        h.state = HandState.Shuffle;
-        h.shuffleRound = r;
-        uint16 b = HandOps.bit(r);
-        h.obligedMask = b;
-        h.pendingMask = b;
-        HandOps.arm(t, tableId, t.params.timeouts.shuffleRound);
-    }
-
-    /// @notice Roster index of the caller, who must shuffle round `round`.
-    function _shuffler(Table storage t, bool last) private view returns (uint8 r) {
-        Hand storage h = t.hand;
-        if (h.state != HandState.Shuffle) revert ITrustPoker.WrongState();
-        r = h.shuffleRound;
-        if ((r == h.n - 1) != last) revert ITrustPoker.WrongState();
-        if (HandOps.rosterIndex(t, msg.sender) != r) revert ITrustPoker.NotYourTurn();
-    }
-
-    /// @notice The round of roster index `r`: input deck against the chain, shuffle proof with the
-    ///         shuffler's shuffle-domain context and the hand's `J`. Returns `DeckHash(deckOut)`.
-    function _verifyRound(
-        Table storage t,
-        Deps memory deps,
-        uint256 tableId,
-        uint8 r,
-        Point[104] calldata deckIn,
-        Point[104] calldata deckOut,
-        bytes calldata proof
-    ) private view returns (bytes32) {
-        return KeyOps.verifyRound(
-            deps, _shuffleCtx(t, tableId, r), G1.load(t.hand.J), t.hand.deckChain, deckIn, deckOut, proof
-        );
-    }
-
-    function _shuffleCtx(Table storage t, uint256 tableId, uint8 r) private view returns (bytes32) {
-        uint8 seat = t.hand.roster[r];
-        return Ctx.compute(Ctx.DOMAIN_SHUFFLE, tableId, t.handId, seat, t.seats[seat].owner);
-    }
-
-    /// @notice Rounds 0 .. n-2 (section 6.2).
-    function submitShuffle(
-        Table storage t,
-        Deps memory deps,
-        uint256 tableId,
-        Point[104] calldata deckIn,
-        Point[104] calldata deckOut,
-        bytes calldata proof
-    ) external {
-        uint8 r = _shuffler(t, false);
-        t.hand.deckChain = _verifyRound(t, deps, tableId, r, deckIn, deckOut, proof);
-        // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.ShuffleRound(tableId, t.handId, r, deckOut);
-        _enterShuffleRound(t, tableId, r + 1);
-    }
-
-    /// @notice Round n-1: the final deck's hole and community cards are stored (burn and unused
-    ///         cards are never decrypted).
-    function submitShuffleLast(
-        Table storage t,
-        Deps memory deps,
-        uint256 tableId,
-        Point[104] calldata deckIn,
-        Point[104] calldata deckOut,
-        bytes calldata proof
-    ) external {
-        uint8 r = _shuffler(t, true);
-        Hand storage h = t.hand;
-        h.deckChain = _verifyRound(t, deps, tableId, r, deckIn, deckOut, proof);
-        uint32 stored = HandOps.storedMask(h.n);
-        for (uint256 idx = 0; stored >> idx != 0; ++idx) {
-            if ((stored >> idx) & 1 == 0) continue;
-            CardSlot storage c = h.cards[idx];
-            G1.storeCd(c.c1, deckOut[2 * idx]);
-            G1.storeCd(c.c2, deckOut[2 * idx + 1]);
-        }
-        // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.DeckFinal(tableId, t.handId);
-        h.shuffleRound = r + 1;
-        HandOps.enterShareState(t, tableId, HandState.DealHole);
-    }
-
     // ------------------------------------------------------------------ shares (sections 6.4 to 6.8)
 
     /// @notice Decryption shares of the caller in `DealHole`, `Reveal`, `Runout` or `Showdown`.
@@ -191,15 +71,15 @@ library CryptoLib {
     }
 
     /// @notice Release shares carried by a fold (section 6.5): exactly every unrevealed community
-    ///         card, so a voluntary fold is always released (`BadCardSet` otherwise). Called by
-    ///         `BettingLib.foldWithRelease` after the fold of roster index `i`.
-    function acceptRelease(
+    ///         card, so a voluntary fold is always released (`BadCardSet` otherwise). Called by `act`
+    ///         after the fold of roster index `i`.
+    function _release(
         Table storage t,
         Deps memory deps,
         uint256 tableId,
         uint8 i,
         ShareBatch[] calldata batches
-    ) external {
+    ) private {
         uint32 owedSet = HandOps.lacking(t, HandOps.unrevealed(t), i);
         if (owedSet != 0 || batches.length != 0) _acceptShares(t, deps, tableId, i, owedSet, batches);
         t.hand.releasedMask |= HandOps.bit(i);
@@ -221,5 +101,90 @@ library CryptoLib {
         ShareOps.accept(t, deps, sub, batches);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.SharesSubmitted(tableId, t.handId, t.hand.roster[i], sub.cards, sub.ds);
+    }
+
+    // ------------------------------------------------------------------ betting (sections 6.5, 7)
+
+    /// @notice A betting action of the player to act (sections 7.2, 7.3), then the checks of
+    ///         section 6.5. The action names the turn it answers: the hand, the street and the
+    ///         current bet. A player acts at most once per (street, current bet) of a hand: after
+    ///         acting it is asked again only after a raise, which changes the current bet. So a
+    ///         delayed transaction can never act in a later turn. Every voluntary fold carries
+    ///         release shares for exactly the unrevealed community cards (none on the river), so
+    ///         the player is released at once (section 6.5); only a timeout fold leaves a player
+    ///         unreleased.
+    function act(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        uint64 handId,
+        Street street,
+        uint128 currentBet,
+        Action action,
+        uint128 raiseTo,
+        ShareBatch[] calldata release
+    ) external {
+        Hand storage h = t.hand;
+        if (h.state != HandState.Bet) revert ITrustPoker.WrongState();
+        if (handId != t.handId || street != h.street || currentBet != h.currentBet) {
+            revert ITrustPoker.StaleAction();
+        }
+        bool fold = action == Action.Fold;
+        if (!fold && release.length != 0) revert ITrustPoker.IllegalAction();
+        uint8 i = HandOps.rosterIndex(t, msg.sender);
+        if (i != h.toAct) revert ITrustPoker.NotYourTurn();
+        HandOps.applyAction(t, tableId, i, action, raiseTo, false);
+        if (fold) _release(t, deps, tableId, i, release);
+        HandOps.advance(t, tableId);
+    }
+
+    // ------------------------------------------------------------------ recovery shares (section 8.11)
+
+    /// @notice Recovery shares of helper `j` (the caller) for the recovered seat `d`: for each owed
+    ///         card `λ_j · s_dj · c1`, with share proofs for `P = λ_j · P_dj` (computed here from
+    ///         the escrow and the Lagrange coefficient). `escrow` is the recovered seat's escrow as
+    ///         published in its `KeySubmitted` event; it must match the stored hash. A contender's
+    ///         submission first fixes a pending designation (section 6.11).
+    function submitRecoveryShares(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        KeyEscrow calldata escrow,
+        ShareBatch[] calldata batches
+    ) external {
+        Hand storage h = t.hand;
+        if (!HandOps.communityState(h)) revert ITrustPoker.WrongState();
+        uint8 d = h.recovered;
+        if (d == NONE) revert ITrustPoker.NotObligated();
+        uint8 j = HandOps.rosterIndex(t, msg.sender);
+        uint16 b = HandOps.bit(j);
+        if (h.foldedMask & b == 0) HandOps.resolveDesignation(t, tableId);
+        if (h.recPendingMask & b == 0) {
+            if (h.recObligedMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
+            revert ITrustPoker.NotObligated();
+        }
+        ShareOps.Submission memory sub;
+        sub.i = j;
+        sub.recovery = true;
+        sub.recovered = d;
+        {
+            Point memory pkD = G1.load(h.pk[d]);
+            Escrow.checkHash(pkD, escrow, h.escrowHash[d]);
+            sub.owed = HandOps.recLacking(t, HandOps.recoveryCards(t), j);
+            sub.p = Escrow.shareCommitment(pkD, escrow, uint256(j) + 1, Lagrange.coefficient(h.n, d, j));
+        }
+        ShareOps.accept(t, deps, sub, batches);
+        h.recPendingMask &= ~b;
+        // forge-lint: disable-start(reentrancy-events)
+        emit ITrustPoker.RecoverySharesSubmitted(
+            tableId, t.handId, h.roster[j], h.roster[d], sub.cards, sub.ds
+        );
+        // forge-lint: disable-end(reentrancy-events)
+        // The last helper completes the recovered seat's shares; complete community cards open.
+        if (ShareOps.revealCommunity(t, deps.cardTable, tableId, sub.owed)) {
+            SettlementLib.voidHand(t, deps, tableId);
+            return;
+        }
+        HandOps.advance(t, tableId);
     }
 }

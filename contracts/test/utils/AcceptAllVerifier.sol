@@ -24,7 +24,11 @@ contract AcceptAllShuffle is IShuffleVerifier {
 /// @notice TEST ONLY. A Σ verifier that accepts every proof (the invariant fuzzer, tests that deploy
 ///         a bare core).
 contract AcceptAllSigma is ISigmaVerifier {
-    function verifyKey(bytes32, Point calldata, KeyProof calldata) external pure returns (bool) {
+    function verifyKey(bytes32, Point calldata, KeyProof calldata, Point[] calldata)
+        external
+        pure
+        returns (bool)
+    {
         return true;
     }
 
@@ -55,6 +59,14 @@ contract AcceptAllSigma is ISigmaVerifier {
         Point[] calldata,
         BlindProof calldata
     ) external pure returns (bool) {
+        return true;
+    }
+
+    function verifyComplaint(Point calldata, Point calldata, Point calldata, DleqProof calldata)
+        external
+        pure
+        returns (bool)
+    {
         return true;
     }
 }

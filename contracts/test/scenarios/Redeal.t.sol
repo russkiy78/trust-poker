@@ -28,6 +28,12 @@ import {
 ///         shuffle rounds with the holders' hole re-encryptions, the exclusion passes, failures
 ///         inside it, and rejected submissions.
 contract RedealScenarios is TableHarness {
+    /// @notice Strict tables: every community failure starts a new deck (section 15.11).
+    function setUp() public override {
+        super.setUp();
+        strictTables = true;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /// @notice Table with `n` players at seats 0 .. n−1, `stacks[s]` each (SB 5, BB 10).

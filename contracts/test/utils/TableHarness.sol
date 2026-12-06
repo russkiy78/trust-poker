@@ -13,8 +13,10 @@ import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
 import {
     Point,
     KeyProof,
+    KeyEscrow,
     DleqProof,
     TableParams,
+    TableMode,
     HandState,
     Action,
     ShareBatch,
@@ -33,6 +35,7 @@ import {
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 import {Ctx} from "../../src/core/Ctx.sol";
 import {D0} from "../../src/core/Types.sol";
+import {Lagrange} from "../../src/core/Lagrange.sol";
 import {AcceptAllShuffle} from "./AcceptAllVerifier.sol";
 import {TestG1} from "./TestG1.sol";
 import {SigmaProver} from "./SigmaProver.sol";
@@ -43,23 +46,25 @@ import {LobbyRecords} from "./LobbyRecords.sol";
 /// @notice TEST ONLY. Deploys the core with the real verifiers (or an accepting shuffle verifier,
 ///         `_useAcceptingShuffle`), seats simulated players and drives hands through their
 ///         obligations (docs/ARCHITECTURE.md section 9). Every key, share, shuffle, re-encryption,
-///         blind and opening carries a real proof (`SigmaProver`, `ShuffleProver`); the harness
+///         blind, opening, escrow and recovery share carries a real proof (`SigmaProver`,
+///         `ShuffleProver`); in a resilient hand every key carries a correct escrow; the harness
 ///         tracks the card order through the shuffle rounds, so a deal fixes the final deck (and a
 ///         new deck, §9) with a chosen permutation in the last round.
 ///
 ///         `_checkInvariants()` asserts protocol section 13 invariants 1 and 18 (no penalty pool in
 ///         `Idle`), 2, 3, 8 and 19 on the current state; invariants 4, 5, 6, 10 and 18 are checked
 ///         on the `OffenderPenalized`, `PotAwarded`, `CardRevealed` and `PenaltiesShared` events
-///         when logs are drained (after each settle, share submission and at the end), and
-///         invariant 9 after the last key of every hand.
+///         when logs are drained (after each settle, share submission and at the end), invariant 9
+///         after the last key of every hand, and invariant 20 on the recovery obligations.
 abstract contract TableHarness is Test {
     uint256 internal constant R = TestG1.R;
 
-    /// @notice A simulated player: owner and operator. Hand keys derive from
-    ///         (table, handId, seat, owner) like protocol section 11.
+    /// @notice A simulated player: owner, operator and seat key (`encSk`, protocol §4.2). Hand
+    ///         keys derive from (table, handId, seat, owner) like protocol section 11.
     struct Player {
         address owner;
         address op;
+        uint256 encSk;
     }
 
     TrustPoker internal core;
@@ -175,7 +180,13 @@ abstract contract TableHarness is Test {
         p.maxBuyIn = 2000;
     }
 
+    /// @notice Tables created from now on are strict (protocol §4.1): scenarios of the new deck
+    ///         after a community failure (§9), which a resilient table reaches only when recovery
+    ///         is not available.
+    bool internal strictTables;
+
     function _createTable(TableParams memory p) internal returns (uint256 id) {
+        if (strictTables) p.mode = TableMode.Strict;
         id = core.createTable(p, _noGrant(), "");
         tableIds.push(id);
         tid = id;
@@ -184,6 +195,7 @@ abstract contract TableHarness is Test {
     function _player(string memory name) internal returns (Player memory p) {
         p.owner = makeAddr(name);
         p.op = p.owner;
+        p.encSk = TestG1.scalar(abi.encode("enc", name));
         claimers.push(p.owner);
         claimed += _fund(p.owner);
     }
@@ -214,9 +226,19 @@ abstract contract TableHarness is Test {
 
     /// @notice `join` declaring `kind` (protocol §4.2), with `invite` for a private table.
     function _joinAs(Player memory p, uint8 seat, uint128 buyIn, BotKind kind, bytes memory invite) internal {
+        Point memory encPk = TestG1.mulG(p.encSk); // before the prank: precompile calls consume it
+        KeyProof memory kp = _seatProof(p, seat);
         vm.prank(p.op);
-        core.join(tid, seat, buyIn, kind, invite, _noGrant(), "");
+        core.join(tid, seat, buyIn, kind, encPk, kp, invite, _noGrant(), "");
         seated[tid][seat] = p;
+    }
+
+    /// @notice Seat key proof (protocol §2.2, `seat` domain, handId 0) of `p` at `seat`.
+    function _seatProof(Player memory p, uint8 seat) internal view returns (KeyProof memory) {
+        bytes32 ctx = keccak256(
+            abi.encode(Ctx.DOMAIN_SEAT, block.chainid, address(core), tid, uint64(0), seat, p.owner)
+        );
+        return SigmaProver.proveKey(ctx, p.encSk, _nonce(abi.encode(ctx, p.encSk)));
     }
 
     /// @notice Heads-up table: "alice" at `seatA`, "bob" at `seatB`.
@@ -267,13 +289,13 @@ abstract contract TableHarness is Test {
     }
 
     /// @notice Fingerprint (§6.10) of the current hand's roster as seated now: keccak chain of
-    ///         `(seat, owner)`, as the core computes it.
+    ///         `(seat, owner, encPk)`, as the core computes it.
     function _fp() internal view returns (bytes32 f) {
         HandView memory h = core.handView(tid);
         TableView memory t = core.tableView(tid);
         for (uint256 i; i < h.n; ++i) {
             uint8 s = h.players[i].seat;
-            f = keccak256(abi.encode(f, s, t.seats[s].owner));
+            f = keccak256(abi.encode(f, s, t.seats[s].owner, t.seats[s].encPk));
         }
     }
 
@@ -420,11 +442,18 @@ abstract contract TableHarness is Test {
     /// @notice Prepared key of roster index `i` for hand `next` (made for fingerprint `fp`).
     function _nextKey(uint256 i, uint64 next, bytes32 fp) internal {
         uint8 seat = _rosterSeat(i);
+        bool res = _preparesResilient();
         uint256 sk = _handSkAt(seat, next);
         Point memory pk = TestG1.mulG(sk);
-        KeyProof memory kp = _keyProof(Ctx.DOMAIN_HAND, next, seat, sk);
+        KeyEscrow memory e = res ? _escrowForAt(i, next) : _noEscrow();
+        KeyProof memory kp = _keyProof(res ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND, next, seat, sk);
         vm.prank(seated[tid][seat].op);
-        core.submitNextKey(tid, next, fp, pk, kp);
+        core.submitNextKey(tid, next, fp, pk, e, kp);
+    }
+
+    /// @notice A preparation of the current roster is resilient (protocol §6.10).
+    function _preparesResilient() internal view returns (bool) {
+        return _tv().params.mode == TableMode.Resilient && _hv().n >= 3;
     }
 
     /// @notice Prepared shuffle round `r` of hand `next` with permutation `perm` (real proof).
@@ -463,11 +492,13 @@ abstract contract TableHarness is Test {
     function _submitKey(uint256 i) internal {
         uint8 seat = _rosterSeat(i);
         HandView memory h = _hv();
+        bool res = h.resilient;
         uint256 sk = _handSk(seat);
         Point memory pk = TestG1.mulG(sk);
-        KeyProof memory kp = _keyProof(Ctx.DOMAIN_HAND, h.handId, seat, sk);
+        KeyEscrow memory e = res ? _escrowFor(i) : _noEscrow();
+        KeyProof memory kp = _keyProof(res ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND, h.handId, seat, sk);
         vm.prank(seated[tid][seat].op);
-        core.submitKey(tid, pk, kp);
+        core.submitKey(tid, pk, e, kp);
     }
 
     /// @notice Key proof (§2.2) of `sk` for `seat` in hand `handId` with `domain`.
@@ -478,6 +509,113 @@ abstract contract TableHarness is Test {
     {
         bytes32 ctx = _ctx(domain, handId, seat);
         return SigmaProver.proveKey(ctx, sk, _nonce(abi.encode(ctx, sk)));
+    }
+
+    // ------------------------------------------------------------------ key escrow (§6.13) and recovery (§8.11)
+
+    /// @notice Coefficient `a_m` (m = 1 .. n−2) of the escrow polynomial of `seat` in hand `handId`.
+    function _coefAt(uint8 seat, uint256 m, uint64 handId) internal view returns (uint256) {
+        return TestG1.scalar(abi.encode("escrow", tid, handId, seat, m));
+    }
+
+    /// @notice `s_ij = f_i(x_j)` with `f_i(0) = sk_i`, `x_j = j + 1`, in the current hand.
+    function _escrowShare(uint8 seat, uint256 j) internal view returns (uint256) {
+        return _escrowShareAt(seat, j, _hv().handId);
+    }
+
+    /// @notice `_escrowShare` in hand `handId` with the participants of the current hand.
+    function _escrowShareAt(uint8 seat, uint256 j, uint64 handId) internal view returns (uint256 s) {
+        uint256 n = _hv().n;
+        uint256 x = j + 1;
+        uint256 xp = 1;
+        s = _handSkAt(seat, handId);
+        for (uint256 m = 1; m + 2 <= n; ++m) {
+            xp = mulmod(xp, x, R);
+            s = addmod(s, mulmod(_coefAt(seat, m, handId), xp, R), R);
+        }
+    }
+
+    /// @notice Escrow of roster index `i` in the current hand: Feldman commitments and, for every
+    ///         recipient in roster order without `i`, `ct = s + Pad(sk_i·encPk_j)` (§6.13).
+    function _escrowFor(uint256 i) internal view returns (KeyEscrow memory) {
+        return _escrowForAt(i, _hv().handId);
+    }
+
+    /// @notice `_escrowFor` in hand `handId` with the participants of the current hand (a prepared
+    ///         next hand, §6.10).
+    function _escrowForAt(uint256 i, uint64 handId) internal view returns (KeyEscrow memory e) {
+        uint256 n = _hv().n;
+        uint8 seat = _rosterSeat(i);
+        e.A = new Point[](n - 2);
+        for (uint256 m = 1; m + 2 <= n; ++m) {
+            e.A[m - 1] = TestG1.mulG(_coefAt(seat, m, handId));
+        }
+        e.ct = new uint256[](n - 1);
+        bytes32 aHash = keccak256(abi.encode(e.A));
+        for (uint256 k; k + 1 < n; ++k) {
+            e.ct[k] = _escrowCt(seat, handId, k < i ? k : k + 1, aHash);
+        }
+    }
+
+    /// @notice `ct_ij = s_ij + Pad(ctx_i, x_j, pk_i, sk_i·encPk_j, H(A))` (§6.13).
+    function _escrowCt(uint8 seat, uint64 handId, uint256 j, bytes32 aHash) internal view returns (uint256) {
+        uint256 sk = _handSkAt(seat, handId);
+        Point memory K = TestG1.mul(TestG1.mulG(seated[tid][_rosterSeat(j)].encSk), sk);
+        bytes32 ctxD = _ctx(Ctx.DOMAIN_ESCROW, handId, seat);
+        uint256 pad = SigmaProver.escrowPad(ctxD, uint8(j + 1), TestG1.mulG(sk), K, aHash);
+        return addmod(_escrowShareAt(seat, j, handId), pad, R);
+    }
+
+    function _noEscrow() internal pure returns (KeyEscrow memory e) {}
+
+    /// @notice Recovery shares of `seat` for the recovered seat (§8.11): `d = λ_j·s_dj·c1` with a
+    ///         share proof for `P = λ_j·P_dj`.
+    function _recover(uint8 seat) internal {
+        _passDesignationBlock();
+        Obligation[] memory obs = core.obligations(tid);
+        HandView memory h = _hv();
+        for (uint256 k; k < obs.length; ++k) {
+            if (obs[k].seat != seat || obs[k].kind != ObligationKind.Recovery) continue;
+            require(!obs[k].fulfilled && obs[k].cardMask != 0, "no recovery owed");
+            uint256 d = _rosterIndexOf(h.recoveredSeat);
+            uint256 j = _rosterIndexOf(seat);
+            uint256 w = mulmod(Lagrange.coefficient(h.n, d, j), _escrowShare(h.recoveredSeat, j), R);
+            ShareBatch[] memory b = _batchesFor(TestG1.mulG(w), w, obs[k].cardMask);
+            KeyEscrow memory e = _escrowFor(d);
+            vm.prank(seated[tid][seat].op);
+            core.submitRecoveryShares(tid, e, b);
+            _drainLogs();
+            return;
+        }
+        revert("seat owes no recovery");
+    }
+
+    /// @notice Fulfils obligation `ob`: own shares or recovery shares.
+    function _fulfilOb(Obligation memory ob) internal {
+        if (ob.kind == ObligationKind.Recovery) _recover(ob.seat);
+        else _fulfil(ob.seat);
+    }
+
+    /// @notice Inv. 20 on the current obligations: recovery obligations only in a resilient hand
+    ///         with a recovered seat, never for that seat itself, and only in `Reveal` or `Runout`
+    ///         step 1 of the first deck.
+    function _assertRecoveryObligations() internal view {
+        Obligation[] memory obs = core.obligations(tid);
+        HandView memory h = _hv();
+        for (uint256 k; k < obs.length; ++k) {
+            if (obs[k].kind != ObligationKind.Recovery) continue;
+            assertTrue(h.resilient, "inv 20: recovery in a strict hand");
+            assertTrue(h.recoveredSeat != type(uint8).max, "inv 20: recovery without a recovered seat");
+            assertTrue(obs[k].seat != h.recoveredSeat, "inv 20: the recovered seat recovers itself");
+            assertEq(h.deckGen, 0, "inv 20: recovery on a new deck");
+            assertTrue(
+                h.state == HandState.Reveal || (h.state == HandState.Runout && h.runoutStep == 1),
+                "inv 20: recovery outside the community states"
+            );
+        }
+        if (h.n == 2 || _tv().params.mode == TableMode.Strict) {
+            assertFalse(h.resilient, "inv 20: escrow in a two-player or strict hand");
+        }
     }
 
     function _submitKeys() internal {
@@ -937,12 +1075,12 @@ abstract contract TableHarness is Test {
         core.submitShares(tid, b);
     }
 
-    /// @notice Fulfils the share obligation of `seat` in the current state.
+    /// @notice Fulfils the own (not recovery) share obligation of `seat` in the current state.
     function _fulfil(uint8 seat) internal {
         _passDesignationBlock();
         Obligation[] memory obs = core.obligations(tid);
         for (uint256 k; k < obs.length; ++k) {
-            if (obs[k].seat != seat) continue;
+            if (obs[k].seat != seat || obs[k].kind == ObligationKind.Recovery) continue;
             require(!obs[k].fulfilled && obs[k].cardMask != 0, "nothing owed");
             _submitShares(seat, obs[k].cardMask);
             _drainLogs();
@@ -971,7 +1109,7 @@ abstract contract TableHarness is Test {
             bool any;
             for (uint256 k; k < obs.length; ++k) {
                 if (obs[k].fulfilled) continue;
-                _fulfil(obs[k].seat);
+                _fulfilOb(obs[k]);
                 any = true;
                 break;
             }
@@ -998,7 +1136,7 @@ abstract contract TableHarness is Test {
             bool any;
             for (uint256 k; k < obs.length; ++k) {
                 if (obs[k].fulfilled || obs[k].seat == skip) continue;
-                _fulfil(obs[k].seat);
+                _fulfilOb(obs[k]);
                 any = true;
                 break;
             }
@@ -1152,6 +1290,7 @@ abstract contract TableHarness is Test {
         _assertNoDeadlock();
         _assertDeadlineNotArmable();
         _assertOpenTables();
+        _assertRecoveryObligations();
     }
 
     /// @notice Invariant 19: `openTables` lists exactly the tables with a seat taken, each
@@ -1312,10 +1451,19 @@ abstract contract TableHarness is Test {
         core.act(tid, h.handId, h.street, h.currentBet, Action.Check, 0, new ShareBatch[](0));
         KeyProof memory noProof;
         vm.expectRevert();
-        core.submitKey(tid, TestG1.G(), noProof);
+        core.submitKey(tid, TestG1.G(), _noEscrow(), noProof);
+        vm.expectRevert();
+        core.submitRecoveryShares(tid, _noEscrow(), new ShareBatch[](0));
+        {
+            DleqProof memory noComplaint;
+            vm.expectRevert();
+            core.complainEscrow(tid, h.handId, 0, _noEscrow(), TestG1.G(), noComplaint);
+            vm.expectRevert();
+            core.complainEscrow(tid, h.handId + 1, 0, _noEscrow(), TestG1.G(), noComplaint);
+        }
         // Section 6.10: preparation calls never arm anything, and a stranger's are rejected.
         vm.expectRevert();
-        core.submitNextKey(tid, h.handId + 1, bytes32(0), TestG1.G(), noProof);
+        core.submitNextKey(tid, h.handId + 1, bytes32(0), TestG1.G(), _noEscrow(), noProof);
         Point[104] memory zero;
         vm.expectRevert();
         core.submitNextShuffle(tid, h.handId + 1, zero, zero, "");

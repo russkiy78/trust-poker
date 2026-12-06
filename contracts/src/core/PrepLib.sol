@@ -2,19 +2,28 @@
 pragma solidity ^0.8.39;
 
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
-import {Point, KeyProof, HandState, NextHandView} from "../interfaces/ITrustPokerTypes.sol";
+import {
+    Point,
+    KeyProof,
+    KeyEscrow,
+    HandState,
+    NextHandView,
+    TableMode
+} from "../interfaces/ITrustPokerTypes.sol";
 import {Table, Hand, Prep, CardSlot, Deps, D0} from "./Types.sol";
 import {HandOps} from "./HandOps.sol";
 import {KeyOps} from "./KeyOps.sol";
 import {G1} from "./G1.sol";
 import {Ctx} from "./Ctx.sol";
 
-/// @title Preparing the next hand (docs/PROTOCOL.md section 6.10).
+/// @title Keys and shuffle rounds: the hand's own (docs/PROTOCOL.md sections 6.1, 6.2) and the
+///        preparation of the next hand (section 6.10).
 /// @notice While hand `h` is played, its participants submit the keys and the shuffle rounds of
-///         hand `h+1` here. The checks are those of `CryptoLib` for a hand's own key generation and
-///         shuffle (sections 6.1, 6.2), made against the preparation's roster, keys and commitment
-///         instead of the hand's. Nothing here arms a deadline, creates an obligation or touches
-///         the current hand (inv. 15); `startHand` calls `adopt`, which takes over what is usable.
+///         hand `h+1` here. The checks are those of the hand's own key generation and shuffle
+///         (`submitKey`, `submitShuffle`, `submitShuffleLast`), made against the preparation's
+///         roster, keys and commitment instead of the hand's. Nothing in the preparation arms a
+///         deadline, creates an obligation or touches the current hand (inv. 15); `startHand`
+///         calls `adopt`, which takes over what is usable.
 /// @dev Linked library; runs in the core's storage context.
 ///
 ///      Lint suppressions (`forge-lint: disable-*`) in this file are false positives:
@@ -25,6 +34,143 @@ library PrepLib {
     /// @notice A preparation opened more than this many blocks before `startHand` is discarded
     ///         (protocol §6.10).
     uint256 internal constant MAX_AGE_BLOCKS = 10_000;
+
+    // ------------------------------------------------------------------ the hand's keys (section 6.1)
+
+    /// @notice Strict hand: `pk` with a key proof in the `hand` domain, `escrow` empty. Resilient
+    ///         hand: `pk`, its escrow (section 6.13) and a key proof in the `escrow` domain.
+    function submitKey(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        Point calldata pk,
+        KeyEscrow calldata escrow,
+        KeyProof calldata proof
+    ) external {
+        Hand storage h = t.hand;
+        if (h.state != HandState.KeyGen) revert ITrustPoker.WrongState();
+        uint8 i = HandOps.rosterIndex(t, msg.sender);
+        uint16 b = HandOps.bit(i);
+        if (h.keyMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
+        uint8 seat = h.roster[i];
+        h.escrowHash[i] =
+            KeyOps.verifyKey(deps, _handKeyCtx(t, tableId, seat), pk, escrow, proof, h.n, h.resilient);
+        KeyOps.checkUnique(h.pk, h.keyMask, h.n, pk);
+        G1.storeCd(h.pk[i], pk);
+        uint16 keys = h.keyMask | b;
+        h.keyMask = keys;
+        h.pendingMask &= ~b;
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.KeySubmitted(tableId, t.handId, seat, pk, escrow);
+        if (keys == HandOps.all(h.n)) _handJointKey(t, tableId);
+    }
+
+    /// @notice Key proof context of `seat` in the current hand: `escrow` domain in a resilient
+    ///         hand, `hand` domain otherwise (section 3).
+    function _handKeyCtx(Table storage t, uint256 tableId, uint8 seat) private view returns (bytes32) {
+        return Ctx.compute(
+            t.hand.resilient ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND,
+            tableId,
+            t.handId,
+            seat,
+            t.seats[seat].owner
+        );
+    }
+
+    /// @notice After the last key: J = sum of the hand keys, J != O. The deck chain is already D0
+    ///         (set by `startHand`), so round 0 is bound to deck_0.
+    function _handJointKey(Table storage t, uint256 tableId) private {
+        Hand storage h = t.hand;
+        Point memory J = KeyOps.jointKey(h.pk, h.n);
+        G1.store(h.J, J);
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.JointKeyReady(tableId, t.handId, J);
+        _enterShuffleRound(t, tableId, 0);
+    }
+
+    // ------------------------------------------------------------------ the hand's shuffle (section 6.2)
+
+    function _enterShuffleRound(Table storage t, uint256 tableId, uint8 r) private {
+        Hand storage h = t.hand;
+        h.state = HandState.Shuffle;
+        h.shuffleRound = r;
+        uint16 b = HandOps.bit(r);
+        h.obligedMask = b;
+        h.pendingMask = b;
+        HandOps.arm(t, tableId, t.params.timeouts.shuffleRound);
+    }
+
+    /// @notice Roster index of the caller, who must shuffle the hand's current round.
+    function _handShuffler(Table storage t, bool last) private view returns (uint8 r) {
+        Hand storage h = t.hand;
+        if (h.state != HandState.Shuffle) revert ITrustPoker.WrongState();
+        r = h.shuffleRound;
+        if ((r == h.n - 1) != last) revert ITrustPoker.WrongState();
+        if (HandOps.rosterIndex(t, msg.sender) != r) revert ITrustPoker.NotYourTurn();
+    }
+
+    /// @notice The round of roster index `r`: input deck against the chain, shuffle proof with the
+    ///         shuffler's shuffle-domain context and the hand's `J`. Returns `DeckHash(deckOut)`.
+    function _verifyHandRound(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        uint8 r,
+        Point[104] calldata deckIn,
+        Point[104] calldata deckOut,
+        bytes calldata proof
+    ) private view returns (bytes32) {
+        return KeyOps.verifyRound(
+            deps, _handShuffleCtx(t, tableId, r), G1.load(t.hand.J), t.hand.deckChain, deckIn, deckOut, proof
+        );
+    }
+
+    function _handShuffleCtx(Table storage t, uint256 tableId, uint8 r) private view returns (bytes32) {
+        uint8 seat = t.hand.roster[r];
+        return Ctx.compute(Ctx.DOMAIN_SHUFFLE, tableId, t.handId, seat, t.seats[seat].owner);
+    }
+
+    /// @notice Rounds 0 .. n-2 (section 6.2).
+    function submitShuffle(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        Point[104] calldata deckIn,
+        Point[104] calldata deckOut,
+        bytes calldata proof
+    ) external {
+        uint8 r = _handShuffler(t, false);
+        t.hand.deckChain = _verifyHandRound(t, deps, tableId, r, deckIn, deckOut, proof);
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.ShuffleRound(tableId, t.handId, r, deckOut);
+        _enterShuffleRound(t, tableId, r + 1);
+    }
+
+    /// @notice Round n-1: the final deck's hole and community cards are stored (burn and unused
+    ///         cards are never decrypted).
+    function submitShuffleLast(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        Point[104] calldata deckIn,
+        Point[104] calldata deckOut,
+        bytes calldata proof
+    ) external {
+        uint8 r = _handShuffler(t, true);
+        Hand storage h = t.hand;
+        h.deckChain = _verifyHandRound(t, deps, tableId, r, deckIn, deckOut, proof);
+        uint32 stored = HandOps.storedMask(h.n);
+        for (uint256 idx = 0; stored >> idx != 0; ++idx) {
+            if ((stored >> idx) & 1 == 0) continue;
+            CardSlot storage c = h.cards[idx];
+            G1.storeCd(c.c1, deckOut[2 * idx]);
+            G1.storeCd(c.c2, deckOut[2 * idx + 1]);
+        }
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.DeckFinal(tableId, t.handId);
+        h.shuffleRound = r + 1;
+        HandOps.enterShareState(t, tableId, HandState.DealHole);
+    }
 
     // ------------------------------------------------------------------ window and participants
 
@@ -40,8 +186,8 @@ library PrepLib {
         }
     }
 
-    /// @notice keccak256 chain of `(seat, owner)` over `roster[0 .. n)`: the occupants a
-    ///         preparation is made for (section 6.10).
+    /// @notice keccak256 chain of `(seat, owner, encPk)` over `roster[0 .. n)`: the occupants a
+    ///         preparation is made for, with the seat keys its escrows are encrypted to (section 6.10).
     function fingerprint(Table storage t, uint8[9] memory roster, uint256 n)
         internal
         view
@@ -49,7 +195,7 @@ library PrepLib {
     {
         for (uint256 i; i < n; ++i) {
             uint8 s = roster[i];
-            f = keccak256(abi.encode(f, s, t.seats[s].owner));
+            f = keccak256(abi.encode(f, s, t.seats[s].owner, G1.load(t.seats[s].encPk)));
         }
     }
 
@@ -72,13 +218,14 @@ library PrepLib {
         p.n = uint8(n);
         p.round = 0;
         p.ready = false;
+        p.resilient = t.params.mode == TableMode.Resilient && n >= 3;
         p.fingerprint = f;
         p.roster = h.roster;
         p.deckChain = D0;
     }
 
     /// @notice Roster index in the preparation of the seat operated by the caller.
-    function _index(Table storage t) internal view returns (uint8) {
+    function index(Table storage t) internal view returns (uint8) {
         uint8 s = t.seatOf[msg.sender];
         if (s == 0) revert ITrustPoker.NotObligated();
         uint8 seat = s - 1;
@@ -89,11 +236,11 @@ library PrepLib {
         return uint8(HandOps.count(players & (HandOps.bit(seat) - 1)));
     }
 
-    // ------------------------------------------------------------------ keys (section 6.1)
+    // ------------------------------------------------------------------ the next hand's keys (section 6.1)
 
     /// @notice A hand key of hand `handId` for the preparation (`submitKey` of section 6.1 with the
-    ///         preparation's roster). The first key, or the first after the participants changed,
-    ///         opens the preparation.
+    ///         preparation's roster), with its escrow if the preparation is resilient. The first
+    ///         key, or the first after the participants changed, opens the preparation.
     function submitNextKey(
         Table storage t,
         Deps memory deps,
@@ -101,6 +248,7 @@ library PrepLib {
         uint64 handId,
         bytes32 participants,
         Point calldata pk,
+        KeyEscrow calldata escrow,
         KeyProof calldata proof
     ) external {
         _window(t, handId);
@@ -113,16 +261,20 @@ library PrepLib {
             if (participants != f) revert ITrustPoker.StaleAction();
             if (p.handId != handId || p.fingerprint != f) _open(t, handId, f);
         }
-        uint8 i = _index(t);
+        uint8 i = index(t);
         uint16 b = HandOps.bit(i);
         if (p.keyMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
-        KeyOps.verifyKey(deps, _ctx(t, Ctx.DOMAIN_HAND, tableId, handId, i), pk, proof);
+        {
+            bool resilient = p.resilient;
+            bytes32 ctx = _ctx(t, resilient ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND, tableId, handId, i);
+            p.escrowHash[i] = KeyOps.verifyKey(deps, ctx, pk, escrow, proof, p.n, resilient);
+        }
         KeyOps.checkUnique(p.pk, p.keyMask, p.n, pk);
         G1.storeCd(p.pk[i], pk);
         uint16 keys = p.keyMask | b;
         p.keyMask = keys;
         // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.KeySubmitted(tableId, handId, p.roster[i], pk);
+        emit ITrustPoker.KeySubmitted(tableId, handId, p.roster[i], pk, escrow);
         if (keys == HandOps.all(p.n)) _jointKey(p, tableId, handId);
     }
 
@@ -144,7 +296,7 @@ library PrepLib {
         emit ITrustPoker.JointKeyReady(tableId, handId, J);
     }
 
-    // ------------------------------------------------------------------ shuffle (section 6.2)
+    // ------------------------------------------------------------------ the next hand's shuffle (section 6.2)
 
     /// @notice Roster index of the caller, who must shuffle the next prepared round: the
     ///         preparation is open for `handId` with unchanged participants, every key is in, the
@@ -156,7 +308,7 @@ library PrepLib {
         if (p.fingerprint != fingerprint(t, p.roster, p.n)) revert ITrustPoker.WrongState();
         r = p.round;
         if ((r == p.n - 1) != last) revert ITrustPoker.WrongState();
-        if (_index(t) != r) revert ITrustPoker.NotYourTurn();
+        if (index(t) != r) revert ITrustPoker.NotYourTurn();
     }
 
     /// @notice The prepared round of roster index `r`: input deck against the preparation's chain,
@@ -182,7 +334,7 @@ library PrepLib {
         );
     }
 
-    /// @notice Prepared rounds 0 .. n-2: as `CryptoLib.submitShuffle` with `J_next` and the
+    /// @notice Prepared rounds 0 .. n-2: as `submitShuffle` with `J_next` and the
     ///         preparation's deck chain.
     function submitNextShuffle(
         Table storage t,
@@ -201,7 +353,7 @@ library PrepLib {
         emit ITrustPoker.ShuffleRound(tableId, handId, r, deckOut);
     }
 
-    /// @notice The last prepared round: as `CryptoLib.submitShuffleLast`; the stored cards of the
+    /// @notice The last prepared round: as `submitShuffleLast`; the stored cards of the
     ///         final deck go to the preparation, not to the current hand. `DeckFinal` is emitted
     ///         when the deck is adopted.
     function submitNextShuffleLast(
@@ -241,8 +393,8 @@ library PrepLib {
         uint256 n = h.n;
         // An old preparation (the table waited) is not adopted: the hand's events would start far
         // back, beyond what clients page through comfortably.
-        bool usable =
-            p.handId == handId && p.n == n && p.keyMask != 0 && block.number - p.startBlock <= MAX_AGE_BLOCKS;
+        bool usable = p.handId == handId && p.n == n && p.resilient == h.resilient && p.keyMask != 0
+            && block.number - p.startBlock <= MAX_AGE_BLOCKS;
         p.handId = 0;
         if (usable) {
             uint8[9] memory roster = h.roster;
@@ -258,6 +410,7 @@ library PrepLib {
         for (uint256 i; i < n; ++i) {
             if (keys & HandOps.bit(i) == 0) continue;
             G1.copy(h.pk[i], p.pk[i]);
+            h.escrowHash[i] = p.escrowHash[i];
         }
         h.keyMask = keys;
         uint16 everyone = HandOps.all(n);
@@ -304,6 +457,7 @@ library PrepLib {
         v.handId = handId;
         v.startBlock = p.startBlock;
         v.n = p.n;
+        v.resilient = p.resilient;
         v.keyMask = p.keyMask;
         v.round = p.round;
         v.ready = p.ready;

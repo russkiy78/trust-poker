@@ -2,7 +2,14 @@
 pragma solidity ^0.8.39;
 
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
-import {HandState, Street, Action, SeatStatus, RedealStep} from "../interfaces/ITrustPokerTypes.sol";
+import {
+    HandState,
+    Street,
+    Action,
+    SeatStatus,
+    RedealStep,
+    TableMode
+} from "../interfaces/ITrustPokerTypes.sol";
 import {Table, Hand, Seat, Deps, SettleKind, MAX_SEATS, NONE, D0} from "./Types.sol";
 import {HandOps} from "./HandOps.sol";
 import {SettlementLib} from "./SettlementLib.sol";
@@ -10,6 +17,7 @@ import {PrepLib} from "./PrepLib.sol";
 import {RedealLib} from "./RedealLib.sol";
 
 /// @title Hand start, positions, timeouts and muck (docs/PROTOCOL.md sections 5, 6.8, 8, 9.4).
+/// @dev A community timeout in a resilient hand may start a recovery (sections 8.10, 8.11).
 /// @notice Linked library; runs in the core's storage context.
 ///
 ///         Lint suppressions (`forge-lint: disable-*`) in this file are false positives:
@@ -62,7 +70,14 @@ library HandLib {
         }
         // forge-lint: disable-start(reentrancy-events)
         emit ITrustPoker.HandStarted(
-            tableId, handId, rosterOut, h.buttonSeat, h.sbPosted ? h.sbSeat : NONE, h.bbSeat, h.posters
+            tableId,
+            handId,
+            rosterOut,
+            h.buttonSeat,
+            h.sbPosted ? h.sbSeat : NONE,
+            h.bbSeat,
+            h.posters,
+            h.resilient
         );
         // forge-lint: disable-end(reentrancy-events)
     }
@@ -130,6 +145,11 @@ library HandLib {
         h.offenderMask = 0;
         h.toActMask = 0;
         h.holders = everyone;
+        // Section 6.1: a resilient table escrows the keys of a hand of three or more.
+        h.resilient = n >= 3 && t.params.mode == TableMode.Resilient;
+        h.recovered = NONE;
+        h.recObligedMask = 0;
+        h.recPendingMask = 0;
         h.runoutHands = false;
         h.contenderPhase = false;
         h.deckGen = 0;
@@ -311,16 +331,18 @@ library HandLib {
         }
     }
 
-    /// @notice Timeout in `Reveal`, `Runout`, `Showdown` or `Redeal` (sections 8.4 to 8.7, 9.4).
-    ///         Every seat with an open obligation of the current phase or step failed. In a
-    ///         community state and in `Redeal` each is an offender and folds (section 8.6); in a
-    ///         hole state each mucks by force (section 8.5).
+    /// @notice Timeout in `Reveal`, `Runout`, `Showdown` or `Redeal` (sections 8.4 to 8.7, 8.10,
+    ///         9.4). Every seat with an open obligation of the current phase or step (its own shares
+    ///         or its recovery shares) failed. In a community state and in `Redeal` each is an
+    ///         offender and folds (section 8.6); the only offender of a resilient hand's first
+    ///         failure is recovered (section 8.10), otherwise a new deck follows. In a hole state each
+    ///         mucks by force (section 8.5).
     function _shareTimeout(Table storage t, Deps memory deps, uint256 tableId) private {
         Hand storage h = t.hand;
         // A designated contender not drawn yet is drawn now (section 6.11): the deadline lies after
         // block `b`. Its obligation then belongs to phase B, so it did not fail in phase A.
         HandOps.resolveDesignation(t, tableId);
-        uint16 failed = h.pendingMask;
+        uint16 failed = h.pendingMask | h.recPendingMask;
         if (failed == 0) {
             // Unreachable: before the draw every contender's obligation is open, so phase A keeps
             // at least two. Should phase A have completed by the draw, phase B opens.
@@ -328,8 +350,14 @@ library HandLib {
             return;
         }
         h.pendingMask = 0;
+        h.recPendingMask = 0;
+        h.recObligedMask = 0;
         uint256 n = h.n;
         if (h.state == HandState.Redeal || HandOps.communityState(h)) {
+            // Section 8.10: the first failure of a resilient hand, with one offender, on its first
+            // deck (a community state with no offender yet is on it).
+            bool recover = h.resilient && h.offenderMask == 0 && h.state != HandState.Redeal
+                && HandOps.count(failed) == 1;
             uint128 pMid = t.params.penalties.mid;
             for (uint256 i; i < n; ++i) {
                 uint16 b = HandOps.bit(i);
@@ -337,6 +365,10 @@ library HandLib {
                 // A folded holder pays the same and stays folded (sections 8.6, 9.4).
                 HandOps.penalize(t, tableId, i, pMid, h.foldedMask & b == 0);
                 h.foldedMask |= b;
+            }
+            if (recover && HandOps.count(HandOps.contenders(h)) >= 2) {
+                HandOps.startRecovery(t, tableId, HandOps.lowest(failed));
+                return;
             }
             RedealLib.afterCommunityFailure(t, deps, tableId);
             return;

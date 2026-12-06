@@ -3,6 +3,8 @@ pragma solidity ^0.8.39;
 
 import {PointS} from "./G1.sol";
 import {
+    Point,
+    KeyProof,
     SessionGrant,
     TableParams,
     HandState,
@@ -53,15 +55,17 @@ struct Seat {
     uint128 stack;
     uint128 bond;
     bytes32 grantId;
+    PointS encPk; // seat key (section 4.2, 6.13)
 }
 
 /// @notice One used card of the hand (docs/ARCHITECTURE.md sections 4 and 5.5). After a new deck
 ///         (docs/PROTOCOL.md section 9.3) the community slots of the empty board positions hold its
 ///         cards.
-/// @dev `tag` is the `handId` the meta fields (`mask`, `cardId`) belong to. A slot whose tag
-///      differs from the current hand reads as `mask = cardId = 0`, so meta needs no reset per
-///      hand. The accumulator `acc` is meaningful only while `mask != 0` (the first share
-///      overwrites it). Points take 3 slots each (A11).
+/// @dev `tag` is the `handId` the meta fields (`mask`, `recMask`, `cardId`) belong to. A slot whose
+///      tag differs from the current hand reads as `mask = recMask = cardId = 0`, so meta needs no
+///      reset per hand. The accumulator `acc` is meaningful only while `mask != 0` (the first share
+///      overwrites it); the recovery accumulator `rec` (section 8.11) likewise with `recMask`.
+///      Points take 3 slots each (A11).
 struct CardSlot {
     PointS c1;
     PointS c2;
@@ -69,6 +73,8 @@ struct CardSlot {
     uint64 tag;
     uint16 mask;
     uint8 cardId;
+    uint16 recMask; // helpers whose recovery share is in `rec`
+    PointS rec;
 }
 
 /// @notice A holder's two hole cards re-encrypted under a new deck's key (docs/PROTOCOL.md
@@ -128,6 +134,11 @@ struct Hand {
     bool contenderPhase;
     /// @dev Generation of the current deck: 0 = the hand's first deck (section 9.1).
     uint8 deckGen;
+    /// @dev A resilient hand (section 6.1): a resilient table and `n >= 3`; its keys carry escrows.
+    bool resilient;
+    /// @dev Roster index of the recovered seat (section 8.11), NONE if none. Its shares of the first
+    ///      deck's unrevealed community cards are recovered while `recPendingMask` is not empty.
+    uint8 recovered;
     /// @dev Section 6.11: the current phases have a designated contender (three or more contenders
     ///      for community cards); `designated` is its roster index once drawn (NONE before);
     ///      `phaseBlock` is the block `b` of the draw (the block that entered the state).
@@ -149,6 +160,8 @@ struct Hand {
     uint16 offenderMask; // seats penalized in this hand
     uint16 toActMask; // `Bet`: active players who still have to act in this round (section 7.4)
     uint16 holders; // holders of the current deck (section 6): every participant for deckGen 0
+    uint16 recObligedMask; // helpers with a recovery obligation in the current phase (section 8.11)
+    uint16 recPendingMask; // helpers whose recovery shares of the current phase are still missing
     // ---- roster
     uint8[9] roster; // seat index per roster index, ascending
     uint8[9] rosterPos; // per seat index: roster index + 1, 0 = not in the hand
@@ -168,6 +181,9 @@ struct Hand {
     PointS J;
     /// @dev DeckHash of the last accepted deck of the current shuffle: D0 before round 0 (section 6.2).
     bytes32 deckChain;
+    /// @dev Resilient hands (section 6.13): keccak256(abi.encode(pk, A, ct)) of each participant's
+    ///      escrow. The data is in the `KeySubmitted` event; recovery helpers and complaints re-supply it.
+    bytes32[9] escrowHash;
     // ---- used cards, deck indices 0 .. 2n+7 (2n + 8 = 26 for 9 players, section 6.3)
     CardSlot[26] cards;
     // ---- new deck after a community failure (section 9)
@@ -190,12 +206,14 @@ struct Prep {
     uint8 n;
     uint8 round; // prepared shuffle rounds
     bool ready; // the final deck is stored
-    // ---- fingerprint of the participants: keccak256 chain of (seat, owner) in roster order
+    bool resilient; // a resilient table and `n >= 3`: prepared keys carry escrows (section 6.10)
+    // ---- fingerprint of the participants: keccak256 chain of (seat, owner, encPk) in roster order
     bytes32 fingerprint;
     uint8[9] roster;
     PointS[9] pk;
     PointS J;
     bytes32 deckChain;
+    bytes32[9] escrowHash;
     PointS[52] deck;
 }
 
@@ -242,6 +260,8 @@ struct JoinArgs {
     uint8 seat;
     uint128 buyIn;
     BotKind botKind;
+    Point encPk;
+    KeyProof keyProof;
     bytes inviteSig;
     SessionGrant grant;
     bytes grantSig;

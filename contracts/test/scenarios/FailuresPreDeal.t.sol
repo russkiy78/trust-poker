@@ -124,20 +124,20 @@ contract FailuresPreDealScenarios is TableHarness {
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.DuplicateKey.selector);
-        core.submitKey(tid, pkA, dupProof);
+        core.submitKey(tid, pkA, _noEscrow(), dupProof);
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.IdentityKey.selector);
-        core.submitKey(tid, TestG1.O(), noProof);
+        core.submitKey(tid, TestG1.O(), _noEscrow(), noProof);
 
         // Not on the curve: the proof's G1MSM rejects it (protocol §2.7).
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
-        core.submitKey(tid, Point(0, 1, 0, 2), noProof);
+        core.submitKey(tid, Point(0, 1, 0, 2), _noEscrow(), noProof);
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.IdentityJointKey.selector);
-        core.submitKey(tid, TestG1.neg(pkA), negProof);
+        core.submitKey(tid, TestG1.neg(pkA), _noEscrow(), negProof);
 
         _submitKey(1);
         _assertState(HandState.Shuffle);

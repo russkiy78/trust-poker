@@ -97,6 +97,24 @@ library G1 {
         return add(a, neg(b));
     }
 
+    /// @notice Σ k_i·P_i with one `G1MSM` call; reverts if a point is invalid. Every point is
+    ///         validated by the precompile (canonical, on the curve, in `G1`).
+    function msm(Point[] memory pts, uint256[] memory ks) internal view returns (Point memory out) {
+        uint256 k = pts.length;
+        require(k > 0 && ks.length == k);
+        bool ok;
+        assembly ("memory-safe") {
+            let input := mload(0x40)
+            for { let i := 0 } lt(i, k) { i := add(i, 1) } {
+                let e := add(input, mul(i, 160))
+                mcopy(e, mload(add(add(pts, 32), mul(i, 32))), 128)
+                mstore(add(e, 128), mload(add(add(ks, 32), mul(i, 32))))
+            }
+            ok := staticcall(gas(), 0x0c, input, mul(k, 160), out, 128)
+        }
+        if (!ok) revert G1AddFailed();
+    }
+
     // ------------------------------------------------------------------ decks
 
     /// @notice `DeckHash(deck) = keccak256(abi.encode(deck))` over the 13,312 calldata bytes (§1).

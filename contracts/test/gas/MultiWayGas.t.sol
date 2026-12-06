@@ -3,6 +3,7 @@ pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
 import {SigmaProver} from "../utils/SigmaProver.sol";
+import {TestG1} from "../utils/TestG1.sol";
 import {
     Point,
     HandState,
@@ -13,11 +14,14 @@ import {
     TableParams,
     Obligation,
     ObligationKind,
+    TableMode,
     ReencProof,
     BlindProof,
-    DleqProof
+    DleqProof,
+    KeyEscrow
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 import {Ctx} from "../../src/core/Ctx.sol";
+import {Lagrange} from "../../src/core/Lagrange.sol";
 
 /// @notice Gas per entry point and per hand for n = 3, 6, 9 players. Runs in the `gas` profile
 ///         (isolated transactions):
@@ -136,7 +140,8 @@ contract MultiWayGasTest is TableHarness {
             bool check = h.players[h.toAct].streetAmount == h.currentBet;
             _actGas(check ? Action.Check : Action.Call, check ? "act check" : "act call");
             if (_state() == HandState.Reveal && failAtFlop && _hv().street == Street.Flop) {
-                _failAndRedeal();
+                if (_tv().params.mode == TableMode.Strict) _failAndRedeal();
+                else _failAndRecover();
                 _sharesAll("submitShares flop (3 cards)");
             } else if (_state() == HandState.Reveal) {
                 _sharesAll(
@@ -214,6 +219,51 @@ contract MultiWayGasTest is TableHarness {
         _rec("timeout Reveal, phase A misses (n - 1 offenders fold)");
         core.settle(tid);
         _rec("settle, one player left");
+    }
+
+    /// @dev The designated contender misses its flop shares after the others delivered theirs: it
+    ///      pays P_mid and folds, and the n − 1 others supply its shares of the five community
+    ///      cards (section 8.11) with real proofs; the last recovery transaction opens the flop.
+    function _failAndRecover() internal {
+        _phaseShares("submitShares flop (3 cards)");
+        assertEq(_hv().sharePhase, 2, "only the designated contender owes");
+        vm.warp(uint256(_hv().deadline) + 1);
+        core.timeout(tid);
+        _rec("timeout Reveal, one offender (a recovery starts)");
+        assertTrue(_hv().recoveredSeat != type(uint8).max, "recovered seat");
+        for (uint256 phase; phase < 2 && _state() == HandState.Reveal; ++phase) {
+            _passDesignationBlock();
+            Obligation[] memory obs = core.obligations(tid);
+            for (uint256 k; k < obs.length; ++k) {
+                if (obs[k].fulfilled || obs[k].kind != ObligationKind.Recovery) continue;
+                (KeyEscrow memory e, ShareBatch[] memory b) = _recoveryTx(obs[k].seat, obs[k].cardMask);
+                vm.prank(seated[tid][obs[k].seat].op);
+                core.submitRecoveryShares(tid, e, b);
+                uint256 used = vm.lastCallGas().gasTotalUsed; // before any view call
+                _recGas(
+                    _state() == HandState.Reveal
+                        ? "submitRecoveryShares (5 cards)"
+                        : "submitRecoveryShares last (5 cards, opens the flop)",
+                    used
+                );
+            }
+        }
+        _assertState(HandState.Bet);
+    }
+
+    /// @dev Recovery shares of helper `seat` (section 8.11): `λ_j·s_dj·c1` for the cards of `mask`,
+    ///      with the recovered seat's escrow.
+    function _recoveryTx(uint8 seat, uint64 mask)
+        internal
+        view
+        returns (KeyEscrow memory e, ShareBatch[] memory b)
+    {
+        HandView memory h = _hv();
+        uint256 d = _rosterIndexOf(h.recoveredSeat);
+        uint256 j = _rosterIndexOf(seat);
+        uint256 w = mulmod(Lagrange.coefficient(h.n, d, j), _escrowShare(h.recoveredSeat, j), R);
+        b = _batchesFor(TestG1.mulG(w), w, mask);
+        e = _escrowFor(d);
     }
 
     /// @dev Candidates per blind and per open transaction (the client's batching, docs/CLIENT.md).
@@ -325,6 +375,7 @@ contract MultiWayGasTest is TableHarness {
     /// @dev Two plain hands, then one whose flop fails: the new deck's transactions at a table
     ///      that never had one (fresh storage, the worst case).
     function _runRedeal(uint256 n) internal {
+        strictTables = true; // a resilient table recovers a single failure (section 8.10)
         _table(n);
         tag = string.concat("redeal n", vm.toString(n), " first hand: ");
         _hand(n);
@@ -347,6 +398,31 @@ contract MultiWayGasTest is TableHarness {
 
     function test_gas_redeal_n9() public {
         _runRedeal(9);
+    }
+
+    /// @dev Two plain hands, then one whose designated contender fails on the flop: its shares are
+    ///      recovered (section 8.11) at a table that never had a recovery.
+    function _runRecovery(uint256 n) internal {
+        _table(n);
+        tag = string.concat("recovery n", vm.toString(n), " first hand: ");
+        _hand(n);
+        tag = string.concat("recovery n", vm.toString(n), ": ");
+        _hand(n);
+        failAtFlop = true;
+        tag = string.concat("recovery n", vm.toString(n), " one offender: ");
+        _hand(n);
+        _flush();
+        emit log_named_uint(string.concat("recovery n = ", vm.toString(n), ", worst transaction"), worst);
+    }
+
+    function test_gas_recovery_n3() public {
+        _runRecovery(3);
+    }
+
+    /// V10: nine seats, keys with escrows; a seat fails on the flop; eight helpers' recovery
+    ///      shares for five cards: every transaction under 10M gas.
+    function test_V10_recoveryGas_n9() public {
+        _runRecovery(9);
     }
 
     function _run(uint256 n) internal {

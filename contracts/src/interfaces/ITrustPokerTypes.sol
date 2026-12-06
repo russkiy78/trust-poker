@@ -21,8 +21,8 @@ struct KeyProof {
     uint256 z;
 }
 
-/// @notice Batched Chaum–Pedersen proof (§2.3): decryption shares and openings of blinded
-///         differences (§9.3).
+/// @notice Chaum–Pedersen proof: batched decryption shares, recovery shares and openings of
+///         blinded differences (§2.3, §8.11, §9.3); escrow complaints (§2.9).
 struct DleqProof {
     Point T0;
     Point T1;
@@ -46,7 +46,8 @@ struct BlindProof {
 }
 
 /// @notice Table parameters, set at creation (§4.1). A zero `bond`, timeout, penalty,
-///         `strikeLimit`, `strikeDecayHands` or `maxSitOutTime` selects the protocol default;
+///         `strikeLimit`, `strikeDecayHands` or `maxSitOutTime` selects the protocol default (the
+///         zero `mode` is the default `Resilient`);
 ///         `createTable` emits and stores the resolved values. Only a private table changes later,
 ///         and only `inviteSigner`, the bot limits and `chat` (§4.3).
 struct TableParams {
@@ -56,6 +57,7 @@ struct TableParams {
     uint128 minBuyIn;
     uint128 maxBuyIn;
     uint128 bond; // default 10 * bigBlind
+    TableMode mode; // §4.1: key escrow and recovery in hands of three or more players
     Timeouts timeouts;
     Penalties penalties;
     uint8 strikeLimit; // default 3
@@ -74,7 +76,7 @@ struct Timeouts {
     uint32 shuffleRound;
     uint32 dealHole;
     uint32 action;
-    uint32 reveal; // Reveal, Runout, Showdown; the re-encryption and each exclusion step of a new deck (§9.2, §9.3)
+    uint32 reveal; // Reveal, Runout, Showdown, recovery shares; the re-encryption and each exclusion step of a new deck
 }
 
 /// @notice Penalties in chips (§4.1).
@@ -82,6 +84,14 @@ struct Penalties {
     uint128 pre; // P_pre
     uint128 deal; // P_deal
     uint128 mid; // P_mid
+}
+
+/// @notice Table mode (§4.1). `Resilient`: a hand of three or more players escrows its keys, so that
+///         the shares of one failed seat are recovered (§6.13, §8.10). `Strict`: no escrow; a
+///         community failure always gives a new deck (§9). A hand of two players is always strict.
+enum TableMode {
+    Resilient,
+    Strict
 }
 
 /// @notice A seat's self-declaration at `join` (§4.2): a person (or an undeclared program),
@@ -157,7 +167,8 @@ enum ObligationKind {
     RedealShuffle, // §9.2 step 2: a shuffle round of the new deck
     Blind, // §9.3 step 1; `cardMask` = candidates still owed
     Open, // §9.3 step 2; `cardMask` = candidates still owed
-    Reencrypt // §9.2 step 1: the holder's hole cards under the new deck's key
+    Reencrypt, // §9.2 step 1: the holder's hole cards under the new deck's key
+    Recovery // §8.11: recovery shares for `HandView.recoveredSeat`; `cardMask` = cards still owed
 }
 
 /// @notice Decryption shares for a set of cards with one share proof (§2.3).
@@ -166,6 +177,15 @@ struct ShareBatch {
     uint8[] cards;
     Point[] d;
     DleqProof proof;
+}
+
+/// @notice Key-escrow data of one player for one hand (§6.13): Feldman commitments
+///         `A_m = a_m·G` (`m = 1..n−2`) and, per recipient in roster order with the submitter
+///         skipped, `ct_ij = s_ij + Pad_ij mod r` (the pad from `K_ij = sk_i·encPk_j`). Empty in a
+///         strict hand.
+struct KeyEscrow {
+    Point[] A;
+    uint256[] ct;
 }
 
 /// @notice One obligation of the current state, as reported to clients.
@@ -196,6 +216,7 @@ struct SeatView {
     address owner;
     address operator;
     bytes32 grantId;
+    Point encPk; // seat key (§4.2, §6.13)
     SeatStatus status;
     uint128 stack;
     uint128 bond;
@@ -226,6 +247,9 @@ struct TableView {
 struct HandPlayerView {
     uint8 seat;
     Point pk;
+    /// @dev keccak256(abi.encode(pk, A, ct)) of the player's escrow (§6.13) once its key is in; 0 in
+    ///      a strict hand. The escrow data is in the `KeySubmitted` event.
+    bytes32 escrowHash;
     uint128 contribution;
     uint128 streetAmount;
     uint128 level; // currentBet at the player's last action in this round (§7.1)
@@ -268,6 +292,12 @@ struct HandView {
     uint8 sharePhase;
     /// @dev The current deck's generation: 0 = the hand's first deck (§9.1).
     uint8 deckGen;
+    /// @dev A resilient hand (§6.1): its keys carry escrows.
+    bool resilient;
+    /// @dev The recovered seat of a resilient hand (§8.11), 0xff = none; set when its recovery
+    ///      starts and kept for the rest of the hand. While the recovery runs (`Reveal` or `Runout`
+    ///      with `deckGen` 0) the other participants owe `Recovery` obligations for it.
+    uint8 recoveredSeat;
     /// @dev Designation (§6.11): `designating` while the current phases have a designated
     ///      contender; `designatedSeat` once drawn (0xff before); `phaseBlock` = the block `b` of
     ///      the draw (clients compute the seat from its hash as soon as it is known).
@@ -309,6 +339,7 @@ struct NextHandView {
     uint64 handId; // the hand being prepared (current hand + 1)
     uint64 startBlock; // `prepBlock`: block of the first prepared key
     uint8 n;
+    bool resilient; // prepared keys carry escrows (§6.10)
     uint16 keyMask; // roster bits with a prepared key
     uint8 round; // prepared shuffle rounds
     bool ready; // the final deck is stored
@@ -325,6 +356,7 @@ struct NextHandView {
 struct TableInfo {
     uint64 createdBlock; // the block of `createTable`
     uint8 maxSeats;
+    TableMode mode;
     bool isPrivate; // inviteSigner != 0; never changes (§4.3)
     uint32 actionTimeout; // seconds (§4.4)
     uint128 smallBlind;

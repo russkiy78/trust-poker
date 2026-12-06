@@ -7,8 +7,12 @@ import {Point, KeyProof, DleqProof, ReencProof, BlindProof} from "./ITrustPokerT
 /// @notice Each function returns whether the proof is valid. A point that is not canonical, not on
 ///         the curve or not in `G1` makes the call revert (EIP-2537 precompile error).
 interface ISigmaVerifier {
-    /// @notice Schnorr proof of knowledge of `w` with `P = w·G`, bound to `ctx` (§2.2).
-    function verifyKey(bytes32 ctx, Point calldata P, KeyProof calldata proof) external view returns (bool);
+    /// @notice Schnorr proof of knowledge of `w` with `P = w·G`, bound to `ctx` (§2.2). The
+    ///         points of `extra` are validated in the same check (escrow commitments, §6.13).
+    function verifyKey(bytes32 ctx, Point calldata P, KeyProof calldata proof, Point[] calldata extra)
+        external
+        view
+        returns (bool);
 
     /// @notice Batched Chaum–Pedersen proof that `d_k = w·c1_k` for every `k`, with `w·G = P` (§2.3).
     function verifyShares(Point calldata P, Point[] calldata c1, Point[] calldata d, DleqProof calldata proof)
@@ -36,4 +40,11 @@ interface ISigmaVerifier {
         Point[] calldata B2,
         BlindProof calldata proof
     ) external view returns (bool);
+
+    /// @notice Chaum–Pedersen proof that `K = w·B` for the `w` with `E = w·G` (§2.9; `B` is the
+    ///         dealer's key `pk_i`).
+    function verifyComplaint(Point calldata E, Point calldata B, Point calldata K, DleqProof calldata proof)
+        external
+        view
+        returns (bool);
 }

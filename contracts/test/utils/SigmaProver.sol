@@ -6,7 +6,7 @@ import {Transcript} from "../../src/verifiers/Transcript.sol";
 import {TestG1} from "./TestG1.sol";
 
 /// @notice TEST ONLY. Solidity prover for the Σ-protocols of docs/PROTOCOL.md §2.2, §2.3, §2.5, §2.8,
-///         with the transcripts of `SigmaVerifier` and client/core (src/protocol/bls/sigma.ts). Nonces
+///         §2.9 and the escrow pad of §6.13, with the transcripts of `SigmaVerifier` and client/core (src/protocol/bls/sigma.ts). Nonces
 ///         and blinding scalars come from the caller (deterministic tests); a real client draws them
 ///         from a CSPRNG.
 library SigmaProver {
@@ -15,6 +15,8 @@ library SigmaProver {
     bytes32 internal constant TAG_SHARES = keccak256("TrustPoker/v3/shares");
     bytes32 internal constant TAG_REENCRYPT = keccak256("TrustPoker/v3/reencrypt");
     bytes32 internal constant TAG_BLIND = keccak256("TrustPoker/v3/blind");
+    bytes32 internal constant TAG_COMPLAINT = keccak256("TrustPoker/v2/complaint");
+    bytes32 internal constant TAG_ESCROW_PAD = keccak256("TrustPoker/v2/escrow-pad");
 
     function proveKey(bytes32 ctx, uint256 w, uint256 t) internal view returns (KeyProof memory p) {
         Point memory P = TestG1.mulG(w);
@@ -157,5 +159,44 @@ library SigmaProver {
         for (uint256 j; j < q; ++j) {
             p.z[j] = addmod(u[j], mulmod(c, a[j], R), R);
         }
+    }
+
+    /// @notice `K = w·B` and the complaint proof (§2.9) for `(E = w·G, B, K)`.
+    function proveComplaint(uint256 w, Point memory B, uint256 t)
+        internal
+        view
+        returns (Point memory K, DleqProof memory p)
+    {
+        K = TestG1.mul(B, w);
+        p = proveComplaintFor(TestG1.mulG(w), B, K, w, t);
+    }
+
+    /// @notice The complaint proof for a given `K` (a wrong `K` gives an invalid proof).
+    function proveComplaintFor(Point memory E, Point memory B, Point memory K, uint256 w, uint256 t)
+        internal
+        view
+        returns (DleqProof memory p)
+    {
+        p.T0 = TestG1.mulG(t);
+        p.T1 = TestG1.mul(B, t);
+        bytes32 st = keccak256(abi.encode(TAG_COMPLAINT, E, B, K));
+        st = keccak256(abi.encode(st, p.T0, p.T1));
+        uint256 c = Transcript.challenge(st, 0);
+        p.z = addmod(t, mulmod(c, w, R), R);
+    }
+
+    /// @notice Pad_ij = Ch(keccak256(tag ‖ ctx_i ‖ uint8(x_j) ‖ pk_i ‖ K_ij ‖ keccak256(abi.encode(A))), 0)
+    ///         (§6.13).
+    function escrowPad(bytes32 ctxDealer, uint8 xj, Point memory pk, Point memory Kij, bytes32 aHash)
+        internal
+        pure
+        returns (uint256)
+    {
+        return Transcript.challenge(
+            keccak256(
+                abi.encodePacked(TAG_ESCROW_PAD, ctxDealer, xj, abi.encode(pk), abi.encode(Kij), aHash)
+            ),
+            0
+        );
     }
 }

@@ -55,8 +55,10 @@ contract HeadsUpGasTest is TableHarness {
         vm.snapshotGasLastCall(G, "createTable");
         tableIds.push(tid);
         Player memory alice = _player("alice");
+        Point memory encPk = TestG1.mulG(alice.encSk);
+        KeyProof memory seatProof = _seatProof(alice, 0);
         vm.prank(alice.op);
-        core.join(tid, 0, 1000, BotKind.None, "", _noGrant(), "");
+        core.join(tid, 0, 1000, BotKind.None, encPk, seatProof, "", _noGrant(), "");
         vm.snapshotGasLastCall(G, "join");
         seated[tid][0] = alice;
         _join(_player("bob"), 1, 1000);
@@ -75,7 +77,7 @@ contract HeadsUpGasTest is TableHarness {
         Point memory pk = TestG1.mulG(sk);
         KeyProof memory kp = _keyProof(Ctx.DOMAIN_HAND, _hv().handId, seat, sk);
         vm.prank(seated[tid][seat].op);
-        core.submitKey(tid, pk, kp);
+        core.submitKey(tid, pk, _noEscrow(), kp);
         _snap(name);
     }
 

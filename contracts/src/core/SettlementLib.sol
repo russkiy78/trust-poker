@@ -379,6 +379,8 @@ library SettlementLib {
         h.designate = false;
         h.obligedMask = 0;
         h.pendingMask = 0;
+        h.recObligedMask = 0;
+        h.recPendingMask = 0;
         h.deadline = 0;
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.StateChanged(tableId, t.handId, HandState.Idle, h.street, 0);

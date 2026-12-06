@@ -384,6 +384,7 @@ contract MultiWayScenarios is TableHarness {
     ///    others make a new deck (section 9), the flop comes from it, the hand goes on and the
     ///    best hand wins.
     function test_D3_foldedUnreleasedMissesRelease() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _three(500, 500, 500);
         _dealHand(_deal("AsKd", "QhQc", "5c6c", "2c7d9hJs3d"));
         _act(0, Action.Call, 0);
@@ -448,6 +449,7 @@ contract MultiWayScenarios is TableHarness {
     /// D4 (n = 3): an active player misses the turn shares, two non-folded remain: it folds and
     ///    pays P_mid; the others make a new deck; turn and river come from it and betting goes on.
     function test_D4_activeMissesTurnNewDeck() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _three(500, 500, 500);
         _dealHand(_deal("AsKd", "QhQc", "5c6c", "2c7d9hJs3d"));
         _act(0, Action.Call, 0);
@@ -491,6 +493,7 @@ contract MultiWayScenarios is TableHarness {
     /// D5 (n = 3): an all-in player misses its street shares: it folds, forfeits its claim, and
     ///    its chips stay in the pot; the other two make a new deck.
     function test_D5_allInMissesStreetSharesFolds() public {
+        strictTables = true; // a new deck after the community failure (section 15)
         _three(100, 500, 500);
         _dealHand(_deal("AsAd", "KsKd", "2h3s", "AhKc9d8c4h"));
         _act(0, Action.RaiseTo, 100);
