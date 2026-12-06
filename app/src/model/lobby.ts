@@ -39,6 +39,7 @@ export function tableInfoFromView(t: TableView, createdBlock = 0n): TableInfo {
   const p = t.params;
   return {
     createdBlock,
+    mode: p.mode,
     maxSeats: p.maxSeats,
     isPrivate: !/^0x0{40}$/i.test(t.inviteSigner),
     actionTimeout: p.timeouts.action,

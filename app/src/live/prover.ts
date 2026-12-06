@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 // Prover used by the app (docs/CLIENT.md §1, §5a): the core's Web Worker runs the shuffle
-// rounds, share batches, a new deck's re-encryptions, blinds and openings with @noble/curves on
+// rounds, share batches, key escrows, a new deck's re-encryptions, blinds and openings with @noble/curves on
 // BLS12-381, in the browser and in the desktop shell alike; nothing is downloaded and there is no
 // native prover. Wrapped to expose the running job (kind, estimated progress) for the status card,
 // over a PriorityProver: one job at a time, obligations before the preparation of the next hand.
@@ -17,6 +17,7 @@ const EXPECTED_MS: Record<JobKind, number> = {
   shufflePrep: 600,
   shuffle: 400,
   shares: 80,
+  escrow: 80,
   reencrypt: 120,
   blinds: 150,
   openings: 150,

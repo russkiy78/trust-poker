@@ -4,7 +4,7 @@
 import { openTable } from '../tableWindow';
 import { useState } from 'react';
 import { NAME_MAX_CHARS, TIMEOUT_RANGES, defaultForm, nameChars, toParams, validateForm, type TableForm } from '../../model/tableParams';
-import type { Timeouts } from '../../model/types';
+import { TableMode, type Timeouts } from '../../model/types';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
 import type { CreatedTable } from '../../port/port';
@@ -48,7 +48,7 @@ function NumInput({ label, value, onChange, invalid, hint }: { label: string; va
   );
 }
 
-/** Beta defaults (CLIENT.md §4): a private (invite-only) table. */
+/** Beta defaults (CLIENT.md §4): resilient for 3+ seats, a private (invite-only) table. */
 export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose: () => void; initialPrivate?: boolean }) {
   const { t, fmt } = useI18n();
   const { state, port } = useApp();
@@ -60,7 +60,7 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
   const valid = Object.keys(errors).length === 0;
   const set = (patch: Partial<TableForm>) => setF((x) => ({ ...x, ...patch }));
   const setStakes = (bb: bigint) =>
-    setF((x) => ({ ...defaultForm(bb, x.maxSeats), timeouts: x.timeouts, strikeLimit: x.strikeLimit, strikeDecayHands: x.strikeDecayHands, maxSitOutMinutes: x.maxSitOutMinutes, name: x.name, maxMediumBots: x.maxMediumBots, maxStrongBots: x.maxStrongBots, chat: x.chat }));
+    setF((x) => ({ ...defaultForm(bb, x.maxSeats), mode: x.mode, timeouts: x.timeouts, strikeLimit: x.strikeLimit, strikeDecayHands: x.strikeDecayHands, maxSitOutMinutes: x.maxSitOutMinutes, name: x.name, maxMediumBots: x.maxMediumBots, maxStrongBots: x.maxStrongBots, chat: x.chat }));
   // Fewer seats can leave the bot limits too high: keep at least one seat for a person (§4.1).
   const setSeats = (n: number) =>
     setF((x) => {
@@ -205,6 +205,25 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
       )}
       <div style={{ marginTop: 14 }}>
         <ChipInput label={t('create.bond')} value={f.bond} onChange={(v) => set({ bond: v })} bb={f.bigBlind} invalid={err('bond')} hint={t('create.bond.hint')} />
+      </div>
+
+      <div className="section-title">{t('create.mode')}</div>
+      <div className="choice" data-testid="create-mode">
+        <button type="button" className="choice__opt" aria-pressed={f.mode === TableMode.Resilient && f.maxSeats > 2} disabled={f.maxSeats === 2} onClick={() => set({ mode: TableMode.Resilient })}>
+          <b>
+            <Icon name="users" size={16} />
+            {t('create.mode.resilient')}
+            {f.maxSeats > 2 && <span className="badge badge--gold">{t('create.recommended')}</span>}
+          </b>
+          <span>{f.maxSeats === 2 ? t('create.mode.huNote') : t('create.mode.resilient.text')}</span>
+        </button>
+        <button type="button" className="choice__opt" aria-pressed={f.mode === TableMode.Strict || f.maxSeats === 2} onClick={() => set({ mode: TableMode.Strict })}>
+          <b>
+            <Icon name="shield" size={16} />
+            {t('create.mode.strict')}
+          </b>
+          <span>{t('create.mode.strict.text')}</span>
+        </button>
       </div>
 
       <div className="section-title">{t('table.info.privacy')}</div>

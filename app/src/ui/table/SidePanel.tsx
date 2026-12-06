@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import type { CardId } from '../../model/cards';
 import { deckSlot, penaltyShares, type PokerEvent } from '../../model/events';
 import type { TableSnapshot } from '../../model/snapshot';
-import { Action, HandState, NONE, SeatStatus, Street, isZeroAddress, sameAddress } from '../../model/types';
+import { Action, HandState, NONE, SeatStatus, Street, TableMode, isZeroAddress, sameAddress } from '../../model/types';
 import { PlayerName } from '../names';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
@@ -123,6 +123,16 @@ export function logEntries(events: readonly PokerEvent[], blinds: { sb: bigint; 
       case 'Designated':
         out.push({ kind: 'line', key: 'log.designated', vars: {}, who: e.seat });
         break;
+      case 'RecoveryStarted':
+        out.push({ kind: 'line', key: 'log.recovery', vars: {}, who: e.seat });
+        break;
+      case 'RecoverySharesSubmitted':
+        out.push({ kind: 'line', key: 'log.recoveryShares', vars: {}, who: e.seat });
+        break;
+      case 'EscrowComplaint':
+        // A prepared hand's complaint only discards its preparation: nothing happened in a hand.
+        if (!e.prepared) out.push({ kind: 'bad', key: 'log.complaint', vars: {}, who: e.dealerSeat });
+        break;
       case 'RedealStarted': {
         checked.clear();
         shufflers = e.holders.filter((seat) => !folded.has(seat));
@@ -233,6 +243,15 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
       </dd>
       <dt>{t('table.info.bond')}</dt>
       <dd className="num">{fmt.chips(p.bond)}</dd>
+      <dt>{t('table.info.mode')}</dt>
+      <dd>{p.mode === TableMode.Resilient ? t('common.resilient') : t('common.strict')}</dd>
+      {/* PROTOCOL §6.1: a hand of two players is strict at any table. */}
+      {s.hand.state !== HandState.Idle && p.mode === TableMode.Resilient && (
+        <>
+          <dt>{t('table.info.handMode')}</dt>
+          <dd>{s.hand.resilient ? t('common.resilient') : t('common.strict')}</dd>
+        </>
+      )}
       <dt>{t('table.info.privacy')}</dt>
       <dd>{isPrivate ? t('common.private') : t('common.public')}</dd>
       <dt>{t('table.info.timeouts')}</dt>

@@ -15,6 +15,11 @@ export type Phase =
   | 'runoutHands'
   | 'showdown'
   /**
+   * PROTOCOL §8.11: a resilient hand recovers a seat that missed a reveal: the others open its
+   * board cards with their escrow shares, in their phase, beside their own shares.
+   */
+  | 'recovery'
+  /**
    * PROTOCOL §9.2 step 1: every player that holds the new deck (folded ones too) prepares its
    * hole cards for it after a missed reveal.
    */
@@ -38,6 +43,8 @@ export interface ProtocolStatus {
   mine: boolean;
   /** PROTOCOL §6.11: the contender drawn to reveal last, once drawn. */
   designated: number | null;
+  /** PROTOCOL §8.11: the seat whose board cards the others open (a resilient hand). */
+  recovered: number | null;
   deadline: bigint;
   work: LocalWork | null;
 }
@@ -57,11 +64,19 @@ export function protocolStatus(s: Pick<TableSnapshot, 'hand' | 'obligations' | '
     seat: null,
     mine: false,
     designated: hand.designating && hand.designatedSeat !== NONE ? hand.designatedSeat : null,
+    recovered: hand.recoveredSeat !== NONE ? hand.recoveredSeat : null,
     deadline: hand.deadline,
     work,
   };
   const mineOpen = (kinds: readonly ObligationKind[]) =>
     obligations.some((o) => kinds.includes(o.kind) && o.seat === mySeat && !o.fulfilled);
+  // A recovery runs in Reveal or Runout step 1 while a helper still owes its shares (§8.11).
+  const recovery = obligations.filter((o) => o.kind === ObligationKind.Recovery);
+  if (base.recovered !== null && recovery.some((o) => !o.fulfilled)) {
+    const kinds = [ObligationKind.Recovery, ObligationKind.StreetShares, ObligationKind.RunoutShares, ObligationKind.Release];
+    const c = count(obligations, kinds);
+    return { ...base, phase: 'recovery', step: c.done, of: c.total, mine: mineOpen(kinds) };
+  }
   switch (hand.state) {
     case HandState.Idle:
       return base;

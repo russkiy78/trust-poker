@@ -34,7 +34,7 @@ function rpcLog(eventName: string, args: Record<string, unknown>, block: bigint,
 /** A heads-up hand at `block`: seat 1 (SB, button) folds, seat 0 (BB) wins the blinds. */
 function hand(tableId: bigint, handId: bigint, block: bigint, outcome: HandOutcome | null = HandOutcome.Settled): RpcLog[] {
   const out = [
-    rpcLog('HandStarted', { tableId, handId, roster: [0, 1], buttonSeat: 1, sbSeat: 1, bbSeat: 0, posters: 0 }, block, 0),
+    rpcLog('HandStarted', { tableId, handId, roster: [0, 1], buttonSeat: 1, sbSeat: 1, bbSeat: 0, posters: 0, resilient: false }, block, 0),
     rpcLog('StateChanged', { tableId, handId, state: HandState.Bet, street: Street.Preflop, deadline: 0n }, block, 1),
     rpcLog('ActionTaken', { tableId, handId, seat: 1, action: Action.Fold, streetTotal: 5n, timedOut: false }, block + 1n),
   ];

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // One table, live: polls the snapshot (tableView, handView, obligations at one block), reads the
-// current hand's events incrementally, rebuilds the private state from the master secret (hand
-// keys, own hole cards), and runs the automation of client/core with Auto
+// current hand's events incrementally, rebuilds the private state from the master secret (hand and
+// seat keys, own hole cards, escrow shares), and runs the automation of client/core with Auto
 // protocol always on (CLIENT §4): own obligations, plus the permissionless triggers startHand,
 // settle, timeout and evict after a random 0–3 s wait, a fresh re-read and an eth_call simulation
 // (sendContractTx simulates first). Betting is manual (act()), bound to the turn the player saw
@@ -28,33 +28,40 @@ import {
   holeIndices,
   isBenignRace,
   isTrigger,
+  keySubmittedEvents,
   mySeat,
   pagedContractEvents,
   isPreparation,
   plan,
   planNext,
+  preparationDiscarded,
   preparationWindow,
   prepareRounds,
   fromChainPoint,
   preparedDeck,
   previousDeck,
   readyForOwner,
+  receivedEscrowShares,
   recoverOwnCard,
   redealRoundEvents,
   rosterIndexOf,
+  seatKeyPair,
   sendContractTx,
   setBackgroundTimeout,
   shuffleRoundEvents,
   triggerWaitMs,
+  type BadEscrow,
   type ChainSource,
   type Clients,
   type ConfirmInputs,
   type Crypto,
   type ExecutorContext,
+  type KeyPair,
   type LocalSecrets,
   type ShufflePrecomputer,
   type PlannedAction,
   type Point,
+  type ReceivedEscrowShare,
   type Snapshot,
   type Switches,
   type TxResult,
@@ -175,6 +182,8 @@ const WORK_OF: Partial<Record<PlannedAction['type'], LocalWork['kind']>> = {
   submitKey: 'key',
   submitShuffle: 'shuffle',
   submitShares: 'streetShares',
+  submitRecoveryShares: 'recovery',
+  complainEscrow: 'complaint',
   submitReencrypt: 'redealPrepare',
   submitRedeal: 'redeal',
   submitBlinds: 'redealCheck',
@@ -468,6 +477,35 @@ export class TableEngine {
     return nextHandKeyPair(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, handId: snap.hand.handId, seat, owner: this.d.owner }, snap.hand, snap.table);
   }
 
+  /** This seat's seat key (PROTOCOL §4.2, §11), or null while watching. */
+  private seatKey(): KeyPair | null {
+    const seat = this.seat;
+    if (seat === null || !this.d.master || !this.d.owner) return null;
+    return seatKeyPair(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, seat, owner: this.d.owner });
+  }
+
+  /**
+   * The escrow shares addressed to this seat (PROTOCOL §6.13 recipient check), and the escrows that
+   * fail it: those become complaints (planner `complaintFor`, `planNext`).
+   */
+  private escrow(snap: Snapshot): { shares: Map<number, ReceivedEscrowShare>; bad: BadEscrow[]; complete: boolean } {
+    const { shares, bad, complete } = receivedEscrowShares(this.d.crypto, {
+      hand: snap.hand,
+      ...(snap.next ? { next: snap.next } : {}),
+      mySeat: this.seat,
+      skEnc: this.seatKey()?.sk ?? null,
+      events: keySubmittedEvents(this.logs),
+      ctx: { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, table: snap.table },
+    });
+    for (const b of bad) {
+      const tag = `escrow/${b.handId}/${b.dealerSeat}`;
+      if (this.badCards.has(tag)) continue;
+      this.badCards.add(tag);
+      this.d.log.add('warn', `table ${this.d.tableId}: hand ${b.handId}: the escrow share from seat ${b.dealerSeat} is wrong: complaining (PROTOCOL §6.13)`);
+    }
+    return { shares: new Map(shares), bad, complete };
+  }
+
   /** This seat has no open obligation in the current hand (preparation waits behind every one). */
   private owesNothing(snap: Snapshot): boolean {
     const seat = this.seat;
@@ -541,11 +579,18 @@ export class TableEngine {
     const nextHandKey = this.nextHandKey(snap);
     const now = Date.now();
     const backingOff = [...this.retryAt].filter(([, at]) => at > now).map(([k]) => k);
+    const { shares: escrow, bad, complete } = this.escrow(snap);
+    const seatKey = this.seatKey();
     const local: LocalSecrets = {
       masterReady: !!this.d.master,
       handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
       previousDeck: prev.status,
       nextDeck: prepared.status,
+      escrowSharesFor: new Set(escrow.keys()),
+      badEscrows: bad.map((b) => ({ handId: b.handId, dealerSeat: b.dealerSeat, prepared: b.prepared })),
+      // DealHole shares of a resilient hand wait until every escrow to this seat is checked (§6.13).
+      escrowsChecked: complete,
+      nextDiscarded: preparationDiscarded(this.logs, snap.hand.handId + 1n),
       // In flight, or an own obligation waiting out its back-off (retryDelayMs).
       pending: new Set([...this.inflight.keys(), ...backingOff].filter((k) => k !== ignorePending)),
       paused: this.paused,
@@ -557,11 +602,14 @@ export class TableEngine {
       hand: snap.hand,
       ...(prev.deck ? { previousDeck: prev.deck } : {}),
       ...(handKey ? { handKey } : {}),
+      ...(seatKey ? { seatKey } : {}),
       ...(this.d.owner ? { table: { chainId: this.d.chainId, core: this.d.core, owner: this.d.owner } } : {}),
       readC1: async (i) => fromChainPoint((await this.d.source.readCard(this.d.tableId, i)).c1),
       readCard: (i) => this.d.source.readCard(this.d.tableId, i),
       ...(snap.redeal ? { redeal: snap.redeal } : {}),
       tableView: snap.table,
+      escrow,
+      badEscrows: bad,
       ...(this.d.confirm ? { confirmInputs: this.d.confirm } : {}),
       ...(ownHoleC1 ? { ownHoleC1 } : {}),
       ...(this.d.rounds ? { rounds: this.d.rounds } : {}),

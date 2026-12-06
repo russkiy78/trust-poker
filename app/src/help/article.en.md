@@ -22,7 +22,7 @@ The adversary is any participant in the system, including the developer. The gua
 |---|---|---|
 | Observer | Read all contract state and all transactions | Learns no unrevealed card |
 | One player | Stall, play for time, send invalid data | Invalid data is rejected by the proofs, stalling always costs a penalty, the player learns no one else's cards |
-| Everyone colluding against one | The same, plus exchanging cards and shares off-chain | The victim's cards stay hidden, and the coalition does not learn future community cards before the victim: they cannot be opened without the victim's share |
+| Everyone colluding against one | The same, plus exchanging cards and shares off-chain | At a strict table the victim's cards stay hidden, and the coalition does not learn future community cards before the victim: they cannot be opened without the victim's share. At a resilient table (the default) this holds against any coalition short of all the other players |
 | Developer | Deploy other contracts | Has no rights in the deployed contracts |
 | Network validators | Delay and reorder transactions | Learn no cards, but can push a player into a timeout |
 
@@ -48,7 +48,7 @@ $$
 M = c_2 − ∑_{i=1}^{n} sk_i·c_1
 $$
 
-Without the share of at least one player, ρ·J is indistinguishable from a random point (that is exactly the DDH assumption), so even a coalition of n−1 players learns nothing about the card. Keys are one-time: a leaked key exposes one hand, not the whole history.
+Without the share of at least one player, ρ·J is indistinguishable from a random point (that is exactly the DDH assumption), so even a coalition of n−1 players learns nothing about the card. (At a resilient table the players also hand each other pieces of their keys, so that all n−1 together can stand in for one who disappears; more on that below.) Keys are one-time: a leaked key exposes one hand, not the whole history.
 
 **Proofs.** Every proof in the protocol is a Σ-protocol: the prover publishes a commitment, receives a random challenge and responds. The challenge is computed by hashing (the Fiat–Shamir transform), and the whole statement goes into the hash: the weak variant, where the statement is not hashed, allows forgeries (Bernhard, Pereira and Warinschi, 2012). Without knowing the secret, one can answer correctly only with probability about 1/r, and the answers themselves reveal nothing about the secret. The contract folds all equations of a proof into one with a random linear combination and checks it with a single precompile call. The same call rejects any point outside G1. This matters: a point with a small-order component could mark a card so that it would be recognised after the shuffle.
 
@@ -106,16 +106,32 @@ Cryptography cannot force a player to move, so the contract punishes a refusal t
 | Keys or shuffle | Hand cancelled, blinds returned | 1 big blind |
 | Dealing hole cards | Hand cancelled | 2 big blinds |
 | Betting action | Automatic check or fold | None |
-| Opening community cards or a new-deck step | The offender folds, the others play on with a new deck (next section) | 5 big blinds |
+| Opening community cards or a new-deck step | The offender folds; the others open its board cards for it or play on with a new deck (next section) | 5 big blinds |
 | Opening one's own cards at showdown | The cards are mucked | None |
 
-## A player vanishes: a new deck
+## A player vanishes
 
-Community cards are opened with the shares of all players in the hand. If one of them misses the deadline for a share, nobody can open the unrevealed cards of that deck anymore. A live dealer in that situation does not cancel the hand: they remove the departed player's cards and keep dealing. The protocol does the same.
+Community cards are opened with the shares of all players in the hand. If one of them misses the deadline for a share, the cards still closed cannot be opened the usual way. A live dealer in that situation does not cancel the hand: they remove the departed player's cards and keep dealing. The protocol does the same.
 
-The offender folds, even when all-in, and pays a penalty (5 big blinds by default). Their chips stay in the pot. If one player is left in the pot, that player wins it; if nobody is left, the pot goes to the treasury; if two or more are left, they make a new deck and draw the missing community cards from it.
+The offender folds, even when all-in, and pays a penalty (5 big blinds by default). Their chips stay in the pot. If one player is left in the pot, that player wins it; if nobody is left, the pot goes to the treasury; if two or more are left, the hand goes on. How it goes on depends on the table's mode, chosen when the table is created: resilient (the default) or strict.
 
 Why not simply split the pot as if the hands were equal? Then failing would work as insurance: a player would fail on purpose to save a losing partner's chips. As it is, failing before a card the offender cannot yet decrypt gives the partner nothing: the board stays random for everyone.
+
+### Resilient table: the others open the cards for the player who left
+
+At a resilient table every player, together with their hand key, hands the other players pieces of it, using Feldman's verifiable secret sharing (1987). Player i picks a random polynomial fᵢ of degree n−2 with fᵢ(0) = skᵢ, and every other player j gets the value sᵢⱼ = fᵢ(xⱼ) at their own point. The coefficients are published as points Aₘ = aₘ·G, so anyone can compute the point Pᵢⱼ = sᵢⱼ·G of each piece. The n−1 pieces determine the polynomial and hence the key; any n−2 of them say nothing about it.
+
+Each piece is sent encrypted to the recipient's seat key: it is masked with a hash of the Diffie–Hellman value skᵢ·encPkⱼ, which only the sender and the recipient can compute. That the piece was encrypted correctly is not proven: without SNARKs such a proof would cost orders of magnitude more gas. Instead, the recipient checks its piece at once and, if it is wrong, complains. The complaint publishes the Diffie–Hellman value with a Chaum–Pedersen proof that it was computed with the recipient's own seat key; the contract decrypts the piece itself and compares it with the sender's published points. A correct piece cannot be convicted, and a wrong one cancels the hand at the sender's expense, as a missed key would. The window for a complaint closes when the recipient sends its shares for the hole cards: after that it could see its own cards and cancel a hand it does not like.
+
+Now, when a player misses a share for a community card, the hand stays on its deck. Each of the other players submits λⱼ·sᵢⱼ·c₁ for every closed community card, where λⱼ is a Lagrange coefficient, with a share proof against λⱼ·Pᵢⱼ. Summed, these give exactly skᵢ·c₁, the missing share; the key itself is never rebuilt anywhere. The departed player's hole cards stay closed and out of play, as with a live dealer. The others submit in the same two phases as ordinary shares, so the last share of every card still comes from a contender. At nine seats such a hand costs about 51 million gas, and the pieces of the keys add about 0.9 million to every hand.
+
+This works once per hand. Recovering a player takes all the others, so a second player who fails, a helper who does not submit its part included, cannot be recovered: then the rule of a strict table applies. A hand of two players is always strict, since the only other player would hold the whole key.
+
+The price is the same threshold: all the other players together could rebuild a player's key and see their cards. Any smaller group learns nothing. At a strict table not even everyone else together can do that.
+
+### Strict table, or a second failure: a new deck
+
+At a strict table, and at a resilient one when recovery is no longer possible, nobody can open the closed cards of the deck anymore. The players left make a new deck and draw the missing community cards from it.
 
 The remaining players' hole cards do not change, since the shares for them were delivered during the deal. The holders of the new deck, that is, those whose keys make up its joint key J′, are all participants of the hand except the offenders, folded players included. Only those still in the pot shuffle it, by the same rules.
 
@@ -127,9 +143,11 @@ The most interesting part here is how to avoid dealing from the new deck a card 
 
 A matching candidate is burned unopened, and the rest, in order, become the missing community cards. Cards in the deck do not repeat, so each target matches at most one candidate, and K candidates are always enough. Every new-deck step has a deadline too, and a holder who misses it is an offender like any other. A hand without failures pays nothing for all this; at nine seats, a hand with a new deck costs about 200 million gas against 47 million without a failure.
 
+The offender's own hole cards cannot be left out of the new deck: only the offender's key opens them. So at a strict table the cards of a player who left can come up on the board, which a live dealer would never allow. That is what the resilient mode is for.
+
 ## The last share and Cleve's theorem
 
-Opening a card with the shares of all holders always leaves one last share. Its owner can combine the shares already submitted with their own without sending it yet, and learn the card before everyone else. If the card is bad for their partner, they can withhold the share: they fold and pay the penalty themselves, and the partner gets a new deck, that is, another try at that card.
+Opening a card with the shares of all holders always leaves one last share. Its owner can combine the shares already submitted with their own without sending it yet, and learn the card before everyone else. If the card is bad for their partner, they can withhold the share: they fold and pay the penalty themselves, and at a strict table the partner gets a new deck, that is, another try at that card. At a resilient table the first failure does not change the card: the others open it anyway. For a new deck the coalition has to fail twice and pay two penalties.
 
 When there are two contenders for the pot, one of them submits last, and failing merely hands the pot to the opponent. When there are three or more, the last one is chosen by lot: the hash of the block in which the hand moved to opening the cards, together with the table, hand and street numbers. While betting is under way no player knows that hash, so nobody can influence the draw or plan their betting around it.
 
@@ -153,11 +171,12 @@ Provable security does not mean absolute security. Here is what the protocol doe
 
 - **Off-chain collusion.** Players can show each other their cards and play as a team. No online poker detects this.
 - **The last share.** The designated contender learns the card before everyone else and can fail. In practice this is hard to exploit: the lot picks the contender only after betting, so a coalition can only hope that its seat is drawn. Closing this completely is not possible yet.
-- **The offender's cards go back into the deck.** Only the offender and their coalition know them. If they include the partner's outs, failing slightly improves the partner's odds.
+- **All the other players together can open a player's cards at a resilient table.** It takes every one of them: any smaller group learns nothing. A strict table removes this risk at the cost of the next point.
+- **At a strict table the offender's cards go back into the deck.** Only the offender and their coalition know them. If they include the partner's outs, failing slightly improves the partner's odds.
 - **Part of the penalty returns to the coalition.** A coalition holding k of n seats gets back (k − 1)/(n − 1) of the penalty. So for real money the bond has to grow with the stakes.
 - **Redeal before betting.** A colluding player can pass their shares for the partner's hole cards off-chain and, if the cards are bad, not submit them on time. The hand is cancelled at a cost of 2 big blinds, which pays off only for a large coalition.
 - **The block producer.** It can choose among block hashes and, colluding with players, influence the lot. The players themselves cannot.
-- **Losing the connection costs the hand.** Nobody can open a player's cards without their share, and the others cannot be made to wait. A folded player must also stay online until the end of the hand.
+- **Losing the connection costs the hand.** The player folds: nobody can show their hand for them, and the others cannot be made to wait. A folded player must also stay online until the end of the hand.
 - **A permanent public record.** Bets, timings and shown cards stay on the blockchain forever.
 - **A future break of the discrete logarithm.** If it ever becomes computable, for example on a quantum computer, the hole cards of past games could be opened from the public chain archive. The fairness of past settlements would not be affected, but there is no retroactive protection.
 
@@ -167,13 +186,13 @@ Each property comes down to a concrete mechanism and assumption, and none of the
 
 | Property | Provided by | Relies on |
 |---|---|---|
-| Card secrecy | ElGamal encryption under a joint key; a card opens only with the shares of all holders | DDH in the BLS12-381 group |
+| Card secrecy | ElGamal encryption under a joint key; a card opens only with the shares of all holders | DDH in the BLS12-381 group; at a resilient table, also one honest player besides the card's owner |
 | Deck randomness | Every player shuffles; the result composes all players' permutations | At least one honest shuffler |
 | Deck integrity | Hash chain of decks and a Bayer–Groth argument for every round | Discrete logarithm, keccak256 |
 | Safety of funds | Bank without privileged roles, chip conservation invariant | Open, immutable code and tests |
 | Liveness | Deadlines set by the contract, penalties from the bond, timeouts open to everyone | The network includes an honest player's transaction in time |
 
-The specification fixes 19 invariants that the tests must check, from chip conservation to the fact that from any state a hand reaches its end through timeouts alone. The last share remains an open question. If you have an idea how to close it without a trusted party and without time-locked shares, I would be glad to discuss it: open an issue in the [beta repository](https://github.com/russkiy78/trust-poker-beta/issues).
+The specification fixes 22 invariants that the tests must check, from chip conservation to the fact that from any state a hand reaches its end through timeouts alone. The last share remains an open question. If you have an idea how to close it without a trusted party and without time-locked shares, I would be glad to discuss it: open an issue in the [beta repository](https://github.com/russkiy78/trust-poker-beta/issues).
 
 ## References
 
@@ -190,6 +209,8 @@ The scheme follows the work of Barnett and Smart; the other sources describe ind
 | Share and blinding proofs | D. Chaum, T. P. Pedersen. Wallet Databases with Observers. CRYPTO 1992. [doi:10.1007/3-540-48071-4_7](https://doi.org/10.1007/3-540-48071-4_7) |
 | Shuffle argument | S. Bayer, J. Groth. Efficient Zero-Knowledge Argument for Correctness of a Shuffle. EUROCRYPT 2012. [doi:10.1007/978-3-642-29011-4_17](https://doi.org/10.1007/978-3-642-29011-4_17) |
 | Plaintext equality test | M. Jakobsson, A. Juels. Mix and Match: Secure Function Evaluation via Ciphertexts. ASIACRYPT 2000. [doi:10.1007/3-540-44448-3_13](https://doi.org/10.1007/3-540-44448-3_13) |
+| Key pieces for a player who left | P. Feldman. A practical scheme for non-interactive verifiable secret sharing. FOCS 1987, pp. 427–438. [doi:10.1109/SFCS.1987.4](https://doi.org/10.1109/SFCS.1987.4) |
+| Complaint about a wrong piece | M. Sober, M. Kobelt, G. Scaffino, D. Kaaser, S. Schulte. Distributed Key Generation with Smart Contracts using zk-SNARKs. SAC 2023 (§6, EthDKG). [doi:10.1145/3555776.3577677](https://doi.org/10.1145/3555776.3577677) |
 | Limit of fair opening | R. Cleve. Limits on the security of coin flips when half the processors are faulty. STOC 1986. [doi:10.1145/12130.12168](https://doi.org/10.1145/12130.12168) |
 | Penalties paid to honest players | R. Kumaresan, T. Moran, I. Bentov. How to Use Bitcoin to Play Decentralized Poker. CCS 2015. [doi:10.1145/2810103.2813712](https://doi.org/10.1145/2810103.2813712) |
 | Curve | Pairing-Friendly Curves, draft-irtf-cfrg-pairing-friendly-curves. [datatracker.ietf.org](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/) |

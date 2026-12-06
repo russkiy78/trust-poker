@@ -680,6 +680,12 @@ button.seat-empty:hover {
 .status--warn {
   border-color: rgba(243, 167, 59, 0.5);
 }
+/* after my fold the explanation can be two sentences: it wraps instead of spanning the felt */
+.status--folded {
+  white-space: normal;
+  width: max-content;
+  max-width: clamp(300px, 40vw, 560px);
+}
 .status--warn .status__title {
   color: var(--amber);
 }

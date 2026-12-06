@@ -36,6 +36,7 @@ import {
   signInvite,
   stayOnlineRequired,
   buildJoinCall,
+  seatKeyPair,
   walletFor,
   chatKeyTypedData,
   deriveChatKey,
@@ -1433,9 +1434,12 @@ export class LivePort implements ClientPort {
             inviteSig = await signInvite(key, this.chainId, this.core, tableId, this.wallet!.address);
           }
           await this.prepareLock(buyIn + p.bond);
+          // PROTOCOL §4.2: the seat key, derived from the owner's master secret (§11).
+          const owner = this.wallet!.address;
+          const seatKey = seatKeyPair(this.crypto, s.master!, { chainId: this.chainId, core: this.core, tableId, seat, owner });
           const call = await buildJoinCall(
             { crypto: this.crypto, prover: this.prover },
-            { tableId, seat, buyIn, inviteSig, grant: { grant: s.grant!.signed.grant, signature: s.grant!.signed.signature } },
+            { tableId, seat, buyIn, seatKey, table: { chainId: this.chainId, core: this.core, owner }, inviteSig, grant: { grant: s.grant!.signed.grant, signature: s.grant!.signed.signature } },
           );
           const r = await this.engine(tableId).send(call.functionName, call.args, `join seat ${seat}`);
           if (r.status !== 'success') throw new Error('join reverted');

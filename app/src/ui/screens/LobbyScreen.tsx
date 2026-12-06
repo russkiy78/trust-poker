@@ -11,7 +11,7 @@ import type { Hex } from 'viem';
 import { parseInviteLink } from '../../live/invites';
 import { firstFreeSeat, isStaleTable, parseHideEmptyHours, playersNow, seatedCount, seatsOwner, type PlayerNow } from '../../model/lobby';
 import type { LobbyTable } from '../../model/snapshot';
-import { HandState, SeatStatus, sameAddress } from '../../model/types';
+import { HandState, SeatStatus, TableMode, sameAddress } from '../../model/types';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
 import { navigate, type Route } from '../app/router';
@@ -210,12 +210,13 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                           {fmt.chips(p.minBuyIn)}–{fmt.chips(p.maxBuyIn)}
                         </span>
                       </div>
-                      <div className="row">
+                      <div className="row pcardrow__status">
                         <SeatDots x={x} me={me} />
                         <span className="num dim">
                           {seatedCount(x)}/{p.maxSeats}
                         </span>
                         <span className="grow" />
+                        <ModeBadge mode={p.mode} />
                         <span className={`badge${st.live ? ' badge--ok' : ''}`}>
                           {st.live && <span className="dot" />}
                           {st.text}
@@ -264,6 +265,7 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                     <th>{t('lobby.col.stakes')}</th>
                     <th>{t('lobby.col.players')}</th>
                     <th>{t('lobby.col.buyin')}</th>
+                    <th>{t('lobby.col.mode')}</th>
                     <th>{t('lobby.col.state')}</th>
                     <th />
                   </tr>
@@ -271,7 +273,7 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                 <tbody>
                   {publicRows.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 30 }}>
+                      <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 30 }}>
                         {t('lobby.empty')}
                       </td>
                     </tr>
@@ -306,6 +308,9 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                         </td>
                         <td className="num dim">
                           {fmt.chips(p.minBuyIn)}–{fmt.chips(p.maxBuyIn)}
+                        </td>
+                        <td>
+                          <ModeBadge mode={p.mode} />
                         </td>
                         <td>
                           <span className={`badge${st.live ? ' badge--ok' : ''}`}>
@@ -467,6 +472,17 @@ function PlayersNow({ me, selected, onSelect }: { me: string | undefined; select
   );
 }
 
+/** PROTOCOL §4.1: the table's mode: what a player who leaves mid-hand does to the hand. */
+function ModeBadge({ mode }: { mode: TableMode }) {
+  const { t } = useI18n();
+  const resilient = mode === TableMode.Resilient;
+  return (
+    <span className={`badge${resilient ? ' badge--info' : ''}`} title={t(resilient ? 'create.mode.resilient.text' : 'create.mode.strict.text')}>
+      {t(resilient ? 'common.resilient' : 'common.strict')}
+    </span>
+  );
+}
+
 function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: string | undefined; host: boolean; canShare: boolean }) {
   const { t, fmt } = useI18n();
   const { state, port } = useApp();
@@ -568,6 +584,8 @@ function Preview({ x, me, host, canShare }: { x: LobbyTable | undefined; me: str
           </dd>
           <dt>{t('lobby.preview.bond')}</dt>
           <dd className="num">{fmt.chips(p.bond)}</dd>
+          <dt>{t('lobby.preview.mode')}</dt>
+          <dd>{p.mode === TableMode.Resilient ? t('common.resilient') : t('common.strict')}</dd>
           <dt>{t('lobby.preview.action')}</dt>
           <dd className="num">{t('common.seconds', { n: p.actionTimeout })}</dd>
           {/* Known when someone sits there or the table was seen open; else not read (no full view). */}

@@ -36,7 +36,7 @@ function ev(eventName: string, args: Record<string, unknown>, block: bigint): Lo
   } as unknown as Log;
 }
 
-const started = (block: bigint) => ev('HandStarted', { tableId: 1n, handId: 1n, roster: [0, 1], buttonSeat: 0, sbSeat: 0, bbSeat: 1, posters: 0 }, block);
+const started = (block: bigint) => ev('HandStarted', { tableId: 1n, handId: 1n, roster: [0, 1], buttonSeat: 0, sbSeat: 0, bbSeat: 1, posters: 0, resilient: false }, block);
 const awarded = (block: bigint) => ev('PotAwarded', { tableId: 1n, handId: 1n, level: 0, amount: 400n, winners: [0] }, block);
 const ended = (block: bigint) => ev('HandEnded', { tableId: 1n, handId: 1n, outcome: 0 }, block);
 

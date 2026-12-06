@@ -613,7 +613,7 @@ describe('AppSource through a real aggregate3 round trip', () => {
       encodeFunctionResult({
         abi: iTrustPokerAbi,
         functionName: 'nextHand',
-        result: { handId: 4n, startBlock: 880n, n: 2, keyMask: 1, round: 0, ready: false, fingerprintMatches: true, roster: [0, 1], J: O, deckChain: `0x${'05'.padStart(64, '0')}` },
+        result: { handId: 4n, startBlock: 880n, n: 2, resilient: false, keyMask: 1, round: 0, ready: false, fingerprintMatches: true, roster: [0, 1], J: O, deckChain: `0x${'05'.padStart(64, '0')}` },
       } as never),
       encodeFunctionResult({ abi: iTrustPokerAbi, functionName: 'redealView', result: redeal } as never),
     ];

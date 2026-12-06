@@ -4,7 +4,7 @@ import { evaluate, type HandValue } from '../../model/handEval';
 import type { TableSnapshot } from '../../model/snapshot';
 import { rosterChangeKind } from '../../model/rosterChange';
 import { protocolStatus, type ProtocolStatus } from '../../model/status';
-import { HandOutcome, HandState, SeatStatus } from '../../model/types';
+import { HandOutcome, HandState, ObligationKind, SeatStatus } from '../../model/types';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
 import { useNow } from '../../port/clock';
@@ -119,6 +119,7 @@ const PHASE_TITLE: Record<ProtocolStatus['phase'], MsgKey> = {
   runoutBoard: 'phase.runoutBoard',
   runoutHands: 'phase.runoutHands',
   showdown: 'phase.showdown',
+  recovery: 'phase.recovery',
   redealPrepare: 'phase.redealPrepare',
   redeal: 'phase.redeal',
   redealCheck: 'phase.redealCheck',
@@ -156,15 +157,24 @@ export function StatusPill({ s, next }: { s: TableSnapshot; next?: boolean }) {
 
   if (live && me?.folded && !overdue && show.folded) {
     // After my fold: say so, and whether this device still owes anything in this hand. A folded
-    // player that holds the deck takes part in a new deck (PROTOCOL §9.1).
-    const owes = s.obligations.some((o) => o.seat === s.mySeat && !o.fulfilled);
+    // player that holds the deck takes part in a new deck (PROTOCOL §9.1), and a folded helper
+    // opens the board cards of a seat that left a resilient hand (§8.10).
+    const mine = s.obligations.filter((o) => o.seat === s.mySeat && !o.fulfilled);
+    const owes = mine.length > 0;
     const newDeck = owes && s.hand.state === HandState.Redeal;
+    const recovery = mine.some((o) => o.kind === ObligationKind.Recovery);
     return (
-      <div className="status" role="status" data-testid="status-folded">
+      <div className="status status--folded" role="status" data-testid="status-folded">
         <div className="status__main">
           {kicker}
           <div className="status__title">{t('phase.youFolded')}</div>
-          <div className="status__sub">{newDeck ? t('phase.youFolded.newDeck') : owes ? t('phase.youFolded.stay') : t('phase.youFolded.free')}</div>
+          <div className="status__sub">{recovery
+              ? t('phase.youFolded.recovery')
+              : newDeck
+                ? t('phase.youFolded.newDeck')
+                : owes
+                  ? t('phase.youFolded.stay')
+                  : t('phase.youFolded.free')}</div>
           <div className="status__sub">{settle ? t('phase.settle') : phaseTitle(t, s, st)}</div>
         </div>
       </div>

@@ -14,6 +14,7 @@ import {
   SeatStatus,
   Street,
   ZERO_ADDRESS,
+  TableMode,
   ZERO_HASH,
   ZERO_POINT,
   type Address,
@@ -56,6 +57,8 @@ export const MY_SESSION = mkAddr('session:me:1');
 export function params(over: Partial<TableParams> = {}): TableParams {
   const bb = over.bigBlind ?? 10n;
   return {
+    // The create dialog stores two-seat tables as strict (a two-player hand always is, PROTOCOL §6.1).
+    mode: (over.maxSeats ?? 2) === 2 ? TableMode.Strict : TableMode.Resilient,
     maxSeats: 2,
     smallBlind: bb / 2n,
     bigBlind: bb,
@@ -92,6 +95,7 @@ export function emptySeat(): SeatView {
     sitOutNext: false,
     postToEnter: false,
     botKind: 0,
+    encPk: ZERO_POINT,
   };
 }
 
@@ -108,6 +112,7 @@ export function seat(p: TableParams, spec: SeatSpec): SeatView {
     stack: p.maxBuyIn / 2n,
     bond: p.bond,
     established: true,
+    encPk: mockPoint(31),
     ...spec,
   };
 }
@@ -145,6 +150,7 @@ export function player(seatIndex: number, over: Partial<HandPlayerView> = {}): H
     holder: true,
     posted: false,
     penalized: false,
+    escrowHash: ZERO_HASH,
     ...over,
   };
 }
@@ -180,6 +186,8 @@ export const idleHand = (handId: bigint): HandView => ({
   passStart: 0,
   passEnd: 0,
   cleanMask: 0,
+  resilient: false,
+  recoveredSeat: NONE,
 });
 
 /** Hand view; `pot` defaults to the sum of contributions (PROTOCOL §10.4: penalties wait in `penaltyPool`, never in a pot). */
@@ -190,6 +198,8 @@ export function hand(over: Partial<HandView> & { players: HandPlayerView[] }): H
     J: mockPoint(3),
     deckChain: '0x0000000000000000000000000000000000000000000000000000000000000001',
     n: over.players.length,
+    // Mock tables of three or more seats are resilient (see `params`); the strict ones say so.
+    resilient: over.players.length >= 3,
     ...over,
   };
   if (over.pot === undefined) h.pot = h.players.reduce((s, x) => s + x.contribution, 0n);

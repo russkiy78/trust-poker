@@ -18,10 +18,11 @@ export interface SeatAction {
 /** Proof running on this device for the current hand. */
 export interface LocalWork {
   /**
-   * PROTOCOL §9: `redealPrepare` the hole re-encryption for a new deck, `redeal` a shuffle
-   * round of it, `redealCheck` its blinds or openings.
+   * PROTOCOL §8.11 `recovery`: shares for a failed seat's cards; §6.13 `complaint`: an escrow
+   * complaint. PROTOCOL §9: `redealPrepare` the hole re-encryption for a new deck, `redeal` a
+   * shuffle round of it, `redealCheck` its blinds or openings.
    */
-  kind: 'key' | 'shuffle' | 'holeShares' | 'streetShares' | 'reveal' | 'redealPrepare' | 'redeal' | 'redealCheck';
+  kind: 'key' | 'shuffle' | 'holeShares' | 'streetShares' | 'reveal' | 'recovery' | 'complaint' | 'redealPrepare' | 'redeal' | 'redealCheck';
   /** 0..1; absent while waiting for the worker. */
   progress?: number;
 }

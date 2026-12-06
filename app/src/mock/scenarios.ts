@@ -5,7 +5,7 @@
 import { cards, type CardId } from '../model/cards';
 import type { PokerEvent } from '../model/events';
 import type { TableSnapshot } from '../model/snapshot';
-import { Action, HandOutcome, HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, type HandPlayerView } from '../model/types';
+import { Action, HandOutcome, HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, TableMode, type HandPlayerView } from '../model/types';
 import { ME, boardOf, hand, mkAddr, obl, obls, params, player, snap, table, type SeatSpec } from './build';
 
 export interface Frame {
@@ -721,7 +721,8 @@ const protocol: Scenario = {
 // ------------------------------------------------------------------ new deck after a community failure, 9-max (#9)
 
 const RS = { E: mkAddr('owner:r-e'), F: mkAddr('owner:r-f'), G: mkAddr('owner:r-g'), H: mkAddr('owner:r-h'), I: mkAddr('owner:r-i') };
-const RS_P = params({ maxSeats: 9, bigBlind: 50n, smallBlind: 25n, minBuyIn: 2000n, maxBuyIn: 10000n, bond: 500n });
+// A strict table: the first community failure makes a new deck (§8.10 needs a resilient hand).
+const RS_P = params({ mode: TableMode.Strict, maxSeats: 9, bigBlind: 50n, smallBlind: 25n, minBuyIn: 2000n, maxBuyIn: 10000n, bond: 500n });
 const RS_ID = 204n;
 const RS_BOARD = cards('Jd 7c 2h Qs 9h');
 const RS_ROSTER = [0, 1, 3, 4, 6];
@@ -753,7 +754,7 @@ const rsOffender = { folded: true, holder: false, penalized: true };
 const rsFolded = { folded: true };
 const rsPlayers = () => RS_ROSTER.map((s) => player(s, { contribution: 50n, acted: false, ...(s === 4 ? rsOffender : s === 0 ? rsFolded : {}) }));
 const rsHand = (over: Partial<Parameters<typeof hand>[0]>) =>
-  hand({ handId: RS_ID, buttonSeat: 6, sbSeat: 0, bbSeat: 1, currentBet: 0n, raiseIncrement: 50n, deckGen: 1, players: rsPlayers(), ...over });
+  hand({ handId: RS_ID, buttonSeat: 6, sbSeat: 0, bbSeat: 1, currentBet: 0n, raiseIncrement: 50n, deckGen: 1, resilient: false, players: rsPlayers(), ...over });
 const rsLog = (t: number) =>
   eventLog([
     [null, { type: 'HandStarted', handId: RS_ID, time: t, roster: RS_ROSTER, buttonSeat: 6, sbSeat: 0, bbSeat: 1 }],
@@ -934,6 +935,117 @@ const redeal: Scenario = {
           myHole: cards('Jh Ts'),
           work: { kind: 'streetShares', progress: 0.35 },
           events: rsLog(t0).until('river'),
+        }),
+    },
+  ],
+};
+
+// ------------------------------------------------------------------ resilient table: a seat recovered, 6 seats (#25)
+
+const RC = { A: mkAddr('owner:rc-a'), B: mkAddr('owner:rc-b'), C: mkAddr('owner:rc-c'), E: mkAddr('owner:rc-e') };
+const RC_P = params({ maxSeats: 6, bigBlind: 50n, smallBlind: 25n, minBuyIn: 2000n, maxBuyIn: 10000n, bond: 500n });
+const RC_ID = 251n;
+const RC_BOARD = cards('Kc 8d 3s Ah 6c');
+const RC_ROSTER = [0, 1, 2, 4, 5];
+// PROTOCOL §8.10, §8.11: you (seat 4) folded preflop; seat 5 missed its share of the turn on the
+// hand's first deck, its first failure: it is the recovered seat. Every other participant, you
+// included, supplies its share of the turn and river from its escrow; seat 2, drawn to reveal last,
+// does so in phase B. The hand stays on its deck.
+const RC_TURN_MASK = (1n << 15n) | (1n << 17n); // deck indices of the turn and river at n = 5: 2n + 5, 2n + 7 (§6.3)
+
+function rcTable() {
+  return table(
+    RC_P,
+    [
+      { owner: RC.A, stack: 4150n },
+      { owner: RC.B, stack: 6020n },
+      { owner: RC.C, stack: 3380n },
+      null,
+      { owner: ME, stack: 5000n },
+      { owner: RC.E, stack: 2710n, bond: 250n, strikes: 1 },
+    ],
+    { handId: RC_ID, lastBBSeat: 2, lastSBSeat: 1 },
+  );
+}
+
+const rcRecovered = { folded: true, penalized: true };
+const rcPlayers = () =>
+  RC_ROSTER.map((s) => player(s, s === 4 ? { folded: true, released: true, acted: true } : { contribution: 50n, ...(s === 5 ? rcRecovered : {}) }));
+const rcHand = (over: Partial<Parameters<typeof hand>[0]>) =>
+  hand({ handId: RC_ID, buttonSeat: 0, sbSeat: 1, bbSeat: 2, currentBet: 0n, raiseIncrement: 50n, resilient: true, recoveredSeat: 5, penaltyPool: 250n, players: rcPlayers(), ...over });
+const rcLog = (t: number) =>
+  eventLog([
+    [null, { type: 'HandStarted', handId: RC_ID, time: t, roster: RC_ROSTER, buttonSeat: 0, sbSeat: 1, bbSeat: 2 }],
+    [null, { type: 'StateChanged', handId: RC_ID, state: HandState.Bet, street: Street.Preflop, deadline: 0n }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 4, action: Action.Fold, streetTotal: 0n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 5, action: Action.Call, streetTotal: 50n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 0, action: Action.Call, streetTotal: 50n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 1, action: Action.Call, streetTotal: 50n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 2, action: Action.Check, streetTotal: 50n, timedOut: false }],
+    [null, { type: 'StateChanged', handId: RC_ID, state: HandState.Bet, street: Street.Flop, deadline: 0n }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 1, action: Action.Check, streetTotal: 0n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 2, action: Action.Check, streetTotal: 0n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 5, action: Action.Check, streetTotal: 0n, timedOut: false }],
+    [null, { type: 'ActionTaken', handId: RC_ID, seat: 0, action: Action.Check, streetTotal: 0n, timedOut: false }],
+    [null, { type: 'StateChanged', handId: RC_ID, state: HandState.Reveal, street: Street.Turn, deadline: 0n }],
+    [null, { type: 'Designated', handId: RC_ID, seat: 2 }],
+    [null, { type: 'OffenderPenalized', handId: RC_ID, seat: 5, penalty: 250n, strikes: 1, folded: true }],
+    [null, { type: 'RecoveryStarted', handId: RC_ID, seat: 5, cardMask: RC_TURN_MASK }],
+    ['helper', { type: 'RecoverySharesSubmitted', handId: RC_ID, seat: 0, recoveredSeat: 5 }],
+    [null, { type: 'RecoverySharesSubmitted', handId: RC_ID, seat: 1, recoveredSeat: 5 }],
+    ['phaseB', { type: 'RecoverySharesSubmitted', handId: RC_ID, seat: 4, recoveredSeat: 5 }],
+    [null, { type: 'RecoverySharesSubmitted', handId: RC_ID, seat: 2, recoveredSeat: 5 }],
+    ['continues', { type: 'StateChanged', handId: RC_ID, state: HandState.Bet, street: Street.Turn, deadline: 0n }],
+  ]);
+
+const recovery: Scenario = {
+  id: 'recovery',
+  title: 'Resilient table: the others open the board cards of a player who left (PROTOCOL §8.11)',
+  tableId: 25n,
+  frames: [
+    {
+      id: 'helper',
+      title: 'Seat 6 missed the turn: you (folded) supply its shares from the escrow, phase A 3/5',
+      build: (t0) =>
+        snap({
+          tableId: 25n,
+          table: rcTable(),
+          hand: rcHand({ state: HandState.Reveal, street: Street.Turn, deadline: at(t0, 52), board: boardOf(RC_BOARD, 3), sharePhase: 1, designating: true, designatedSeat: 2, phaseBlock: 1_204_990n }),
+          // Phase A: the helpers but the designated one; seats 1 and 2's own turn shares were in before the timeout.
+          obligations: [...obls([0, 1], ObligationKind.StreetShares, [0, 1]), ...obls([0, 1, 4], ObligationKind.Recovery, [0])],
+          mySeat: 4,
+          myHole: cards('Qd 4c'),
+          work: { kind: 'recovery', progress: 0.4 },
+          events: rcLog(t0).until('helper'),
+        }),
+    },
+    {
+      id: 'designated',
+      title: 'Phase B: seat 3, drawn to reveal last, adds its shares and the recovered ones',
+      build: (t0) =>
+        snap({
+          tableId: 25n,
+          table: rcTable(),
+          hand: rcHand({ state: HandState.Reveal, street: Street.Turn, deadline: at(t0, 57), board: boardOf(RC_BOARD, 3), sharePhase: 2, designating: true, designatedSeat: 2, phaseBlock: 1_204_990n }),
+          obligations: [obl(2, ObligationKind.StreetShares), obl(2, ObligationKind.Recovery)],
+          mySeat: 4,
+          myHole: cards('Qd 4c'),
+          events: rcLog(t0).until('phaseB'),
+        }),
+    },
+    {
+      id: 'continues',
+      title: 'The turn opened from the same deck: betting goes on, four players',
+      build: (t0) =>
+        snap({
+          tableId: 25n,
+          table: rcTable(),
+          hand: rcHand({ state: HandState.Bet, street: Street.Turn, toAct: 1, deadline: at(t0, 40), board: boardOf(RC_BOARD, 4) }),
+          obligations: [obl(1, ObligationKind.Action)],
+          mySeat: 4,
+          myHole: cards('Qd 4c'),
+          lastActions: {},
+          events: rcLog(t0).until('continues'),
         }),
     },
   ],
@@ -1363,6 +1475,6 @@ const preActions: Scenario = {
   ],
 };
 
-export const SCENARIOS: readonly Scenario[] = [heads, sidePots, allIn, protocol, redeal, timeouts, sitOut, nineMax, preActions];
+export const SCENARIOS: readonly Scenario[] = [heads, sidePots, allIn, protocol, redeal, recovery, timeouts, sitOut, nineMax, preActions];
 
 export const scenarioForTable = (tableId: bigint): Scenario | undefined => SCENARIOS.find((s) => s.tableId === tableId);

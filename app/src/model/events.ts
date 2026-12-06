@@ -28,6 +28,19 @@ export type PokerEvent =
   /** PROTOCOL §6.11: the contender drawn to submit the last share of a community card. */
   | { type: 'Designated'; handId: bigint; seat: number }
   /**
+   * PROTOCOL §8.11: in a resilient hand the offender `seat` is recovered: the others supply its
+   * shares of the community cards in `cardMask` and the hand goes on with its deck.
+   */
+  | { type: 'RecoveryStarted'; handId: bigint; seat: number; cardMask: bigint }
+  /** A helper's recovery shares for the recovered seat. */
+  | { type: 'RecoverySharesSubmitted'; handId: bigint; seat: number; recoveredSeat: number }
+  /**
+   * PROTOCOL §6.13: `complainerSeat` proved that `dealerSeat`'s escrow share to it is wrong. In the
+   * current hand it is cancelled with the dealer as the offender; `prepared`: the preparation of
+   * the next hand was discarded, nobody penalized.
+   */
+  | { type: 'EscrowComplaint'; handId: bigint; dealerSeat: number; complainerSeat: number; prepared: boolean }
+  /**
    * PROTOCOL §9: a new deck held by `holders` after a community failure: every player that has
    * not missed a step, folded ones included; those not folded shuffle it.
    */

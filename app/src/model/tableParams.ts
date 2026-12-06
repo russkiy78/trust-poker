@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 // Table creation parameters: defaults and validation per PROTOCOL.md §4.1 and §4.4.
-import { ZERO_ADDRESS, type TableParams, type Timeouts } from './types';
+import { TableMode, ZERO_ADDRESS, type TableParams, type Timeouts } from './types';
 
 export const TIMEOUT_RANGES: Record<keyof Timeouts, { def: number; min: number; max: number }> = {
   keyGen: { def: 60, min: 30, max: 300 },
@@ -14,6 +14,8 @@ export const UINT96_MAX = (1n << 96n) - 1n;
 
 /** Form state of the create-table dialog (all amounts in chips). */
 export interface TableForm {
+  /** PROTOCOL §4.1: what a failure after the deal does (`Resilient` by default). */
+  mode: TableMode;
   maxSeats: number;
   smallBlind: bigint;
   bigBlind: bigint;
@@ -52,9 +54,13 @@ export function botLimitsFit(maxSeats: number, medium: number, strong: number): 
   return ok(medium) && ok(strong) && medium + strong <= maxSeats - 1;
 }
 
-/** Defaults for given blinds: buy-in 40–200 BB, bond 10 BB, penalties 1/2/5 BB (§4.1). */
+/**
+ * Defaults for given blinds: resilient (the protocol default), buy-in 40–200 BB, bond 10 BB,
+ * penalties 1/2/5 BB (§4.1).
+ */
 export function defaultForm(bigBlind = 20n, maxSeats = 6): TableForm {
   return {
+    mode: TableMode.Resilient,
     maxSeats,
     smallBlind: bigBlind / 2n > 0n ? bigBlind / 2n : 1n,
     bigBlind,
@@ -101,6 +107,8 @@ export function validateForm(f: TableForm): FormErrors {
 /** Contract parameters from a valid form. `inviteSigner` is set by the client for private tables. */
 export function toParams(f: TableForm, inviteSigner = ZERO_ADDRESS): TableParams {
   return {
+    // A two-seat table only ever deals strict hands (PROTOCOL §6.1); keep the stored mode honest.
+    mode: f.maxSeats === 2 ? TableMode.Strict : f.mode,
     maxSeats: f.maxSeats,
     smallBlind: f.smallBlind,
     bigBlind: f.bigBlind,

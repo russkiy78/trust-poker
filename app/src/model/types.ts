@@ -13,6 +13,7 @@ export {
   RedealStep,
   SeatStatus,
   Street,
+  TableMode,
   ZERO_ADDRESS,
   ZERO_HASH,
   ZERO_POINT,

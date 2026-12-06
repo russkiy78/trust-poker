@@ -46,6 +46,12 @@ export function toPokerEvent(l: Log, time = 0): PokerEvent | null {
       return { type: 'OffenderPenalized', handId, seat: num(a.seat), penalty: big(a.penalty), strikes: num(a.strikes), folded: Boolean(a.folded) };
     case 'Designated':
       return { type: 'Designated', handId, seat: num(a.seat) };
+    case 'RecoveryStarted':
+      return { type: 'RecoveryStarted', handId, seat: num(a.recoveredSeat), cardMask: big(a.cardMask) };
+    case 'RecoverySharesSubmitted':
+      return { type: 'RecoverySharesSubmitted', handId, seat: num(a.seat), recoveredSeat: num(a.recoveredSeat) };
+    case 'EscrowComplaint':
+      return { type: 'EscrowComplaint', handId, dealerSeat: num(a.dealerSeat), complainerSeat: num(a.complainerSeat), prepared: Boolean(a.prepared) };
     case 'RedealStarted':
       return { type: 'RedealStarted', handId, deckGen: num(a.deckGen), holders: (a.holders as readonly (number | bigint)[]).map(num) };
     case 'HolesReencrypted':

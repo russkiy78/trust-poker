@@ -342,10 +342,11 @@ describe('beta defaults (CLIENT §4)', () => {
     expect(html).toContain('Your device still helps reveal the cards');
   });
 
-  it('the create dialog starts private', () => {
+  it('the create dialog starts private and resilient (PROTOCOL §6.13)', () => {
     const html = render('en', <CreateTableDialog onClose={() => {}} />);
     expect(html).toMatch(/role="switch" checked=""/);
-    expect(html).not.toContain('Resilient');
+    expect(html).toMatch(/aria-pressed="true"><b><svg[^]*?<\/svg>Resilient<span class="badge badge--gold">Recommended/);
+    expect(html).toMatch(/aria-pressed="false"><b><svg[^]*?<\/svg>Strict</);
   });
 
   it('the lobby promotes private tables and labels public ones', () => {
