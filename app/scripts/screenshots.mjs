@@ -8,6 +8,7 @@
 //   CHROME=/path/to/chrome npm run screenshots
 //   SKIP_BUILD=1 npm run screenshots    reuse an existing dist/
 //   LANGS=de,es,zh npm run screenshots  every shot again in these languages, as <name>-<lang>.png
+//   npm run screenshots -- phone        only the phone shots (upright and sideways)
 //
 // Default browser: Playwright's "chrome" channel (an installed Google Chrome).
 import { mkdir } from 'node:fs/promises';
@@ -22,7 +23,12 @@ const VIEWPORT = { width: 1440, height: 900 };
 /** The browser locale of each app language (app/src/i18n/index.tsx LANG_INFO). */
 const LOCALES = { en: 'en-US', de: 'de-DE', es: 'es-ES', ru: 'ru-RU', zh: 'zh-CN' };
 
-/** name, hash route, options: lang, fullPage, viewport, dev, before(page) */
+/** The part of a phone's browser window a page gets: upright, sideways (CLIENT.md §6). */
+const PHONE = { width: 390, height: 664 };
+const PHONE_SIDEWAYS = { width: 844, height: 390 };
+const TABLET = { width: 768, height: 1024 };
+
+/** name, hash route, options: lang, fullPage, viewport, touch (a phone or tablet), dev, before(page) */
 const SHOTS = [
   ['01-welcome', '#/welcome'],
   ['02-setup-overview', '#/setup/overview', { fullPage: true }],
@@ -101,6 +107,23 @@ const SHOTS = [
   ['48-lobby-private-close-2560px', '#/lobby', { lang: 'ru', viewport: { width: 2560, height: 1300 }, before: (p) => p.click('[data-testid="private-row-41"]') }],
   ['49-lobby-private-remove', '#/lobby', { before: async (p) => { await p.click('[data-testid="private-row-40"]'); await p.locator('[data-testid="private-hide"]').scrollIntoViewIfNeeded(); } }],
   ['50-table-info-private-close', '#/table/41', { before: async (p) => { await p.click('[data-testid="side-tab-info"]'); await p.locator('[data-testid="private-close"]').scrollIntoViewIfNeeded(); } }],
+  // Phones and tablets (CLIENT.md §6): touch, and the window a phone's browser leaves the page.
+  ['60-phone-welcome', '#/welcome', { viewport: PHONE, touch: true }],
+  ['61-phone-setup-overview', '#/setup/overview', { viewport: PHONE, touch: true, fullPage: true }],
+  ['62-phone-lobby', '#/lobby', { viewport: PHONE, touch: true, fullPage: true }],
+  ['63-phone-lobby-preview-sheet', '#/lobby', { viewport: PHONE, touch: true, before: (p) => p.locator('.tlist tbody tr').first().locator('td').first().click() }],
+  ['64-phone-create-table', '#/lobby/create', { viewport: PHONE, touch: true }],
+  ['65-phone-table-headsup-flop', '#/table/7/7', { viewport: PHONE, touch: true }],
+  ['66-phone-table-6max-showdown-ru', '#/table/3/2', { lang: 'ru', viewport: PHONE, touch: true }],
+  ['67-phone-table-9max-watching', '#/table/31/0', { viewport: PHONE, touch: true }],
+  ['68-phone-table-side-panel', '#/table/7/7', { viewport: PHONE, touch: true, before: (p) => p.click('[data-testid="table-panel"]') }],
+  ['69-phone-wallet-de', '#/settings/wallet', { lang: 'de', viewport: PHONE, touch: true, fullPage: true }],
+  ['70-phone-help', '#/help', { viewport: PHONE, touch: true }],
+  ['71-phone-sideways-table-headsup', '#/table/7/7', { viewport: PHONE_SIDEWAYS, touch: true }],
+  ['72-phone-sideways-table-9max', '#/table/9/3', { viewport: PHONE_SIDEWAYS, touch: true }],
+  ['73-phone-sideways-lobby', '#/lobby', { viewport: PHONE_SIDEWAYS, touch: true }],
+  ['74-tablet-table-6max', '#/table/3/2', { viewport: TABLET, touch: true }],
+  ['75-tablet-lobby', '#/lobby', { viewport: TABLET, touch: true }],
 ];
 
 /** `LANGS=de,es`: each shot again in each of these languages (shots with a language of their own once). */
@@ -134,7 +157,10 @@ async function main() {
       if (filter && !name.includes(filter)) continue;
       const context = await browser.newContext({
         viewport: opts.viewport ?? VIEWPORT,
-        deviceScaleFactor: 1,
+        // A phone's screen has two or three pixels per CSS pixel; at one the shots are hard to read.
+        deviceScaleFactor: opts.touch ? 2 : 1,
+        isMobile: !!opts.touch,
+        hasTouch: !!opts.touch,
         colorScheme: 'dark',
         locale: LOCALES[opts.lang ?? 'en'],
       });
@@ -147,6 +173,9 @@ async function main() {
       await page.evaluate(() => document.fonts.ready);
       if (opts.before) await opts.before(page);
       await page.waitForTimeout(250);
+      // No page may be wider than its window (CLIENT.md §6): nothing to scroll sideways.
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 0) errors.push(`the page is ${wide} px wider than the window`);
       const file = path.join(OUT, `${name}.png`);
       await page.screenshot({ path: file, fullPage: !!opts.fullPage });
       await context.close();
