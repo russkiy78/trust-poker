@@ -6,6 +6,7 @@ import path from 'node:path';
 import { formatUnits, parseUnits } from 'viem';
 import { LocalProver, SeatStatus, enumName, policyFees } from '@trust-poker/core';
 import { BOTS_ROOT, betaNetworkId, defaultRoster, localNetwork, rpcLabel, testnetNetwork, type NetworkConfig } from './config';
+import { formatReport, readActivity } from './activity';
 import { Engine, dollars, type EngineOptions } from './engine';
 import { DEFAULT_FILL, MAX_BOTS_PER_TABLE } from './fill';
 import { parseInviteLink } from './invite';
@@ -30,6 +31,11 @@ const HELP = `Trust Poker bots (bots/README.md)
   node bots/cli.mjs status                  balances, nicknames, seats, session keys, daemon
   node bots/cli.mjs leave --all [--sweep]   every bot leaves every table (chips back to the owners);
                                             --sweep also returns session-key gas to the owners
+  node bots/cli.mjs activity [--hours n] [--json <file>]
+                                            what happened at the network's core in the last n hours
+                                            (default 24): tables played and created, hands, the people
+                                            who sat down (bots apart), money added and withdrawn, chat;
+                                            read from the chain only, no keys
   node bots/cli.mjs sim [--players a,b,…] [--deals n] [--seed n] [--stack-bb n]   (any strategy, sim-* too)
                                             strategy tournament off chain (no network, no keys): the
                                             line-up plays duplicate deals (every seat's cards for every
@@ -406,6 +412,26 @@ async function cmdLeave(a: Args): Promise<number> {
   }
 }
 
+/** `activity`: the core's activity over the last hours, from its logs (activity.ts). */
+async function cmdActivity(a: Args): Promise<number> {
+  const net = network(a);
+  const hours = num(a, 'hours', 24);
+  if (!(hours > 0)) throw new Error('--hours: a positive number');
+  const { input, report } = await readActivity(net, {
+    hours,
+    rpcUrls: net.rpcUrls,
+    rps: num(a, 'rps', net.local ? 50 : (net.profile.rpc.requestsPerSecond ?? 3)),
+    progress: (m) => console.error(`  ${m}`),
+  });
+  console.log(formatReport(report, input.nameOf));
+  const json = str(a, 'json');
+  if (json) {
+    fs.writeFileSync(json, JSON.stringify(report, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n');
+    console.error(`  written ${json}`);
+  }
+  return 0;
+}
+
 /** `sim`: a duplicate tournament of strategies on the off-chain simulator (src/sim). */
 function cmdSim(a: Args): number {
   const players = (str(a, 'players') ?? 'strong-exploit,medium-loose,medium-tight,sim-simple,sim-station,sim-random').split(',').filter(Boolean);
@@ -454,6 +480,8 @@ export async function main(argv: string[]): Promise<number> {
         return await cmdStatus(a);
       case 'leave':
         return await cmdLeave(a);
+      case 'activity':
+        return await cmdActivity(a);
       case 'sim':
         return cmdSim(a);
       case 'help':

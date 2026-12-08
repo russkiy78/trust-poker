@@ -126,6 +126,30 @@ Everyone out: `node bots/cli.mjs leave --all` (stops a running daemon first; sea
 running hand, then leave; chips return to the owners). `--sweep` also sends the session keys' gas
 back to the owner wallets.
 
+### Activity report (`activity`)
+
+`node bots/cli.mjs activity` prints what happened at the network's core in the last 24 hours
+(`--hours <n>`; never before the core's deploy block); `--json <file>` also writes the report as
+JSON. It needs no keys and sends no transaction: it reads the logs of the core, its bank,
+`TableChat` and `NameRegistry`, and `tableView` of the tables where someone still sits. The report
+gives:
+
+- **Tables** played (at least one hand) and created (public, private), each with its blinds, hands,
+  hands with two or more people, hands dealt to bots only, the people and the number of bots seated,
+  the time of its first and last hand, its creator and table-chat messages.
+- **Hands** started and ended, by outcome; people's timed-out actions and penalties.
+- **People**, bots apart: everyone who sat down, with nickname, whether this was their first seat
+  at this core, tables, hands, actions, time seated, result (chips back and still seated minus
+  bought in, over the seat sessions that overlap the window), pots won, timeouts, penalties, money
+  added and withdrawn, chat; then those active without sitting down (money, a nickname).
+- **Money** added and withdrawn by people, **table chat**, **new nicknames**, and the **bots** that
+  played with their hands and tables.
+
+A bot is a seat that declared a bot kind at `join` (PROTOCOL §4.2) or an owner whose nickname
+starts with `bot_`. Watching a table or opening the app leaves nothing on chain and is not counted.
+`--network`, `--rpc` and `--rps` work as for the other commands; the RPC must serve `eth_getLogs`
+over the profile's `rpc.logsBlockRange` (Plasma Testnet's public endpoints do).
+
 ## Bots and keys
 
 Identities are `<file>:<PLAYERn>`, where `<file>` names an env file of the network, `<id>` or
@@ -311,7 +335,7 @@ token, gas); the bot moves gas to its session key itself.
 
 | Command | |
 |---|---|
-| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
+| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people and bots apart, results of closed and open seats), the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
 | `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
 | `bash scripts/live-smoke.sh` | **A test network of `networks/` (`LIVE_NETWORK`, default the beta network), real transactions from your keys** (sets `LIVE_RUN=1`): `src/e2e/network.live.ts`, a scripted person (core's `LiveDriver`, `<id>:PLAYER2`) creates a public heads-up table, the daemon (the default roster without `<id>:PLAYER2`, limited to that table) fills it, 3 hands, everyone leaves; report with gas and fees per bot and hand in `bots/.run/`. Env: `LIVE_HANDS`, `LIVE_BOTS`, `LIVE_IDLE_LEAVE`, `LIVE_DAEMON_RPS`, `LIVE_HUMAN_RPS`, `LIVE_OUT` |
 | `npm run typecheck` | TypeScript 7 |
@@ -324,7 +348,8 @@ ships TypeScript source; no build step). `src/engine.ts` (identities, funds, joi
 plan), `src/policy/` (§7 legality, hand reading and evaluation, equity, positions, opponent model
 and ranges, strategies), `src/sim/` (off-chain hand engine and duplicate tournaments),
 `src/chain.ts` (snapshots, lobby), `src/rpc.ts` (rate limiter, failover transport, broadcast),
-`src/handlog.ts` (a hand's actions from the core's events), `src/names.ts`, `src/invite.ts`,
+`src/handlog.ts` (a hand's actions from the core's events), `src/activity.ts` (the activity
+report), `src/names.ts`, `src/invite.ts`,
 `src/config.ts` (networks, deployment records, keys), `src/errors.ts`, `src/log.ts`, `src/e2e/`
 (the local and live end-to-end tests). The live smoke imports `LiveDriver` and `RpcMeter` from
 `client/core/src/live/` by path: the core package does not export them.
