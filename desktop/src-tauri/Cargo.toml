@@ -4,7 +4,7 @@
 # Cargo.lock pins the rest.
 [package]
 name = "trust-poker-desktop"
-version = "0.5.16"
+version = "0.5.20"
 description = "Trust Poker desktop app: Tauri shell, wallet storage, close guard"
 authors = ["Trust Poker contributors"]
 license = "UNLICENSED"
