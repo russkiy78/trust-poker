@@ -92,7 +92,7 @@ Per tab, in the table header. They decide how much the tab does on its own.
 |---|---|---|
 | **Auto protocol** | on | The tab fulfils its own non-betting obligations as soon as they appear: key (with its escrow in a resilient hand), shuffle, hole shares (in a resilient hand only after every escrow addressed to the seat is checked), street shares, release, runout shares, recovery shares, a complaint about a wrong escrow share addressed to the seat, and for a new deck its hole re-encryption, its shuffle round (players still in the pot only), blinds and openings, also after the tab's player folded. Blinds go out in parts of at most 32 pairs (candidates × targets) per transaction, openings for the whole pass in one; while the designated contender of a reveal is not drawn yet, contender shares wait one block. A manual fold carries release shares (§6.5 of the protocol) when this switch is on |
 | **Auto reveal at showdown** | on | Sends `revealHole` at `Showdown` (off: the player chooses Reveal or Muck) |
-| **Auto start** | off | Calls `startHand` when the table is `Idle` with two ready seats |
+| **Auto start** | off | Calls `startHand` when the table is `Idle` with two ready seats, the tab's own among them |
 | **Auto settle** | on | Calls `settle()` when the hand is in `Settle` |
 | **Offline** | off | The tab sends nothing at all, including betting. Used to simulate a disconnect |
 

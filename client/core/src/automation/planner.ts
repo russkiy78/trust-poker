@@ -15,8 +15,9 @@
 //   check: before anything else, because the seat's own DealHole shares end its window. A
 //   contender's community shares wait while the designated contender is not drawn yet (§6.11).
 // - Auto settle: `settle()` in `Settle`. Auto start: `startHand()` in `Idle` with ≥ 2
-//   ready seats. Both are permissionless races between tabs; the executor treats a
-//   `WrongState` revert of these two as benign.
+//   ready seats, the tab's own among them: a seat sitting out does not start hands for the
+//   others. Both are permissionless races between tabs; the executor treats a `WrongState`
+//   revert of these two as benign.
 // - An action whose key is pending is never attempted again; a key that failed is
 //   paused until "Do it now" (planForObligation) is used.
 import { holeIndices, maskToIndices } from '../protocol/cards';
@@ -186,11 +187,15 @@ export function rosterIndexOf(hand: HandView, seat: number): number | null {
   return i < 0 ? null : i;
 }
 
-/** §4.2: Ready, stack > 0, full bond. */
+/** PROTOCOL §4.2: seat `i` is ready (`Ready`, stack > 0, full bond). */
+export function seatReady(table: TableView, i: number): boolean {
+  const s = table.seats[i];
+  return !!s && i < table.params.maxSeats && s.status === SeatStatus.Ready && s.stack > 0n && s.bond >= table.params.bond;
+}
+
+/** Ready seats of the table (`seatReady`). */
 export function readySeatCount(table: TableView): number {
-  return table.seats.filter(
-    (s, i) => i < table.params.maxSeats && s.status === SeatStatus.Ready && s.stack > 0n && s.bond >= table.params.bond,
-  ).length;
+  return table.seats.filter((_, i) => seatReady(table, i)).length;
 }
 
 export function actionKey(tableId: bigint, handId: bigint, ...parts: (string | number | bigint)[]): string {
@@ -602,7 +607,11 @@ export function plan(input: PlannerInput): PlanResult {
 
   if (hand.state === HandState.Idle && switches.autoStart) {
     const ready = readySeatCount(table);
-    if (ready >= 2) {
+    // docs/CLIENT.md §4: only a client whose own seat is ready starts the next hand, so a player
+    // sitting out (or a watcher) never deals the others in at its own expense.
+    if (seat === null || !seatReady(table, seat)) {
+      waiting.push(seat === null ? 'Auto start: not seated' : 'Auto start: own seat is not ready (sitting out, short bond or busted)');
+    } else if (ready >= 2) {
       const a: PlannedAction = {
         type: 'startHand',
         tableId,

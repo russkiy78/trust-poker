@@ -111,9 +111,32 @@ describe('Idle', () => {
     seats[2] = { ...seats[2]!, stack: 0n };
     const table = { ...t, seats };
     expect(readySeatCount(table)).toBe(0);
-    const r = plan(input(idleHand(), [], { table, switches: { autoStart: true } }));
+    // The own seat (A) ready, the other two not: one ready seat.
+    const own = { ...t, seats: [t.seats[0]!, ...seats.slice(1)] };
+    const r = plan(input(idleHand(), [], { table: own, switches: { autoStart: true } }));
     expect(r.action).toBeNull();
-    expect(r.waiting.join()).toMatch(/0 ready seat/);
+    expect(r.waiting.join()).toMatch(/1 ready seat/);
+  });
+
+  it('Auto start: a seat sitting out does not start a hand for the other ready seats', () => {
+    // Live regression (core v9, tables 2 and 3): a person's client sitting out kept starting hands
+    // that dealt in only the bots.
+    const t = mockTable([A, B, C], { handId: 3n }, { ...defaultParams(), maxSeats: 3 });
+    const seats = [...t.seats];
+    seats[0] = { ...seats[0]!, status: SeatStatus.SittingOut };
+    const table = { ...t, seats };
+    expect(readySeatCount(table)).toBe(2);
+    const own = plan(input(idleHand(3n), [], { table, switches: { autoStart: true } }));
+    expect(own.action).toBeNull();
+    expect(own.waiting.join()).toMatch(/own seat is not ready/);
+    // A ready seat of the same table starts it.
+    expect(plan(input(idleHand(3n), [], { table, owner: B, switches: { autoStart: true } })).action).toMatchObject({ type: 'startHand' });
+  });
+
+  it('Auto start: a client without a seat does not start a hand', () => {
+    const r = plan(input(idleHand(3n), [], { table: mockTable([A, B], { handId: 3n }), owner: C, switches: { autoStart: true } }));
+    expect(r.action).toBeNull();
+    expect(r.waiting.join()).toMatch(/not seated/);
   });
 
   it('a pending startHand is not repeated', () => {

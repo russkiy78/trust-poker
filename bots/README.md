@@ -48,8 +48,11 @@ other.
   seated (PROTOCOL §4.3), the core keeps them; ours of that kind leave after the running hand, the
   excess only, highest seats first.
 - **Private tables only by invite link** (`join --invite`); the fill daemon fills public tables only.
-- **Never without a person:** a bot starts a hand only while a person is seated and ready, never
-  plays a bots-only hand, and leaves when no person has been seated for 2 minutes (`--idle-leave`).
+- **Never without a person:** a bot starts a hand only while a person is seated and ready, and
+  leaves when no person has been seated for 2 minutes (`--idle-leave`). A person sitting out keeps
+  the bots seated but starts no hand (neither do the bots, nor the app, docs/CLIENT.md §4); a
+  newcomer waiting for the big blind is ready, so the hands until the big blind reaches them may deal
+  in the bots alone (PROTOCOL §5).
 - One table per bot.
 
 ## Running on a local anvil
