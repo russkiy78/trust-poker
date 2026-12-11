@@ -33,7 +33,7 @@ import {
 } from '@trust-poker/core';
 import { CardTable, holeIndices } from '@trust-poker/core';
 import { fromChainPoint, getCrypto, type Crypto } from '@trust-poker/core';
-import { currentHandKeyPair, seatKeyPair, type KeyPair } from '@trust-poker/core';
+import { currentHandKeys, fullKey, seatKeyPair, type HandKeySet, type KeyPair } from '@trust-poker/core';
 import { readyForOwner, recoverOwnCard, sharesFromOthers } from '@trust-poker/core';
 import { useEnv } from './env';
 import { log } from './log';
@@ -126,7 +126,8 @@ export interface OwnCard {
 export interface PrivateState {
   seat: number | null;
   rosterIndex: number | null;
-  handKey: KeyPair | null;
+  /** The hand key and, in a resilient hand, the board key (PROTOCOL §6.1). */
+  handKeys: HandKeySet | null;
   handKeyMatchesChain: boolean | null;
   ownCards: OwnCard[];
   previous: PreviousDeck;
@@ -152,19 +153,20 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
   const inHand = !!snap && snap.hand.state !== HandState.Idle && rosterIndex !== null;
   const ref = { chainId: BigInt(chainId), core: core ?? ZERO_ADDRESS, tableId: snap?.tableId ?? 0n };
 
-  // The hand key, or the adopted prepared key of a hand prepared ahead (PROTOCOL §6.10): the
-  // one the chain holds for this seat.
+  // The hand's keys, or the adopted prepared keys of a hand prepared ahead (PROTOCOL §6.10): the
+  // ones the chain holds for this seat.
   const pk = rosterIndex !== null ? snap?.hand.players[rosterIndex]?.pk : undefined;
   const onChainPk = pk ? `${pk.xHi}:${pk.xLo}` : undefined;
-  const handKey = useMemo(
+  const resilient = snap?.hand.resilient ?? false;
+  const handKeys = useMemo(
     () =>
       c && master && inHand && seat !== null && snap
-        ? currentHandKeyPair(c, master, { ...ref, handId, seat, owner: identity.owner.address }, snap.hand, snap.table)
+        ? currentHandKeys(c, master, { ...ref, handId, seat, owner: identity.owner.address }, snap.hand, snap.table)
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [c, master, inHand, seat, handId, ref.tableId, ref.core, ref.chainId, identity, epoch, onChainPk],
+    [c, master, inHand, seat, handId, ref.tableId, ref.core, ref.chainId, identity, epoch, onChainPk, resilient],
   );
-  const handKeyMatchesChain = snap ? handKeyCheck(snap.hand, rosterIndex, handKey?.pk ?? null) : null;
+  const handKeyMatchesChain = snap ? handKeyCheck(snap.hand, rosterIndex, handKeys) : null;
   const seatKey = useMemo(
     () => (c && master && seat !== null ? seatKeyPair(c, master, { ...ref, seat, owner: identity.owner.address }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +192,7 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
     [snap, data.shuffleEvents, data.redealEvents],
   );
 
-  // Own hole cards: M = c2 − acc − sk·c1 once every other share is in (§6.4).
+  // Own hole cards: M = c2 − acc − q·c1 (q the full key) once every other share is in (§6.4).
   const state = snap?.hand.state ?? HandState.Idle;
   // The hole cards stay those of the first deck while a new deck is made (PROTOCOL §9).
   const dealt = (state >= HandState.Bet && state <= HandState.Settle) || state === HandState.Redeal;
@@ -199,7 +201,7 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
   const cardsTick = snap?.blockNumber;
   const lastKey = useRef('');
   useEffect(() => {
-    if (!c || !handKey || rosterIndex === null || !dealt || source.kind !== 'chain' || tableIdForCards === undefined) {
+    if (!c || !handKeys || rosterIndex === null || !dealt || source.kind !== 'chain' || tableIdForCards === undefined) {
       setOwnCards([]);
       return;
     }
@@ -208,13 +210,14 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
     lastKey.current = key;
     let live = true;
     const table = new CardTable(c);
+    const q = fullKey(c, handKeys).sk;
     void Promise.all(
       holeIndices(n, rosterIndex).map(async (index) => {
         const s = await source.readCard(tableIdForCards, index);
         const have = sharesFromOthers(s.mask, n, rosterIndex);
         if (!readyForOwner(s.mask, n, rosterIndex)) return { index, cardId: null, have, need: n - 1 };
         const card = { c1: fromChainPoint(s.c1), c2: fromChainPoint(s.c2), acc: fromChainPoint(s.acc), mask: s.mask };
-        return { index, cardId: recoverOwnCard(c, table, card, handKey.sk).cardId, have, need: n - 1 };
+        return { index, cardId: recoverOwnCard(c, table, card, q).cardId, have, need: n - 1 };
       }),
     ).then(
       (cards) => live && setOwnCards(cards),
@@ -223,12 +226,12 @@ export function usePrivateState(data: TableData, c: Crypto | null): PrivateState
     return () => {
       live = false;
     };
-  }, [c, handKey, rosterIndex, dealt, source, tableIdForCards, handId, cardsTick, n, epoch]);
+  }, [c, handKeys, rosterIndex, dealt, source, tableIdForCards, handId, cardsTick, n, epoch]);
 
   return {
     seat,
     rosterIndex,
-    handKey,
+    handKeys,
     handKeyMatchesChain,
     ownCards,
     previous,
@@ -249,7 +252,7 @@ export function executorContext(env: ReturnType<typeof useEnv>, snap: Snapshot, 
     prover: env.prover,
     hand: snap.hand,
     previousDeck: priv.previous.deck,
-    handKey: priv.handKey ?? undefined,
+    handKeys: priv.handKeys ?? undefined,
     seatKey: priv.seatKey ?? undefined,
     table: env.core ? { chainId: BigInt(env.chainId), core: env.core, owner: env.identity.owner.address } : undefined,
     readC1: async (i) => fromChainPoint((await env.source.readCard(snap.tableId, i)).c1),

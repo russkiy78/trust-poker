@@ -137,7 +137,8 @@ export function DevPanel({ snap, priv }: { snap: Snapshot; priv: PrivateState })
             <li>
               master S: {env.master ? `${bytesToHex(env.master).slice(0, 10)}… (EIP-712 MasterKey, core ${env.core ?? '0x0 (mock)'})` : 'deriving…'}
             </li>
-            <li>hand key pk: {priv.handKey ? pointText(toChainPoint(priv.handKey.pk)) : '—'}</li>
+            <li>hand key pk: {priv.handKeys ? pointText(toChainPoint(priv.handKeys.hand.pk)) : '—'}</li>
+            <li>board key pk: {priv.handKeys?.board ? pointText(toChainPoint(priv.handKeys.board.pk)) : '—'}</li>
             <li>
               on-chain pk: {onChain ? pointText(onChain) : '—'} · match:{' '}
               {priv.handKeyMatchesChain === null ? 'n/a' : priv.handKeyMatchesChain ? 'yes' : 'NO'}

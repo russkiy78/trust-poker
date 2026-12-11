@@ -53,6 +53,7 @@ function table(maxSeats: number, seats: SeatView[], priv = false, limits: { medi
       maxStrongBots: limits.strong ?? 0,
       chat: false,
       name: '',
+      dynamicPenalty: 0,
     },
     host: ZERO_ADDRESS,
     hostOperator: ZERO_ADDRESS,

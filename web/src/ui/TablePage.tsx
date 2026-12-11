@@ -547,8 +547,9 @@ export function TablePage({ tableId, invite }: { tableId: bigint; invite: string
             ` · new deck ${hand.deckGen}: ${enumName(RedealStep, hand.redealStep)}${redealDetail(hand)}`}
           {hand.state !== HandState.Redeal && hand.deckGen > 0 && ` · deck ${hand.deckGen}`}
           {hand.recoveredSeat !== NONE && ` · recovered seat ${hand.recoveredSeat}`}
-          {hand.sharePhase > 0 && ` · phase ${hand.sharePhase === 1 ? 'A (releases, recovery)' : 'B (contenders)'}`}
-          {hand.designating && ` · designated contender: ${hand.designatedSeat === NONE ? `drawn after block ${hand.phaseBlock}` : `seat ${hand.designatedSeat}`}`}
+          {hand.sharePhase > 0 && ` · phase ${hand.sharePhase === 1 ? 'A (folded holders)' : `B (contenders), tier ${hand.tier}`}`}
+          {hand.designating &&
+            ` · designated contender: ${hand.designatedSeat === NONE ? `drawn after block ${hand.phaseBlock}` : `seat ${hand.designatedSeat}${hand.designationFixed ? '' : ' (not fixed yet)'}`}`}
           {left !== null && <span className={left < 0n ? 'bad' : ''}> · deadline {left < 0n ? `passed ${-left} s ago` : `in ${left} s`}</span>}
           {hand.toAct !== NONE && hand.state === HandState.Bet && ` · to act: roster ${hand.toAct}`} · you are {env.identity.label}
           {data.error && <span className="bad"> · {data.error}</span>}
@@ -578,11 +579,11 @@ export function TablePage({ tableId, invite }: { tableId: bigint; invite: string
 
 /**
  * PROTOCOL §9: the step detail of a new deck: the number of holders (folded ones too) that
- * re-encrypt their hole cards, the shuffle round out of the shufflers (the holders not folded), or
- * the candidates of the exclusion pass.
+ * re-encrypt their hole cards, the shuffle round out of the holders (every holder shuffles), or the
+ * candidates of the exclusion pass.
  */
 function redealDetail(hand: HandView): string {
   if (hand.redealStep === RedealStep.Reencrypt) return ` by ${hand.players.filter((p) => p.holder).length} holders (folded ones too)`;
-  if (hand.redealStep === RedealStep.Shuffle) return ` round ${hand.redealRound}/${hand.players.filter((p) => p.holder && !p.folded).length}`;
+  if (hand.redealStep === RedealStep.Shuffle) return ` round ${hand.redealRound}/${hand.players.filter((p) => p.holder).length}`;
   return ` candidates ${hand.passStart}–${hand.passEnd - 1}`;
 }

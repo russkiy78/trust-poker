@@ -24,10 +24,11 @@ import {
   buildCall,
   buildFoldCall,
   enumName,
-  currentHandKeyPair,
+  currentHandKeys,
   fromChainPoint,
+  fullKey,
   handKeyCheck,
-  nextHandKeyPair,
+  nextHandKeys,
   holeIndices,
   isBenignRace,
   isPreparation,
@@ -55,6 +56,7 @@ import {
   type BadEscrow,
   type ExecutorContext,
   type HandView,
+  type HandKeySet,
   type KeyPair,
   type KeySubmittedEvent,
   type LocalSecrets,
@@ -116,7 +118,7 @@ export function humanReady(seats: readonly SeatView[], maxSeats: number, bond: b
 /**
  * Whether the bots at `seats` need the hand's events: the input deck of a shuffle round r ≥ 1 they
  * owe, of the hand's deck (ShuffleRound events) or of a new deck (RedealRound events of its
- * shufflers, PROTOCOL §9.2 step 2), the recovered seat's escrow for recovery shares they owe
+ * holders, PROTOCOL §9.2 step 2), the recovered seat's escrow for recovery shares they owe
  * (KeySubmitted, §8.11), or a prepared round r ≥ 1 of the next hand (§6.10). The other steps of a
  * new deck (re-encryption, blinds, openings, a folded holder's release) read the snapshot only.
  * The escrow recipient check reads them too (`escrowsToCheck`).
@@ -258,7 +260,7 @@ export class TableRunner {
     }
     return p;
   }
-  private handKeys = new Map<string, KeyPair>();
+  private handKeys = new Map<string, HandKeySet>();
   private seatKeys = new Map<string, KeyPair>();
   /**
    * PROTOCOL §6.13 recipient check: the escrows (escrowsToCheck) whose KeySubmitted events were all
@@ -611,15 +613,16 @@ export class TableRunner {
     return r;
   }
 
-  private handKey(b: Bot, snap: Snapshot): KeyPair | null {
+  /** The bot's keys in the current hand (§6.1): the hand key, in a resilient hand the board key. */
+  private keysOf(b: Bot, snap: Snapshot): HandKeySet | null {
     const seat = mySeat(snap.table, b.owner.address);
     if (seat === null || snap.hand.state === HandState.Idle || rosterIndexOf(snap.hand, seat) === null) return null;
-    // The key the chain holds decides between the hand key and an adopted prepared key (§6.10).
+    // The key the chain holds decides between the hand's keys and adopted prepared ones (§6.10).
     const onChain = snap.hand.players.find((p) => p.seat === seat)?.pk;
-    const id = `${b.owner.address}/${snap.hand.handId}/${seat}/${onChain?.xHi ?? 0n}:${onChain?.xLo ?? 0n}`;
+    const id = `${b.owner.address}/${snap.hand.handId}/${seat}/${snap.hand.resilient ? 'r' : 's'}/${onChain?.xHi ?? 0n}:${onChain?.xLo ?? 0n}`;
     let k = this.handKeys.get(id);
     if (!k) {
-      k = currentHandKeyPair(this.engine.crypto, b.master, { chainId: this.engine.chainId, core: this.engine.core, tableId: this.tableId, handId: snap.hand.handId, seat, owner: b.owner.address }, snap.hand, snap.table);
+      k = currentHandKeys(this.engine.crypto, b.master, { chainId: this.engine.chainId, core: this.engine.core, tableId: this.tableId, handId: snap.hand.handId, seat, owner: b.owner.address }, snap.hand, snap.table);
       if (this.handKeys.size > 64) this.handKeys.clear();
       this.handKeys.set(id, k);
     }
@@ -630,20 +633,20 @@ export class TableRunner {
     const e = this.engine;
     const seat = mySeat(snap.table, b.owner.address);
     const ri = seat === null ? null : rosterIndexOf(snap.hand, seat);
-    const handKey = this.handKey(b, snap);
+    const handKeys = this.keysOf(b, snap);
     const rounds = logs ? shuffleRoundEvents(logs) : [];
     const prev = previousDeck(snap.hand, rounds, logs ? redealRoundEvents(logs) : []);
     const prepared = preparedDeck(snap.next, rounds);
-    const nextHandKey =
+    const nextKeys =
       seat !== null && preparationWindow(snap.hand) && ri !== null
-        ? nextHandKeyPair(e.crypto, b.master, { chainId: e.chainId, core: e.core, tableId: this.tableId, handId: snap.hand.handId, seat, owner: b.owner.address }, snap.hand, snap.table)
+        ? nextHandKeys(e.crypto, b.master, { chainId: e.chainId, core: e.core, tableId: this.tableId, handId: snap.hand.handId, seat, owner: b.owner.address }, snap.hand, snap.table)
         : null;
     const { shares: escrow, bad, complete } = this.escrow(b, snap, logs);
     const seatKey = seat === null ? null : this.seatKey(b, seat);
     const paused = new Set([...this.failures].filter(([, f]) => f.until > Date.now()).map(([k]) => k));
     const local: LocalSecrets = {
       masterReady: true,
-      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
+      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKeys),
       previousDeck: prev.status,
       nextDeck: logs ? prepared.status : 'loading',
       escrowSharesFor: new Set(escrow.keys()),
@@ -659,7 +662,7 @@ export class TableRunner {
       prover: e.scheduler,
       hand: snap.hand,
       ...(prev.deck ? { previousDeck: prev.deck } : {}),
-      ...(handKey ? { handKey } : {}),
+      ...(handKeys ? { handKeys } : {}),
       ...(seatKey ? { seatKey } : {}),
       table: { chainId: e.chainId, core: e.core, owner: b.owner.address },
       readC1: (i) => this.c1(snap.hand, i),
@@ -675,7 +678,7 @@ export class TableRunner {
       ...(this.ownC1.has(`${b.owner.address}/${snap.hand.handId}`) ? { ownHoleC1: this.ownC1.get(`${b.owner.address}/${snap.hand.handId}`)! } : {}),
       ...(snap.next ? { next: snap.next } : {}),
       ...(prepared.deck ? { nextDeck: prepared.deck } : {}),
-      ...(nextHandKey ? { nextHandKey } : {}),
+      ...(nextKeys ? { nextHandKeys: nextKeys } : {}),
     };
     return { local, ctx };
   }
@@ -744,14 +747,15 @@ export class TableRunner {
     }
   }
 
-  /** Own hole cards (M = c2 − acc − sk·c1 once every other share is in), cached per hand. */
+  /** Own hole cards (M = c2 − acc − q·c1, q the full key, once every other share is in), cached per hand. */
   private async holeCards(b: Bot, snap: Snapshot): Promise<[number, number] | null> {
     const id = `${b.owner.address}/${snap.hand.handId}`;
     const hit = this.holes.get(id);
     if (hit) return hit;
     const seat = mySeat(snap.table, b.owner.address);
-    const key = this.handKey(b, snap);
-    if (seat === null || !key) return null;
+    const keys = this.keysOf(b, snap);
+    if (seat === null || !keys) return null;
+    const q = fullKey(this.engine.crypto, keys).sk;
     const ri = rosterIndexOf(snap.hand, seat)!;
     const e = this.engine;
     const out: number[] = [];
@@ -760,7 +764,7 @@ export class TableRunner {
     const reads = await Promise.all(idxs.map((idx) => e.reader.source.readCard(this.tableId, idx)));
     for (const s of reads) {
       if (!readyForOwner(s.mask, snap.hand.n, ri)) return null;
-      const c = recoverOwnCard(e.crypto, e.cardTable, { c1: fromChainPoint(s.c1), c2: fromChainPoint(s.c2), acc: fromChainPoint(s.acc), mask: s.mask }, key.sk).cardId;
+      const c = recoverOwnCard(e.crypto, e.cardTable, { c1: fromChainPoint(s.c1), c2: fromChainPoint(s.c2), acc: fromChainPoint(s.acc), mask: s.mask }, q).cardId;
       if (!c) return null;
       out.push(c);
     }
@@ -949,8 +953,8 @@ function actionText(a: PlannedAction, snap: Snapshot): string {
     case 'submitReencrypt':
       return `new deck ${a.deckGen}: hole cards re-encrypted`;
     case 'submitRedeal':
-      // PROTOCOL §9.1: the shufflers are the holders that are not folded.
-      return `new deck ${a.deckGen}: shuffle ${a.round + 1}/${snap.hand.players.filter((p) => p.holder && !p.folded).length}`;
+      // PROTOCOL §9.2: every holder shuffles, folded or not.
+      return `new deck ${a.deckGen}: shuffle ${a.round + 1}/${snap.hand.players.filter((p) => p.holder).length}`;
     case 'submitBlinds':
       return `new deck ${a.deckGen}: blinds (candidate${a.candidates.length === 1 ? '' : 's'} ${a.candidates.join(', ')})`;
     case 'submitOpenings':
@@ -965,5 +969,9 @@ function actionText(a: PlannedAction, snap: Snapshot): string {
       return `next hand ${a.nextHandId}: ${a.resilient ? 'key with escrow' : 'key'}`;
     case 'submitNextShuffle':
       return `next hand ${a.nextHandId}: shuffle ${a.round + 1}/${snap.hand.n}`;
+    case 'submitLateShares':
+      return `own board shares late (${a.cards.length} card${a.cards.length === 1 ? '' : 's'})`;
+    case 'designate':
+      return 'fixed the designated contender';
   }
 }
