@@ -9,7 +9,7 @@ that lets anyone move another player's chips.
 
 ## Status
 
-- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.2.
+- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.3. The contracts and the public beta implement v2.2.
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).
@@ -37,6 +37,7 @@ The next hand is prepared during the current one. Details: [`docs/PROTOCOL.md`](
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | Protocol specification (normative): proofs, table, hand states, betting, failures, settlement, invariants, scenario matrix |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Contract architecture, storage, obligation engine, testing, gas, toolchain, network profiles |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Assets, assumptions, adversaries, mitigations, residual risks |
+| [`docs/BOARD_KEY.md`](docs/BOARD_KEY.md) | Why the key escrow of a resilient hand opens no hole card: the argument and what it requires of contract and client |
 | [`docs/CLIENT.md`](docs/CLIENT.md) | Beta client specification (web and desktop) |
 | [`docs/TEST_UI.md`](docs/TEST_UI.md) | Developer test UI specification |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deploying to a network, the current deployment |

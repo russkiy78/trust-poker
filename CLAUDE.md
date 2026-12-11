@@ -9,6 +9,7 @@ Fully on-chain No-Limit Texas Hold'em with mental-poker cryptography (ElGamal on
 | `docs/PROTOCOL.md` | **Normative rules.** Source of truth for behaviour |
 | `docs/ARCHITECTURE.md` | Contract design, storage, obligation engine, test architecture |
 | `docs/THREAT_MODEL.md` | Security assumptions and guarantees |
+| `docs/BOARD_KEY.md` | Security argument for the board key of a resilient hand; requirements on contract and client |
 | `docs/TEST_UI.md` | Manual-testing web UI |
 | `docs/CLIENT.md` | Beta client (web + desktop) |
 | `docs/DEPLOYMENT.md` | Deployments to any network (profiles in `networks/`), per-network facts |
