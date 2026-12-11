@@ -14,7 +14,7 @@ Part A is the same for every network; Part B records each network's facts and it
 
 | Profile | Chain id | Gas token | Dollar token (bank) | Deployment |
 |---|---|---|---|---|
-| `plasma-testnet` (**beta**, `networks/index.json`) | 9746 | XPL | Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D` (6 decimals, EIP-2612) | protocol v2.2 (§B1) |
+| `plasma-testnet` (**beta**, `networks/index.json`) | 9746 | XPL | Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D` (6 decimals, EIP-2612) | protocol v2.3 (§B1) |
 | `anvil` | 31337 | ETH (anvil) | the `TestDollar` that `Deploy.s.sol` deploys | local only (`web/scripts/dev.sh`, e2e tests) |
 
 Adding a network: write `networks/<id>.json` from the official sources (every fact verified online and cited in `verified`), check it (`node scripts/lib/networks.mjs check <id>`), add its explorer and faucets to the desktop link allow-list (`desktop/adapter/index.ts`, `desktop/src-tauri/capabilities/main.json`; a test enforces it), rehearse, dry-run, deploy, then switch `networks/index.json`. Requirements on the chain: `docs/ARCHITECTURE.md` §12.
@@ -172,31 +172,31 @@ The workflow checks, before building, that the tag equals the app version and th
 
 ### Current deployment
 
-Protocol v2.2, `contracts/deployments/plasma-testnet.json`: source commit `f5ee13bb89fb272dcaa40ad34f6034d8904fe23e` (forge 1.10.1), deployer `0xe4785763ba397cb0B564C0a863FE3c7c570136b5`, start block 40724163, deployed 2026-12-06 12:57:43 UTC; 14 transactions, 38,738,950 gas, 0.000387 XPL.
+Protocol v2.3, `contracts/deployments/plasma-testnet.json`: source commit `8cd93383dd84efc122201a33321f0b408643982d` (forge 1.10.1), deployer `0xe4785763ba397cb0B564C0a863FE3c7c570136b5`, start block 41164186, deployed 2026-12-11 15:11:47 UTC; 14 transactions, 41,469,443 gas, 0.000415 XPL.
 
 | Contract | Address |
 |---|---|
-| `TrustPoker` (core) | `0xCe352281920eBe6E12A1FDcEc9ce925d538c62a7` |
-| `TokenBank` (dollar token: Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D`) | `0x7461450a0a64E0E7C02b556EdfAdcFE8598F5aF3` |
-| Treasury (receives only unreceivable penalties and unwinnable pots, PROTOCOL §10.4) | `0x68483fDF9BE189D48e4af712DB6b7842E85023BD` |
-| `SigmaVerifier` | `0x2055a50399514B745d422Db0E14D148b2F4366bE` |
-| `ShuffleVerifier` | `0xfCB2fcDC2eb9b5d64BB2758c50143653A030bE24` |
-| `CardTable` | `0x0fDFd2377287EE6ef8c6C379d669Cca217A2752d` |
-| `TableChat` | `0x4d668F788f50F4474CA22EF4308c66d240C0859f` |
-| `PrepLib` | `0x9f221dcC8d27457b65dfa061ba298C83A1Ca0962` |
-| `ViewLib` | `0xC2dC1A8D9937B6966509E392F1F50777eF9f48e3` |
-| `SettlementLib` | `0x2D9a6931CD9923e57Cc4491A40118Cd6F4cC8933` |
-| `ComplaintLib` | `0xA6B5282C16450Aa55f28F86a8EF6CfD1C18C3D36` |
-| `RedealLib` | `0x64c3EBf3a1FFE5CEaA83c045D8d9B373CcE562EB` |
-| `SeatsLib` | `0xc87AA2A844594cB5CcDcaBea223623E43f1Eb33c` |
-| `HandLib` | `0xe7973ABD4A7DBF92D657d73760a249ECdfa07bB5` |
-| `CryptoLib` | `0x23e486fDEcA9857e2e9B38F9532631Ae28625e26` |
+| `TrustPoker` (core) | `0xD8a44C3032EB92f535ddFA9d2E8B171158017621` |
+| `TokenBank` (dollar token: Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D`) | `0x818a340c655149a425bEB855192B4aB7BcBb740e` |
+| Treasury (receives only unreceivable penalties and lost frozen amounts, PROTOCOL §10.4) | `0x68483fDF9BE189D48e4af712DB6b7842E85023BD` |
+| `SigmaVerifier` | `0x2Dd4B11770A73343EAD94B66Dfd0378026690906` |
+| `ShuffleVerifier` | `0xe2b0955D42f57e39545138676c22F7d8518046c0` |
+| `CardTable` | `0x5cE710DdC8320382A3C453a9Cf5A4472B5eB3cA9` |
+| `TableChat` | `0x2C5c08403744b1A47690DBD5EF6E760F6A0BfF8A` |
+| `PrepLib` | `0xe0Ea90a85BB9eAD6Cf1DfE0101a7625a20632fF9` |
+| `ViewLib` | `0x74B146111C0D96ff88E0d69C88DCb225E4B28be0` |
+| `SettlementLib` | `0x554Bf5a907A200Ff8febc176531FbF366dd012b0` |
+| `ComplaintLib` | `0x172da8a7484219b22250407F715F8b8291890d18` |
+| `RedealLib` | `0x622A81F0caCF805c3BCb8aC22263aDc05d642DA2` |
+| `SeatsLib` | `0x814fAaEca16d227139b1E965533cC3e9b0837365` |
+| `HandLib` | `0x447b18C0A51D402C5D1Acf5340b28Fb69C81bd57` |
+| `CryptoLib` | `0xA4111B34ce52E96319566E65Fe3f75B6fC072A6e` |
 | `NameRegistry` (`plasma-testnet-names.json`: start block 40292738, commit `d7556b0e4e86`) | `0x78715489d6beAAFcBDf5A494999aCe1Af45E13e8` |
 
-Checks: the rehearsal on anvil passed 165 assertions with the broadcast smoke and 159 simulated; after the broadcast the 159 post-deploy checks passed (A5, simulated smoke). Source verification (A8, 2026-12-06): creation and runtime code of all 14 contracts equal the build of `f5ee13b`; all 14 are `exact_match` on Sourcify and verified on testnet.plasmascan.to. The `NameRegistry` (2026-12-04, `--names`): creation and runtime code equal the build of `d7556b0`; `exact_match` on Sourcify, verified on testnet.plasmascan.to. The commit `d7556b0` is not in this repository's history, so `verify-deployment.sh` cannot rebuild that record here; its sources and compiler metadata are public on Sourcify (exact match) and on the explorer.
+Checks: the rehearsal on anvil passed 165 assertions with the broadcast smoke and 159 simulated; after the broadcast the 159 post-deploy checks passed (A5, simulated smoke). Source verification (A8, 2026-12-11): creation and runtime code of all 14 contracts equal the build of `8cd9338`; all 14 are `exact_match` on Sourcify and verified on testnet.plasmascan.to. The `NameRegistry` (2026-12-04, `--names`): creation and runtime code equal the build of `d7556b0`; `exact_match` on Sourcify, verified on testnet.plasmascan.to. The commit `d7556b0` is not in this repository's history, so `verify-deployment.sh` cannot rebuild that record here; its sources and compiler metadata are public on Sourcify (exact match) and on the explorer.
 
 ### Live checks
 
-`bash client/core/scripts/live.sh plasma-testnet` (A7) on table #1 of the current core, 2026-12-06: hand A to showdown in 57.9 s, hand A2 prepared during hand A (4 transactions, 11.3 s) and played in 47.0 s, hand B with session keys and a preflop fold in 22.7 s, then both players left; 70 transactions, 30,906,773 gas, 0.000309 XPL, no failed attempt. At the testnet's fees a heads-up hand costs both players together about 0.0001 XPL.
+`bash client/core/scripts/live.sh plasma-testnet` (A7) on table #1 of the current core, 2026-12-11: hand A to showdown in 55.2 s, hand A2 prepared during hand A (4 transactions, 12.8 s) and played in 48.7 s, hand B with session keys and a preflop fold in 22.1 s, then both players left; 70 transactions, 30,983,926 gas, 0.000310 XPL, no failed attempt. At the testnet's fees a heads-up hand costs both players together about 0.0001 XPL.
 
-The live run is heads-up, so its hands are strict, and it has no failure in it. A new deck after a community failure and the designated contender, and at resilient tables the key escrow, a complaint and the recovery of a failed seat, are run with real proofs by the client's e2e tests on anvil (`client/core/src/e2e/redeal.e2e.test.ts`, scenarios R1, R12, R13; `client/core/src/e2e/resilient.e2e.test.ts`, scenarios V1, V2, V11, E1) and by the contract tests.
+The live run is heads-up, so its hands are strict, and it has no failure in it. A new deck after a community failure and the designated contender, and at resilient tables the board key escrow, a complaint, the recovery of a failed seat and its late shares, are run with real proofs by the client's e2e tests on anvil (`client/core/src/e2e/redeal.e2e.test.ts`, scenarios R1, R12, R13; `client/core/src/e2e/resilient.e2e.test.ts`, scenarios V1, V2, V11, V14, E1) and by the contract tests; the pot penalty's tiers and freeze by the contract tests (M1–M19).
