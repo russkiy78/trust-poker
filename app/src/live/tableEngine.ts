@@ -22,9 +22,10 @@ import {
   buildCall,
   buildFoldCall,
   clearBackgroundTimeout,
-  currentHandKeyPair,
+  currentHandKeys,
+  fullKey,
   handKeyCheck,
-  nextHandKeyPair,
+  nextHandKeys,
   holeIndices,
   isBenignRace,
   isTrigger,
@@ -464,17 +465,18 @@ export class TableEngine {
     void this.tick();
   }
 
-  private handKey(snap: Snapshot) {
+  /** This seat's keys in the current hand (PROTOCOL §6.1): the hand key, in a resilient hand the board key. */
+  private handKeys(snap: Snapshot) {
     const seat = this.seat;
     if (!this.d.master || !this.d.owner || seat === null || snap.hand.state === HandState.Idle || rosterIndexOf(snap.hand, seat) === null) return null;
-    return currentHandKeyPair(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, handId: snap.hand.handId, seat, owner: this.d.owner }, snap.hand, snap.table);
+    return currentHandKeys(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, handId: snap.hand.handId, seat, owner: this.d.owner }, snap.hand, snap.table);
   }
 
-  /** Hand key of this seat for the next hand (§6.10), while the current hand can prepare it. */
-  private nextHandKey(snap: Snapshot) {
+  /** Keys of this seat for the next hand (§6.10), while the current hand can prepare it. */
+  private nextHandKeys(snap: Snapshot) {
     const seat = this.seat;
     if (!this.d.master || !this.d.owner || seat === null || !preparationWindow(snap.hand) || rosterIndexOf(snap.hand, seat) === null) return null;
-    return nextHandKeyPair(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, handId: snap.hand.handId, seat, owner: this.d.owner }, snap.hand, snap.table);
+    return nextHandKeys(this.d.crypto, this.d.master, { chainId: this.d.chainId, core: this.d.core, tableId: this.d.tableId, handId: snap.hand.handId, seat, owner: this.d.owner }, snap.hand, snap.table);
   }
 
   /** This seat's seat key (PROTOCOL §4.2, §11), or null while watching. */
@@ -539,12 +541,13 @@ export class TableEngine {
     this.ownC1.set(id, cards.map((c) => fromChainPoint(c.c1)));
   }
 
-  /** Own hole cards: M = c2 − acc − sk·c1 once every other share is in (§6.4); cached per hand. */
+  /** Own hole cards: M = c2 − acc − q·c1 (q the full key) once every other share is in (§6.4); cached per hand. */
   private async readOwnCards(snap: Snapshot): Promise<void> {
     const seat = this.seat;
-    const key = this.handKey(snap);
+    const keys = this.handKeys(snap);
     const dealt = (snap.hand.state >= HandState.Bet && snap.hand.state <= HandState.Settle) || snap.hand.state === HandState.Redeal;
-    if (!key || seat === null || !dealt) return;
+    if (!keys || seat === null || !dealt) return;
+    const q = fullKey(this.d.crypto, keys).sk;
     const ri = rosterIndexOf(snap.hand, seat)!;
     const id = `${snap.hand.handId}`;
     const have = this.ownCards.get(id);
@@ -556,7 +559,7 @@ export class TableEngine {
     const table = this.cardTable;
     const out = cards.map((s, j) => {
       if (!readyForOwner(s.mask, snap.hand.n, ri)) return 0;
-      const card = recoverOwnCard(this.d.crypto, table, { c1: fromChainPoint(s.c1), c2: fromChainPoint(s.c2), acc: fromChainPoint(s.acc), mask: s.mask }, key.sk).cardId;
+      const card = recoverOwnCard(this.d.crypto, table, { c1: fromChainPoint(s.c1), c2: fromChainPoint(s.c2), acc: fromChainPoint(s.acc), mask: s.mask }, q).cardId;
       // Every share is in, yet the point is no card: a wrong share slipped through or the endpoint
       // served a forged card (THREAT_MODEL §4.5). Logged; the seat keeps playing its obligations.
       const tag = `${id}/${idx[j]}`;
@@ -572,18 +575,18 @@ export class TableEngine {
   private context(snap: Snapshot, ignorePending?: string): { ctx: ExecutorContext; local: LocalSecrets } {
     const seat = this.seat;
     const ri = seat === null ? null : rosterIndexOf(snap.hand, seat);
-    const handKey = this.handKey(snap);
+    const handKeys = this.handKeys(snap);
     const rounds = shuffleRoundEvents(this.logs);
     const prev = previousDeck(snap.hand, rounds, redealRoundEvents(this.logs));
     const prepared = preparedDeck(snap.next, rounds);
-    const nextHandKey = this.nextHandKey(snap);
+    const nextKeys = this.nextHandKeys(snap);
     const now = Date.now();
     const backingOff = [...this.retryAt].filter(([, at]) => at > now).map(([k]) => k);
     const { shares: escrow, bad, complete } = this.escrow(snap);
     const seatKey = this.seatKey();
     const local: LocalSecrets = {
       masterReady: !!this.d.master,
-      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
+      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKeys),
       previousDeck: prev.status,
       nextDeck: prepared.status,
       escrowSharesFor: new Set(escrow.keys()),
@@ -601,7 +604,7 @@ export class TableEngine {
       prover: this.d.prover,
       hand: snap.hand,
       ...(prev.deck ? { previousDeck: prev.deck } : {}),
-      ...(handKey ? { handKey } : {}),
+      ...(handKeys ? { handKeys } : {}),
       ...(seatKey ? { seatKey } : {}),
       ...(this.d.owner ? { table: { chainId: this.d.chainId, core: this.d.core, owner: this.d.owner } } : {}),
       readC1: async (i) => fromChainPoint((await this.d.source.readCard(this.d.tableId, i)).c1),
@@ -615,7 +618,7 @@ export class TableEngine {
       ...(this.d.rounds ? { rounds: this.d.rounds } : {}),
       ...(snap.next ? { next: snap.next } : {}),
       ...(prepared.deck ? { nextDeck: prepared.deck } : {}),
-      ...(nextHandKey ? { nextHandKey } : {}),
+      ...(nextKeys ? { nextHandKeys: nextKeys } : {}),
     };
     return { ctx, local };
   }

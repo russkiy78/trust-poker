@@ -339,10 +339,11 @@ describe('a new deck with a folded holder (PROTOCOL §9)', () => {
     ev('HolesReencrypted', { seat: 1, deckGen: 1, holeH1: [], holeH2: [] }),
     ev('RedealRound', { round: 0, deckGen: 1, deck: [] }),
     ev('RedealRound', { round: 1, deckGen: 1, deck: [] }),
+    ev('RedealRound', { round: 2, deckGen: 1, deck: [] }),
     ev('Blinded', { seat: 3, candidates: [0, 1] }),
     ev('Opened', { seat: 3, candidates: [0, 1] }),
   ];
-  it('decodes the re-encryptions and logs them per holder; the shuffle rounds name the players left in the pot', async () => {
+  it('decodes the re-encryptions and logs them per holder; the shuffle rounds name every holder in roster order', async () => {
     const events = toPokerEvents(logs);
     expect(events.filter((e) => e.type === 'HolesReencrypted')).toEqual([
       { type: 'HolesReencrypted', handId: 8n, deckGen: 1, seat: 3 },
@@ -354,8 +355,8 @@ describe('a new deck with a folded holder (PROTOCOL §9)', () => {
     expect(entries.find((e) => e.key === 'log.redealFolded')?.vars).toEqual({ n: 3, k: 2 });
     expect(entries.filter((e) => e.key === 'log.redeal')).toHaveLength(0);
     expect(entries.filter((e) => e.key === 'log.reencrypted').map((e) => e.who)).toEqual([3, 0, 1]);
-    // Round 1 is seat 1's: the folded seat 3 does not shuffle.
-    expect(entries.filter((e) => e.key === 'log.redealRound').map((e) => e.who)).toEqual([0, 1]);
+    // Every holder shuffles, the folded seat 3 too (PROTOCOL §9.2).
+    expect(entries.filter((e) => e.key === 'log.redealRound').map((e) => e.who)).toEqual([0, 1, 3]);
     expect(entries.filter((e) => e.key === 'log.blinded' || e.key === 'log.opened').map((e) => e.who)).toEqual([3, 3]);
   });
   it('without a folded holder the plain line', async () => {

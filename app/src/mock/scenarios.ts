@@ -727,10 +727,9 @@ const RS_ID = 204n;
 const RS_BOARD = cards('Jd 7c 2h Qs 9h');
 const RS_ROSTER = [0, 1, 3, 4, 6];
 // PROTOCOL §9.1: seat 0 folded on the flop; seat 4 missed its share of the turn and folded.
-// Every player that has not missed a step holds the new deck, seat 0 too: it prepares its cards
-// and checks the deck, and the players left in the pot (the shufflers) shuffle it.
+// Every player that has not missed a step holds the new deck, seat 0 too: it prepares its cards,
+// shuffles it in turn (PROTOCOL §9.2) and checks it.
 const RS_HOLDERS = [0, 1, 3, 6];
-const RS_SHUFFLERS = [1, 3, 6];
 
 function rsTable(t0: number, over: { F?: bigint; H?: bigint } = {}) {
   return table(
@@ -771,10 +770,11 @@ const rsLog = (t: number) =>
     [null, { type: 'HolesReencrypted', handId: RS_ID, deckGen: 1, seat: 0 }],
     ['prepare', { type: 'HolesReencrypted', handId: RS_ID, deckGen: 1, seat: 3 }],
     [null, { type: 'HolesReencrypted', handId: RS_ID, deckGen: 1, seat: 1 }],
-    ['shuffle', { type: 'HolesReencrypted', handId: RS_ID, deckGen: 1, seat: 6 }],
-    [null, { type: 'RedealRound', handId: RS_ID, deckGen: 1, round: 0 }],
+    [null, { type: 'HolesReencrypted', handId: RS_ID, deckGen: 1, seat: 6 }],
+    ['shuffle', { type: 'RedealRound', handId: RS_ID, deckGen: 1, round: 0 }],
     [null, { type: 'RedealRound', handId: RS_ID, deckGen: 1, round: 1 }],
     [null, { type: 'RedealRound', handId: RS_ID, deckGen: 1, round: 2 }],
+    [null, { type: 'RedealRound', handId: RS_ID, deckGen: 1, round: 3 }],
     [null, { type: 'Blinded', handId: RS_ID, seat: 0, candidates: [0, 1] }],
     ['check', { type: 'Blinded', handId: RS_ID, seat: 3, candidates: [0, 1] }],
     [null, { type: 'Blinded', handId: RS_ID, seat: 1, candidates: [0, 1] }],
@@ -816,13 +816,13 @@ const redeal: Scenario = {
     },
     {
       id: 'shuffle-mine',
-      title: 'New deck: the players left in the pot shuffle it, this device 1/3',
+      title: 'New deck: every player that has not missed a step shuffles it, this device 2/4',
       build: (t0) =>
         snap({
           tableId: 9n,
           table: rsTable(t0),
-          hand: rsHand({ state: HandState.Redeal, street: Street.Turn, deadline: at(t0, 110), board: boardOf(RS_BOARD, 3), redealStep: RedealStep.Shuffle, redealRound: 0 }),
-          obligations: [obl(RS_SHUFFLERS[0]!, ObligationKind.RedealShuffle)],
+          hand: rsHand({ state: HandState.Redeal, street: Street.Turn, deadline: at(t0, 110), board: boardOf(RS_BOARD, 3), redealStep: RedealStep.Shuffle, redealRound: 1 }),
+          obligations: [obl(RS_HOLDERS[1]!, ObligationKind.RedealShuffle)],
           mySeat: 1,
           myHole: cards('Jh Ts'),
           work: { kind: 'redeal', progress: 0.6 },
@@ -842,7 +842,7 @@ const redeal: Scenario = {
             deadline: at(t0, 52),
             board: boardOf(RS_BOARD, 3),
             redealStep: RedealStep.Blind,
-            redealRound: RS_SHUFFLERS.length,
+            redealRound: RS_HOLDERS.length,
             passStart: 0,
             passEnd: 2,
           }),

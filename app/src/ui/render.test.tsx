@@ -487,7 +487,7 @@ describe.each(['en', 'ru'] as const)('table window (%s)', (lang) => {
     const log = render(lang, <SidePanel s={s} />);
     noPlaceholders(log);
     expect(log).toContain(lang === 'en' ? 'Prepares their cards for the new deck' : 'Готовит свои карты для новой колоды');
-    expect(log).toContain(lang === 'en' ? '4 players take part, the 3 still in shuffle it' : 'участвуют все, кто не пропустил шаг (4), тасуют оставшиеся в раздаче (3)');
+    expect(log).toContain(lang === 'en' ? '4 players make and shuffle it, 3 of them still in' : 'её собирают и тасуют все, кто не пропустил шаг (4), из них в раздаче 3');
     // Seen from the folded holder (seat 1) while its step is still open: its device takes part.
     const folded = { ...s, mySeat: 0, myHole: null, obligations: s.obligations.map((o) => (o.seat === 0 ? { ...o, fulfilled: false } : o)) };
     const mine = render(lang, <TableScene s={folded} onSit={() => {}} />);

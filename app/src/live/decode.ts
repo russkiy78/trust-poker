@@ -46,6 +46,8 @@ export function toPokerEvent(l: Log, time = 0): PokerEvent | null {
       return { type: 'OffenderPenalized', handId, seat: num(a.seat), penalty: big(a.penalty), strikes: num(a.strikes), folded: Boolean(a.folded) };
     case 'Designated':
       return { type: 'Designated', handId, seat: num(a.seat) };
+    case 'FrozenSettled':
+      return { type: 'FrozenSettled', handId, seat: num(a.seat), amount: big(a.amount), forfeited: Boolean(a.forfeited) };
     case 'RecoveryStarted':
       return { type: 'RecoveryStarted', handId, seat: num(a.recoveredSeat), cardMask: big(a.cardMask) };
     case 'RecoverySharesSubmitted':
@@ -116,6 +118,7 @@ export function handResult(events: readonly PokerEvent[]): HandResult | null {
     penalties: hand.flatMap((e) => (e.type === 'OffenderPenalized' ? [{ seat: e.seat, penalty: e.penalty, folded: e.folded }] : [])),
     shares: hand.flatMap((e) => (e.type === 'PenaltiesShared' ? penaltyShares(e.amount, e.seats) : [])),
     penaltiesForfeited: hand.reduce((s, e) => (e.type === 'PenaltiesShared' && e.seats.length === 0 ? s + e.amount : s), 0n),
+    frozen: hand.flatMap((e) => (e.type === 'FrozenSettled' ? [{ seat: e.seat, amount: e.amount, forfeited: e.forfeited }] : [])),
   };
 }
 

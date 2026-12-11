@@ -62,7 +62,8 @@ export interface NetworkInfo {
   core: string;
   bank: string;
   /**
-   * Receiver of penalties and unwinnable pots, read from the bank (`treasury()`, PROTOCOL §10.4).
+   * Receiver of penalties nobody can be paid and of lost frozen amounts, read from the bank
+   * (`treasury()`, PROTOCOL §10.4).
    * '' while unknown (the read failed): the table's info panel then hides the row.
    */
   treasury: string;

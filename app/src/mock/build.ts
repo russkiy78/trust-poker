@@ -75,6 +75,7 @@ export function params(over: Partial<TableParams> = {}): TableParams {
     maxStrongBots: 0,
     chat: false,
     name: '',
+    dynamicPenalty: 0,
     ...over,
   } as TableParams;
 }
@@ -139,6 +140,7 @@ export function player(seatIndex: number, over: Partial<HandPlayerView> = {}): H
   return {
     seat: seatIndex,
     pk: mockPoint(seatIndex + 11),
+    bpk: ZERO_POINT,
     contribution: over.streetAmount ?? 0n,
     streetAmount: 0n,
     level: 0n,
@@ -151,6 +153,10 @@ export function player(seatIndex: number, over: Partial<HandPlayerView> = {}): H
     posted: false,
     penalized: false,
     escrowHash: ZERO_HASH,
+    tier: 0,
+    cover: 0,
+    frozen: 0n,
+    frozenForfeit: false,
     ...over,
   };
 }
@@ -177,9 +183,13 @@ export const idleHand = (handId: bigint): HandView => ({
   players: [],
   runoutStep: 0,
   sharePhase: 0,
+  tier: 0,
+  openerSeat: NONE,
+  liability: 0n,
   deckGen: 0,
   designating: false,
   designatedSeat: NONE,
+  designationFixed: false,
   phaseBlock: 0n,
   redealStep: RedealStep.None,
   redealRound: 0,

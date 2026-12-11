@@ -54,6 +54,8 @@ export interface HandResult {
   shares?: readonly { seat: number; amount: bigint }[];
   /** Penalties nobody could receive, sent to the treasury. */
   penaltiesForfeited?: bigint;
+  /** PROTOCOL §8.12: amounts frozen in the hand (`FrozenSettled`), lost or returned. */
+  frozen?: readonly { seat: number; amount: bigint; forfeited: boolean }[];
   /**
    * The viewer's seat in that hand (null: not in its roster). Seats change hands between hands, so
    * "you" is decided by this, never by the current seat. Absent in mock scenarios (current seat).

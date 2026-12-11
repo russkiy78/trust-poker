@@ -33,9 +33,9 @@ export type Phase =
 export interface ProtocolStatus {
   phase: Phase;
   street: Street;
-  /** Shuffle round 1..n (a new deck's: 1..shufflers), or fulfilled obligations so far. */
+  /** Shuffle round 1..n (a new deck's: 1..holders), or fulfilled obligations so far. */
   step: number;
-  /** n for shuffle (a new deck's shufflers: the players left in the pot), number of obligations otherwise. */
+  /** n for shuffle (a new deck's: its holders, folded or not), number of obligations otherwise. */
   of: number;
   /** Seat that holds the obligation when there is exactly one (shuffler, player to act). */
   seat: number | null;
@@ -122,8 +122,8 @@ export function protocolStatus(s: Pick<TableSnapshot, 'hand' | 'obligations' | '
         return { ...base, phase: 'redealPrepare', step: c.done, of: c.total, mine: mineOpen([ObligationKind.Reencrypt]) };
       }
       if (hand.redealStep === RedealStep.Shuffle) {
-        // PROTOCOL §9.1: the shufflers are the holders that are not folded.
-        const shufflers = hand.players.filter((p) => p.holder && !p.folded);
+        // PROTOCOL §9.2: every holder shuffles the new deck, folded or not, in roster order.
+        const shufflers = hand.players.filter((p) => p.holder);
         const seat = shufflers[hand.redealRound]?.seat ?? null;
         return { ...base, phase: 'redeal', step: hand.redealRound + 1, of: shufflers.length, seat, mine: seat !== null && seat === mySeat };
       }

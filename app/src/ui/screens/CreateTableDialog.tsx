@@ -3,7 +3,18 @@
 // private → invite link.
 import { openTable } from '../tableWindow';
 import { useState } from 'react';
-import { NAME_MAX_CHARS, TIMEOUT_RANGES, defaultForm, nameChars, toParams, validateForm, type TableForm } from '../../model/tableParams';
+import {
+  DYNAMIC_PENALTIES,
+  NAME_MAX_CHARS,
+  TIMEOUT_RANGES,
+  defaultForm,
+  dynamicBondMin,
+  dynamicPenaltyAllowed,
+  nameChars,
+  toParams,
+  validateForm,
+  type TableForm,
+} from '../../model/tableParams';
 import { TableMode, type Timeouts } from '../../model/types';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
@@ -59,13 +70,30 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
   const errors = validateForm(f);
   const valid = Object.keys(errors).length === 0;
   const set = (patch: Partial<TableForm>) => setF((x) => ({ ...x, ...patch }));
+  // A pot penalty needs a bond of a quarter of the maximum buy-in (§4.1): raised with it.
+  const withDynamicBond = (x: TableForm): TableForm => (x.dynamicPenalty !== 0 && x.bond < dynamicBondMin(x.maxBuyIn) ? { ...x, bond: dynamicBondMin(x.maxBuyIn) } : x);
   const setStakes = (bb: bigint) =>
-    setF((x) => ({ ...defaultForm(bb, x.maxSeats), mode: x.mode, timeouts: x.timeouts, strikeLimit: x.strikeLimit, strikeDecayHands: x.strikeDecayHands, maxSitOutMinutes: x.maxSitOutMinutes, name: x.name, maxMediumBots: x.maxMediumBots, maxStrongBots: x.maxStrongBots, chat: x.chat }));
+    setF((x) =>
+      withDynamicBond({
+        ...defaultForm(bb, x.maxSeats),
+        mode: x.mode,
+        timeouts: x.timeouts,
+        strikeLimit: x.strikeLimit,
+        strikeDecayHands: x.strikeDecayHands,
+        maxSitOutMinutes: x.maxSitOutMinutes,
+        name: x.name,
+        maxMediumBots: x.maxMediumBots,
+        maxStrongBots: x.maxStrongBots,
+        chat: x.chat,
+        dynamicPenalty: x.dynamicPenalty,
+      }),
+    );
   // Fewer seats can leave the bot limits too high: keep at least one seat for a person (§4.1).
+  // Two seats deal strict hands only: no pot penalty.
   const setSeats = (n: number) =>
     setF((x) => {
       const strong = Math.min(x.maxStrongBots, n - 1);
-      return { ...x, maxSeats: n, maxStrongBots: strong, maxMediumBots: Math.min(x.maxMediumBots, n - 1 - strong) };
+      return { ...x, maxSeats: n, maxStrongBots: strong, maxMediumBots: Math.min(x.maxMediumBots, n - 1 - strong), ...(n === 2 ? { dynamicPenalty: 0 } : {}) };
     });
 
   if (created) {
@@ -204,7 +232,14 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
         </p>
       )}
       <div style={{ marginTop: 14 }}>
-        <ChipInput label={t('create.bond')} value={f.bond} onChange={(v) => set({ bond: v })} bb={f.bigBlind} invalid={err('bond')} hint={t('create.bond.hint')} />
+        <ChipInput
+          label={t('create.bond')}
+          value={f.bond}
+          onChange={(v) => set({ bond: v })}
+          bb={f.bigBlind}
+          invalid={err('bond')}
+          hint={errors.bond === 'dynamic' ? t('create.err.bondDynamic', { min: fmt.chips(dynamicBondMin(f.maxBuyIn)) }) : t('create.bond.hint')}
+        />
       </div>
 
       <div className="section-title">{t('create.mode')}</div>
@@ -217,13 +252,28 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
           </b>
           <span>{f.maxSeats === 2 ? t('create.mode.huNote') : t('create.mode.resilient.text')}</span>
         </button>
-        <button type="button" className="choice__opt" aria-pressed={f.mode === TableMode.Strict || f.maxSeats === 2} onClick={() => set({ mode: TableMode.Strict })}>
+        <button type="button" className="choice__opt" aria-pressed={f.mode === TableMode.Strict || f.maxSeats === 2} onClick={() => set({ mode: TableMode.Strict, dynamicPenalty: 0 })}>
           <b>
             <Icon name="shield" size={16} />
             {t('create.mode.strict')}
           </b>
           <span>{t('create.mode.strict.text')}</span>
         </button>
+      </div>
+
+      <div className="section-title">{t('create.dynamic')}</div>
+      <div className="field" data-testid="create-dynamic">
+        <Seg
+          label={t('create.dynamic')}
+          value={f.dynamicPenalty}
+          onChange={(v) => setF((x) => withDynamicBond({ ...x, dynamicPenalty: v }))}
+          options={DYNAMIC_PENALTIES.map((a) => ({
+            value: a as number,
+            label: a === 0 ? t('common.off') : `${a}%`,
+            disabled: a !== 0 && !dynamicPenaltyAllowed(f),
+          }))}
+        />
+        <span className="field__hint">{dynamicPenaltyAllowed(f) ? t('create.dynamic.text') : t('create.dynamic.resilientOnly')}</span>
       </div>
 
       <div className="section-title">{t('table.info.privacy')}</div>

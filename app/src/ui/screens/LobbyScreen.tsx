@@ -599,6 +599,14 @@ function Preview({ x, me, host, canShare, onClose }: { x: LobbyTable | undefined
           <dd className="num">{fmt.chips(p.bond)}</dd>
           <dt>{t('lobby.preview.mode')}</dt>
           <dd>{p.mode === TableMode.Resilient ? t('common.resilient') : t('common.strict')}</dd>
+          {p.dynamicPenalty > 0 && (
+            <>
+              <dt>{t('table.info.dynamic')}</dt>
+              <dd className="num" title={t('create.dynamic.text')}>
+                {t('table.info.dynamic.value', { n: p.dynamicPenalty })}
+              </dd>
+            </>
+          )}
           <dt>{t('lobby.preview.action')}</dt>
           <dd className="num">{t('common.seconds', { n: p.actionTimeout })}</dd>
           {/* Known when someone sits there or the table was seen open; else not read (no full view). */}

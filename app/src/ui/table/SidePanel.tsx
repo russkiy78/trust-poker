@@ -40,8 +40,8 @@ export function logEntries(events: readonly PokerEvent[], blinds: { sb: bigint; 
   // A new deck's check (PROTOCOL §9.3): one line per holder and step of a pass, however many
   // transactions it took.
   const checked = new Set<string>();
-  // PROTOCOL §9.1: the new deck's shufflers are its holders that are not folded (folds, mucks and
-  // offenders so far in the hand).
+  // PROTOCOL §9.2: every holder shuffles the new deck in roster order, folded or not; the log counts
+  // the holders still in the pot (folds, mucks and offenders so far in the hand).
   let shufflers: number[] = [];
   const folded = new Set<number>();
   const flushBoard = () => {
@@ -136,8 +136,8 @@ export function logEntries(events: readonly PokerEvent[], blinds: { sb: bigint; 
         break;
       case 'RedealStarted': {
         checked.clear();
-        shufflers = e.holders.filter((seat) => !folded.has(seat));
-        const k = shufflers.length;
+        shufflers = e.holders;
+        const k = e.holders.filter((seat) => !folded.has(seat)).length;
         if (k === e.holders.length) out.push({ kind: 'line', key: 'log.redeal', vars: { n: k } });
         else out.push({ kind: 'line', key: 'log.redealFolded', vars: { n: e.holders.length, k } });
         break;
@@ -170,7 +170,6 @@ export function logEntries(events: readonly PokerEvent[], blinds: { sb: bigint; 
         for (const p of penaltyShares(e.amount, e.seats)) out.push({ kind: 'win', key: 'log.penaltyShare', vars: { amount: p.amount }, who: p.seat });
         break;
       case 'PotAwarded':
-        if (e.winners.length === 0) out.push({ kind: 'bad', key: 'log.forfeited', vars: { amount: e.amount } });
         for (const w of e.winners) out.push({ kind: 'win', key: 'log.pot', vars: { amount: e.amount / BigInt(e.winners.length) }, who: w });
         break;
       case 'HandEnded':
@@ -246,6 +245,14 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
       <dd className="num">{fmt.chips(p.bond)}</dd>
       <dt>{t('table.info.mode')}</dt>
       <dd>{p.mode === TableMode.Resilient ? t('common.resilient') : t('common.strict')}</dd>
+      {p.dynamicPenalty > 0 && (
+        <>
+          <dt>{t('table.info.dynamic')}</dt>
+          <dd className="num" title={t('create.dynamic.text')}>
+            {t('table.info.dynamic.value', { n: p.dynamicPenalty })}
+          </dd>
+        </>
+      )}
       {/* PROTOCOL §6.1: a hand of two players is strict at any table. */}
       {s.hand.state !== HandState.Idle && p.mode === TableMode.Resilient && (
         <>

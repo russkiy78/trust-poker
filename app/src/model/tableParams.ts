@@ -35,6 +35,25 @@ export interface TableForm {
   maxStrongBots: number;
   /** PROTOCOL §4.1: the table chat is on (CLIENT §4.4). */
   chat: boolean;
+  /**
+   * PROTOCOL §4.1, §8.12: the share of the pot in percent (`DYNAMIC_PENALTIES`; 0 = off) a player
+   * still in the pot answers for when it fails at a community card. Resilient tables of three or
+   * more seats only, with a bond of at least a quarter of the maximum buy-in (`dynamicBondMin`).
+   */
+  dynamicPenalty: number;
+}
+
+/** PROTOCOL §4.1: the values of `dynamicPenalty` (0 = off). */
+export const DYNAMIC_PENALTIES = [0, 50, 75, 100] as const;
+
+/** PROTOCOL §4.1: the least bond of a table with dynamic penalties, ⌈maxBuyIn / 4⌉. */
+export function dynamicBondMin(maxBuyIn: bigint): bigint {
+  return (maxBuyIn + 3n) / 4n;
+}
+
+/** Dynamic penalties are possible: a resilient table of three or more seats (PROTOCOL §4.1). */
+export function dynamicPenaltyAllowed(f: Pick<TableForm, 'mode' | 'maxSeats'>): boolean {
+  return f.mode === TableMode.Resilient && f.maxSeats > 2;
 }
 
 /** PROTOCOL §4.1: a table name has at most 20 characters and 80 bytes. */
@@ -77,10 +96,13 @@ export function defaultForm(bigBlind = 20n, maxSeats = 6): TableForm {
     maxMediumBots: 0,
     maxStrongBots: 0,
     chat: false,
+    dynamicPenalty: 0,
   };
 }
 
-export type FormErrors = Partial<Record<'blinds' | 'buyIn' | 'maxBuyIn' | 'bond' | 'penalties' | 'seats' | 'strikes' | 'sitOut' | 'name' | 'bots' | `timeout.${keyof Timeouts}`, string>>;
+export type FormErrors = Partial<
+  Record<'blinds' | 'buyIn' | 'maxBuyIn' | 'bond' | 'penalties' | 'seats' | 'strikes' | 'sitOut' | 'name' | 'bots' | 'dynamicPenalty' | `timeout.${keyof Timeouts}`, string>
+>;
 
 /** Error codes (i18n keys are chosen by the dialog); empty object = valid. */
 export function validateForm(f: TableForm): FormErrors {
@@ -101,6 +123,9 @@ export function validateForm(f: TableForm): FormErrors {
   if (!Number.isInteger(f.maxSitOutMinutes) || f.maxSitOutMinutes < 1) e.sitOut = 'positive';
   if (nameChars(f.name) > NAME_MAX_CHARS || new TextEncoder().encode(f.name).length > NAME_MAX_BYTES) e.name = 'long';
   if (!botLimitsFit(f.maxSeats, f.maxMediumBots, f.maxStrongBots)) e.bots = 'seats';
+  if (!(DYNAMIC_PENALTIES as readonly number[]).includes(f.dynamicPenalty)) e.dynamicPenalty = 'value';
+  else if (f.dynamicPenalty !== 0 && !dynamicPenaltyAllowed(f)) e.dynamicPenalty = 'resilient';
+  else if (f.dynamicPenalty !== 0 && !e.bond && f.bond < dynamicBondMin(f.maxBuyIn)) e.bond = 'dynamic';
   return e;
 }
 
@@ -125,5 +150,6 @@ export function toParams(f: TableForm, inviteSigner = ZERO_ADDRESS): TableParams
     maxStrongBots: f.maxStrongBots,
     chat: f.chat,
     name: f.name,
+    dynamicPenalty: dynamicPenaltyAllowed(f) ? f.dynamicPenalty : 0,
   };
 }

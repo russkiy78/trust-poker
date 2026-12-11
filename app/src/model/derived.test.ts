@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: UNLICENSED
 import { describe, expect, it } from 'vitest';
 import { huEvents } from '../mock/scenarios';
-import { HandOutcome, HandState, NONE, ObligationKind, RedealStep, Street } from './types';
+import { HandOutcome, HandState, NONE, ObligationKind, RedealStep, Street, TableMode } from './types';
 import { buildHistory, clockwiseFrom, deckSlot, netResult, penaltyShares, type PokerEvent } from './events';
 import { protocolStatus } from './status';
-import { defaultForm, toParams, validateForm } from './tableParams';
+import { defaultForm, dynamicBondMin, toParams, validateForm } from './tableParams';
 import { hand, obl, obls, player } from '../mock/build';
 import { cards } from './cards';
 
@@ -134,16 +134,16 @@ describe('protocol status (CLIENT §4 indicators)', () => {
       mine: true,
     });
   });
-  it('a new deck (PROTOCOL §9): every holder prepares its cards, the players left shuffle, every holder checks', () => {
+  it('a new deck (PROTOCOL §9): every holder prepares its cards, shuffles in turn and checks', () => {
     // Seat 0 folded before the failure and holds the new deck; seat 3 failed.
     const ps = [player(0, { folded: true }), player(1), player(2), player(3, { folded: true, holder: false, penalized: true })];
     const pr = hand({ state: HandState.Redeal, street: Street.Turn, deckGen: 1, redealStep: RedealStep.Reencrypt, players: ps });
     const reenc = obls([0, 1, 2], ObligationKind.Reencrypt, [1]);
     expect(protocolStatus({ hand: pr, obligations: reenc, mySeat: 0, work: null })).toMatchObject({ phase: 'redealPrepare', step: 1, of: 3, mine: true });
     expect(protocolStatus({ hand: pr, obligations: reenc, mySeat: 1, work: null })).toMatchObject({ phase: 'redealPrepare', mine: false });
-    // Two shufflers (1, 2): round 1 is seat 2's.
-    const sh = hand({ state: HandState.Redeal, street: Street.Turn, deckGen: 1, redealStep: RedealStep.Shuffle, redealRound: 1, players: ps });
-    expect(protocolStatus({ hand: sh, obligations: [obl(2, ObligationKind.RedealShuffle)], mySeat: 2, work: null })).toMatchObject({ phase: 'redeal', step: 2, of: 2, seat: 2, mine: true });
+    // Three holders (0, 1, 2), the folded seat 0 too: round 2 is seat 2's.
+    const sh = hand({ state: HandState.Redeal, street: Street.Turn, deckGen: 1, redealStep: RedealStep.Shuffle, redealRound: 2, players: ps });
+    expect(protocolStatus({ hand: sh, obligations: [obl(2, ObligationKind.RedealShuffle)], mySeat: 2, work: null })).toMatchObject({ phase: 'redeal', step: 3, of: 3, seat: 2, mine: true });
     expect(protocolStatus({ hand: sh, obligations: [obl(2, ObligationKind.RedealShuffle)], mySeat: 0, work: null })).toMatchObject({ phase: 'redeal', seat: 2, mine: false });
     const ck = hand({ state: HandState.Redeal, street: Street.Turn, deckGen: 1, redealStep: RedealStep.Open, passStart: 0, passEnd: 2, players: ps });
     const owed = [obl(0, ObligationKind.Open), obl(1, ObligationKind.Open, true), obl(2, ObligationKind.Open)];
@@ -189,5 +189,20 @@ describe('table parameters (PROTOCOL §4.1, §4.4)', () => {
     expect(validateForm({ ...f, penalties: { pre: 50n, deal: 40n, mid: 100n } })).toHaveProperty('penalties');
     expect(validateForm({ ...f, penalties: { pre: 0n, deal: 40n, mid: 100n } })).toHaveProperty('penalties');
     expect(validateForm({ ...f, maxSeats: 10 })).toHaveProperty('seats');
+  });
+  it('dynamic penalties: 0, 50, 75 or 100, resilient tables of three or more seats, a bond of a quarter of the maximum buy-in (§4.1)', () => {
+    const f = defaultForm(20n, 6); // maxBuyIn 4000: the bond must be at least 1000
+    expect(dynamicBondMin(f.maxBuyIn)).toBe(1000n);
+    expect(dynamicBondMin(4001n)).toBe(1001n);
+    expect(toParams(f).dynamicPenalty).toBe(0);
+    for (const a of [50, 75, 100]) {
+      expect(validateForm({ ...f, dynamicPenalty: a })).toEqual({ bond: 'dynamic' });
+      expect(validateForm({ ...f, dynamicPenalty: a, bond: 1000n })).toEqual({});
+      expect(toParams({ ...f, dynamicPenalty: a, bond: 1000n }).dynamicPenalty).toBe(a);
+    }
+    expect(validateForm({ ...f, dynamicPenalty: 25, bond: 1000n })).toHaveProperty('dynamicPenalty', 'value');
+    expect(validateForm({ ...f, dynamicPenalty: 50, bond: 1000n, mode: TableMode.Strict })).toHaveProperty('dynamicPenalty', 'resilient');
+    expect(validateForm({ ...f, dynamicPenalty: 50, bond: 1000n, maxSeats: 2 })).toHaveProperty('dynamicPenalty', 'resilient');
+    expect(toParams({ ...f, dynamicPenalty: 50, bond: 1000n, maxSeats: 2 }).dynamicPenalty).toBe(0);
   });
 });

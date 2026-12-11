@@ -54,6 +54,7 @@ export function tableInfoFromView(t: TableView, createdBlock = 0n): TableInfo {
     maxStrongBots: p.maxStrongBots,
     chat: p.chat,
     name: p.name,
+    dynamicPenalty: p.dynamicPenalty,
   };
 }
 

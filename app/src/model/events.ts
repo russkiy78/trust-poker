@@ -28,6 +28,11 @@ export type PokerEvent =
   /** PROTOCOL §6.11: the contender drawn to submit the last share of a community card. */
   | { type: 'Designated'; handId: bigint; seat: number }
   /**
+   * PROTOCOL §8.12: the amount frozen from a contender that failed at a community card, at the end
+   * of the hand: `forfeited` (a new deck replaced a card it withheld) or returned to the seat.
+   */
+  | { type: 'FrozenSettled'; handId: bigint; seat: number; amount: bigint; forfeited: boolean }
+  /**
    * PROTOCOL §8.11: in a resilient hand the offender `seat` is recovered: the others supply its
    * shares of the community cards in `cardMask` and the hand goes on with its deck.
    */
@@ -108,6 +113,8 @@ export interface HandRecord {
   shares: Record<number, bigint>;
   /** Penalties nobody could receive (every player penalized): sent to the treasury. */
   penaltiesForfeited: bigint;
+  /** PROTOCOL §8.12: amounts frozen in the hand, lost (`forfeited`) or returned at its end. */
+  frozen?: { seat: number; amount: bigint; forfeited: boolean }[];
   awards: { level: number; amount: bigint; winners: number[] }[];
   outcome: HandOutcome | null;
   /** Chips put in per seat (blinds and street totals). */
@@ -204,9 +211,12 @@ export function buildHistory(
       case 'OffenderPenalized':
         cur.penalties.push({ seat: e.seat, penalty: e.penalty, folded: e.folded });
         break;
+      case 'FrozenSettled':
+        (cur.frozen ??= []).push({ seat: e.seat, amount: e.amount, forfeited: e.forfeited });
+        break;
       case 'PotAwarded': {
         cur.awards.push({ level: e.level, amount: e.amount, winners: e.winners });
-        // An unwinnable pot is reported with no winners and goes to the treasury (PROTOCOL §10.4).
+        // An award without winners pays nobody (a hand nobody can win is voided, PROTOCOL §8.6).
         if (e.winners.length === 0) break;
         // Odd chips go one each to winners clockwise after the button (§10.2).
         const share = e.amount / BigInt(e.winners.length);
@@ -225,7 +235,7 @@ export function buildHistory(
         break;
       case 'HandEnded':
         cur.outcome = e.outcome;
-        // Cancelled and voided hands return every contribution and dead blind (§8.1, §8.8).
+        // Cancelled and voided hands return every contribution and dead blind (§8.1, §8.6, §8.8).
         if (e.outcome === HandOutcome.Settled || e.outcome === HandOutcome.SplitSettled) {
           for (let s = 0; s < 4; s++) flushStreet(cur, s);
           for (const b of cur.blinds) if (b.dead) cur.contributions[b.seat] = (cur.contributions[b.seat] ?? 0n) + b.dead;

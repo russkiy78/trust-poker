@@ -279,12 +279,24 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
     return h ? t(`hand.${h.category}` as MsgKey) : '';
   };
 
-  if (r.outcome === HandOutcome.CancelledPreDeal || r.outcome === HandOutcome.ProtocolFault) {
+  // Hands that return every bet (PROTOCOL §8.1, §8.6, §8.8): the penalties stand.
+  // PROTOCOL §8.12: amounts frozen at a table with a pot penalty, lost or returned.
+  const frozenLines = (r.frozen ?? []).map((f, i) => (
+    <div key={`frozen${i}`} className="banner__line">
+      <span>
+        {t('common.seat', { n: f.seat + 1 })} · {who(f.seat)}
+      </span>
+      <span>{t(f.forfeited ? 'table.result.frozenLost' : 'table.result.frozenReturned', { amount: fmt.amount(f.amount, bb) })}</span>
+    </div>
+  ));
+
+  if (r.outcome === HandOutcome.CancelledPreDeal || r.outcome === HandOutcome.ProtocolFault || r.outcome === HandOutcome.Voided) {
     const cancelled = r.outcome === HandOutcome.CancelledPreDeal;
+    const text = cancelled ? 'table.result.cancelled.text' : r.outcome === HandOutcome.Voided ? 'table.result.voided.text' : 'table.result.fault.text';
     return (
       <div className="banner banner--warn" role="status">
         <div className="banner__title">{t(cancelled ? 'table.result.cancelled' : 'table.result.fault')}</div>
-        <div className="banner__sub">{t(cancelled ? 'table.result.cancelled.text' : 'table.result.fault.text')}</div>
+        <div className="banner__sub">{t(text)}</div>
         {r.penalties.length > 0 && (
           <div className="banner__lines">
             {r.penalties.map((p, i) => (
@@ -303,6 +315,7 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
                 <span>{t('table.result.share', { amount: fmt.amount(p.amount, s.table.params.bigBlind) })}</span>
               </div>
             ))}
+            {frozenLines}
           </div>
         )}
       </div>
@@ -333,6 +346,7 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
       <div className="banner__title">{title}</div>
       {sub && <div className="banner__sub">{sub}</div>}
       {myShare > 0n && <div className="banner__sub">{t('table.result.yourShare', { amount: fmt.amount(myShare, bb) })}</div>}
+      {frozenLines.length > 0 && <div className="banner__lines">{frozenLines}</div>}
       {r.awards.length > 1 && (
         <div className="banner__lines">
           {r.awards.map((a, i) => (

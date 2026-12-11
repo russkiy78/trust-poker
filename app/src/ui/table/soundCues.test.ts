@@ -119,7 +119,7 @@ describe('table sounds', () => {
     expect(cues(idle, at(idleHand(1n), { result: result(1n, [ME, OPP]) }))).toEqual(['win']);
     // the seat in that hand decides, not the current one
     expect(cues(idle, at(idleHand(1n), { result: result(1n, [ME], null) }))).toEqual(['pot']);
-    // an unwinnable pot goes to the treasury (no winners); a cancelled hand awards nothing
+    // an award without winners pays nobody; a cancelled hand awards nothing
     expect(cues(idle, at(idleHand(1n), { result: result(1n, []) }))).toEqual([]);
     // hidden and shown again
     const tr = new TableSoundTracker();
