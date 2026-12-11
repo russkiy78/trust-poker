@@ -1,6 +1,6 @@
 # Trust Poker — Protocol Specification v2.3
 
-Status: version 2.3. The contracts in `contracts/src/` implement version 2.2. Changes between versions: §16.
+Status: version 2.3, implemented by the contracts in `contracts/src/`. Changes between versions: §16.
 Scope: contracts and proofs. Clients are covered only where interoperability depends on them (proof formats, key derivation, escrow encryption).
 Problem: mental poker, a fair deal without a trusted dealer (Shamir, Rivest, Adleman, *Mental Poker*, 1981; `docs/references/`).
 Threat model: `docs/THREAT_MODEL.md`.

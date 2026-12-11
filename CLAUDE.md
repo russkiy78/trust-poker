@@ -31,7 +31,7 @@ Details: `Makefile`, `client/core/README.md`.
 ## Rules
 
 - **Language:** all files (docs, comments, commit messages) in English. Only the app's UI translations (`app/src/i18n/`) and test data are in other languages.
-- **No privileged roles:** no owner, admin, setters of dependencies, proxies, `selfdestruct`, or functions that let an external address change chips. Dependencies are constructor immutables. The bank's treasury (protocol §10.4) is not a role: an immutable, public address that only receives penalties and unwinnable pots and has no function other addresses lack.
+- **No privileged roles:** no owner, admin, setters of dependencies, proxies, `selfdestruct`, or functions that let an external address change chips. Dependencies are constructor immutables. The bank's treasury (protocol §10.4) is not a role: an immutable, public address that only receives unreceivable penalties and lost frozen amounts and has no function other addresses lack.
 - **Every state change** is either the caller's own obligation, the caller's own seat, or a permissionless trigger whose effect depends only on state (`docs/ARCHITECTURE.md` §7).
 - **Deadlines** are armed only by the contract on state transitions (protocol §13 inv. 3).
 - **Tests:** scenario tests carry the protocol §15 ID in the name (`test_D3_...`). Every bug fix gets a regression test. Keep `forge snapshot` up to date.

@@ -128,7 +128,7 @@ else
     [[ "${DEPLOYER_PRIVATE_KEY:-}" =~ ^(0x)?[0-9a-fA-F]{64}$ ]] || die "DEPLOYER_PRIVATE_KEY missing or malformed in $ENV_FILE"
     [[ "${DEPLOYER_ADDRESS:-}" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "DEPLOYER_ADDRESS missing or malformed in $ENV_FILE"
     [[ "$DEPLOYER_PRIVATE_KEY" == 0x* ]] || DEPLOYER_PRIVATE_KEY="0x$DEPLOYER_PRIVATE_KEY"
-    # Receiver of penalties and unwinnable pots, immutable in the bank and public (protocol §10.4).
+    # Receiver of unreceivable penalties and lost frozen amounts, immutable in the bank and public (protocol §10.4).
     [[ "${TREASURY_ADDRESS:-}" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "TREASURY_ADDRESS missing or malformed in $ENV_FILE (the address that receives penalties; not the deployer)"
     [ "${TREASURY_ADDRESS,,}" != "${DEPLOYER_ADDRESS,,}" ] || die "TREASURY_ADDRESS must not be the deployer"
     export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS TREASURY_ADDRESS

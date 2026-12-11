@@ -21,7 +21,7 @@ Adding a network: write `networks/<id>.json` from the official sources (every fa
 
 ## A2. What is deployed
 
-`contracts/script/DeployNetwork.s.sol` deploys exactly the contract set of the local `Deploy.s.sol` (both use `DeployBase.sol`). It refuses a chain id other than the profile's and a profile that is not a test network, takes the deployer key from `DEPLOYER_PRIVATE_KEY` and the treasury from `TREASURY_ADDRESS` in the environment, and the dollar token from the profile. The treasury receives only a penalty nobody can receive and a pot nobody can win (PROTOCOL §10.4); it is immutable and public and must not be the deployer. There is nothing to configure after deployment: no owner, no setters, every dependency (the token included) is a constructor immutable.
+`contracts/script/DeployNetwork.s.sol` deploys exactly the contract set of the local `Deploy.s.sol` (both use `DeployBase.sol`). It refuses a chain id other than the profile's and a profile that is not a test network, takes the deployer key from `DEPLOYER_PRIVATE_KEY` and the treasury from `TREASURY_ADDRESS` in the environment, and the dollar token from the profile. The treasury receives only a penalty nobody can receive and a frozen amount that must reach no player (PROTOCOL §10.4); it is immutable and public and must not be the deployer. There is nothing to configure after deployment: no owner, no setters, every dependency (the token included) is a constructor immutable.
 
 14 transactions, in this order; gas as deployed on Plasma Testnet (`contracts/deployments/plasma-testnet.json`):
 

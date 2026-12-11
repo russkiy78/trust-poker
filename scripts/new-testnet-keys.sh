@@ -43,7 +43,7 @@ chmod 600 "$FILE"
 
 echo "Addresses on $NETWORK_NAME (chain id $NETWORK_CHAIN_ID):"
 gen DEPLOYER
-# Receives penalties and unwinnable pots (PROTOCOL §10.4). Testnet only: for anything of value
+# Receives unreceivable penalties and lost frozen amounts (PROTOCOL §10.4). Testnet only: for anything of value
 # replace TREASURY_ADDRESS with a wallet whose key never touches this machine.
 gen TREASURY
 for i in $(seq 1 "$PLAYERS"); do gen "PLAYER$i"; done

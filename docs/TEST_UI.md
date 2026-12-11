@@ -2,7 +2,7 @@
 
 Purpose: a minimal browser interface for **manual testing** of the protocol on one computer. One person opens several browser tabs, each tab acts as a different player, and plays real hands against the contracts.
 
-This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.2. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
+This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.3. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
 
 ---
 
@@ -66,7 +66,7 @@ Two screens. Plain layout: text, tables, buttons.
 
 ### 4.2 Table
 
-Header: table id, parameters with the table's mode, `handId` with the hand's mode (a hand of two players is strict at any table), current state, deadline countdown, current identity. During a share state with phases: the phase (A: releases, recovery shares and every other share, B: the contenders or the designated contender) and the designated contender once drawn (PROTOCOL §6.11); during a recovery the recovered seat (PROTOCOL §8.11). In `Redeal` (a new deck after a community failure, PROTOCOL §9): the deck generation and the step, with the number of holders (folded ones too) in the re-encryption, the shuffling round out of the shufflers (the holders still in the pot), or the candidates of the current pass.
+Header: table id, parameters with the table's mode, `handId` with the hand's mode (a hand of two players is strict at any table), current state, deadline countdown, current identity. During a share state with phases: the phase (A: the folded holders' releases and recovery shares; B: the contenders, with the open tier, PROTOCOL §6, §6.11) and the designated contender once drawn, until a transaction fixes the draw marked "not fixed yet"; during a recovery the recovered seat (PROTOCOL §8.11). In `Redeal` (a new deck after a community failure, PROTOCOL §9): the deck generation and the step, with the number of holders (folded ones too) in the re-encryption, the shuffling round out of the holders (every holder shuffles), or the candidates of the current pass.
 
 | Block | Contents |
 |---|---|
@@ -90,7 +90,7 @@ Per tab, in the table header. They decide how much the tab does on its own.
 
 | Switch | Default | Effect when on |
 |---|---|---|
-| **Auto protocol** | on | The tab fulfils its own non-betting obligations as soon as they appear: key (with its escrow in a resilient hand), shuffle, hole shares (in a resilient hand only after every escrow addressed to the seat is checked), street shares, release, runout shares, recovery shares, a complaint about a wrong escrow share addressed to the seat, and for a new deck its hole re-encryption, its shuffle round (players still in the pot only), blinds and openings, also after the tab's player folded. Blinds go out in parts of at most 32 pairs (candidates × targets) per transaction, openings for the whole pass in one; while the designated contender of a reveal is not drawn yet, contender shares wait one block. A manual fold carries release shares (§6.5 of the protocol) when this switch is on |
+| **Auto protocol** | on | The tab fulfils its own non-betting obligations as soon as they appear: keys (in a resilient hand also the board key with its escrow), shuffle, hole shares (in a resilient hand with the community cards' hand-key parts, and only after every escrow addressed to the seat is checked), street shares, release, runout shares, recovery shares, its late shares when it is the recovered seat and back online, a complaint about a wrong escrow share addressed to the seat, `designate` when the draw is not fixed and the tab has nothing to send, and for a new deck its hole re-encryption, its shuffle round, blinds and openings, also after the tab's player folded. Blinds go out in parts of at most 32 pairs (candidates × targets) per transaction, openings for the whole pass in one; while the designated contender of a reveal is not drawn yet, contender shares wait one block. A manual fold carries release shares (§6.5 of the protocol) when this switch is on |
 | **Auto reveal at showdown** | on | Sends `revealHole` at `Showdown` (off: the player chooses Reveal or Muck) |
 | **Auto start** | off | Calls `startHand` when the table is `Idle` with two ready seats, the tab's own among them |
 | **Auto settle** | on | Calls `settle()` when the hand is in `Settle` |
@@ -110,7 +110,7 @@ Collapsible, on the table screen.
 |---|---|
 | Advance time | Buttons +30 s, +60 s, +120 s: `evm_increaseTime` and `evm_mine`. Shown only on chain id 31337 |
 | Raw state | JSON dump of the table snapshot and the hand snapshot |
-| My secrets | Owner and signer, the master secret's prefix, the seat key's public key, the hand public key and whether it matches the on-chain `pk`, the status of the input deck of the seat's shuffle round; in a resilient hand the escrow shares addressed to the seat, per dealer: verified or wrong, and whether the escrow's hash matches the hand view |
+| My secrets | Owner and signer, the master secret's prefix, the seat key's public key, the hand and board public keys (the board key in a resilient hand) and whether the hand key matches the on-chain `pk`, the status of the input deck of the seat's shuffle round; in a resilient hand the escrow shares addressed to the seat, per dealer: verified or wrong, and whether the escrow's hash matches the hand view |
 | Proof timings | Time of each prover job made in this tab (`shufflePrep`, `shuffle`, `shares`, `escrow`, `reencrypt`, `blinds`, `openings`) and a shuffle benchmark with a proof check |
 | Reload private state | Drops all in-memory state and rebuilds it from the chain and the master secret |
 
@@ -182,7 +182,7 @@ New tables are resilient unless the form says Strict. Rows 11 and 16–20 test t
 | 16 | UI-4 | Strict table, three tabs; an active player goes Offline at the flop reveal; timeout; the two others make a new deck (both re-encrypt their hole cards, two shuffle rounds, one pass of blinds and openings), the flop comes from it, the hand completes | R1 |
 | 17 | UI-4 | Four tabs at a flop reveal: the header names the designated contender, which sends its shares last | L1 |
 | 18 | UI-4 | Strict table, three all-in players at the runout; one goes Offline; new deck among the two others; the board completes and the best hand wins | R7 |
-| 19 | UI-4 | Strict table, four tabs; one player folds preflop and stays online; an active player goes Offline at the flop reveal; timeout. The folded tab holds the new deck: it re-encrypts its hole cards with the two players left, does not shuffle (two shuffle rounds), blinds and opens, then sends its release of the new flop in phase A and owes nothing after that; its hole cards are never revealed; the hand completes and the penalty is shared among the three others | R12 |
+| 19 | UI-4 | Strict table, four tabs; one player folds preflop and stays online; an active player goes Offline at the flop reveal; timeout. The folded tab holds the new deck: it re-encrypts its hole cards with the two players left, shuffles in its turn (three shuffle rounds), blinds and opens, then sends its release of the new flop in phase A and owes nothing after that; its hole cards are never revealed; the hand completes and the penalty is shared among the three others | R12 |
 | 20 | UI-4 | As 19, but the folded tab goes Offline once the new deck starts; timeout in the re-encryption step: it is penalized and stays folded, and the two players left start another new deck at once, without it | R13 |
 | 21 | UI-5 | Resilient table, three tabs; a player folds by timeout and goes Offline before the flop; timeout: it is penalized, the two others send their recovery shares with their flop shares, the flop opens from the first deck, turn and river need no further step of the offline seat; no new deck | V1 |
 | 22 | UI-5 | Resilient table, three tabs; an active player goes Offline at the flop reveal; timeout: folded, penalized, its shares recovered; the hand goes on heads-up with the same deck | V2 |
