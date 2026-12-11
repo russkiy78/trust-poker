@@ -189,24 +189,24 @@ contract VerifiersTest is Test {
         Point[104] memory X = _deck(".decks[1]");
         Point[104] memory Y = _deck(".decks[2]");
         bytes memory proof = vm.parseJsonBytes(shuffleJson, ".proofs[1]");
-        for (uint256 i; i < 9; ++i) {
+        for (uint256 i; i < 8; ++i) {
             bytes memory bad = bytes.concat(proof);
             bad[128 * i + 127] ^= 0x01;
             assertFalse(_shuffleOk(ctx, J, X, Y, bad), "point bit");
         }
-        for (uint256 i; i < 160; ++i) {
+        for (uint256 i; i < 158; ++i) {
             bytes memory bad = bytes.concat(proof);
-            bad[1152 + 32 * i + 31] ^= 0x01;
+            bad[1024 + 32 * i + 31] ^= 0x01;
             assertFalse(_shuffleOk(ctx, J, X, Y, bad), "scalar bit");
         }
         bytes memory nc = bytes.concat(proof);
         uint256 s;
         assembly ("memory-safe") {
-            s := mload(add(nc, add(32, 1152)))
+            s := mload(add(nc, add(32, 1024)))
         }
         s += R;
         assembly ("memory-safe") {
-            mstore(add(nc, add(32, 1152)), s)
+            mstore(add(nc, add(32, 1024)), s)
         }
         assertFalse(_shuffleOk(ctx, J, X, Y, nc), "non-canonical scalar");
     }

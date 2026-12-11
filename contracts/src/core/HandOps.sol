@@ -177,7 +177,12 @@ library HandOps {
         uint16 b = bit(i);
         uint256 n = h.n;
         HandState s = h.state;
-        if (s == HandState.DealHole) return holesMask(n) & ~holeMask(n, i);
+        if (s == HandState.DealHole) {
+            // The other players' hole cards; in a resilient hand also the hand-key parts of the
+            // community cards (section 6.4).
+            uint32 holes = holesMask(n) & ~holeMask(n, i);
+            return h.resilient ? holes | communityMask(n) : holes;
+        }
         if (h.offenderMask & b != 0) return 0;
         bool folded = h.foldedMask & b != 0;
         if (s == HandState.Showdown || (s == HandState.Runout && h.runoutHands)) {
@@ -249,7 +254,7 @@ library HandOps {
         }
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.RecoveryStarted(tableId, t.handId, h.roster[i], recoveryCards(t));
-        _openFirst(t);
+        _openFrom(t, TIER_A);
         _armShare(t, tableId);
     }
 
@@ -258,9 +263,52 @@ library HandOps {
         return all(h.n) & ~h.foldedMask;
     }
 
-    // ------------------------------------------------------------------ phases (sections 6, 6.11)
+    // ------------------------------------------------------------------ liability (section 8.12)
 
-    /// @notice `Reveal`, `Runout` and `Showdown` run their obligations in two phases.
+    /// @notice The pot: every contribution and dead small blind of the hand (section 10.2).
+    function pot(Table storage t) internal view returns (uint256 p) {
+        Hand storage h = t.hand;
+        uint256 n = h.n;
+        for (uint256 i; i < n; ++i) {
+            p += h.contribution[i];
+        }
+        p += count(h.posters) * uint256(t.params.smallBlind);
+    }
+
+    /// @notice `L = max(P_mid, ⌈α·pot/100⌉)` (section 8.12); 0 at a table without dynamic penalties.
+    function liability(Table storage t) internal view returns (uint256 l) {
+        uint256 alpha = t.params.dynamicPenalty;
+        if (alpha == 0) return 0;
+        l = (alpha * pot(t) + 99) / 100;
+        uint256 pMid = t.params.penalties.mid;
+        if (l < pMid) l = pMid;
+    }
+
+    /// @notice Cover of roster index `i` for liability `l > 0` (section 6.11): how many quarters of
+    ///         `l` its bond and stack pay, at most 4.
+    function cover(Table storage t, uint256 i, uint256 l) internal view returns (uint8) {
+        Seat storage seat = t.seats[t.hand.roster[i]];
+        uint256 q = 4 * (uint256(seat.bond) + seat.stack) / l;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return q >= 4 ? 4 : uint8(q);
+    }
+
+    // ------------------------------------------------------------------ phases and tiers (sections 6, 6.8, 6.11)
+
+    /// @dev Phase A: the folded holders' obligations.
+    uint8 internal constant TIER_A = 0;
+    /// @dev Phase B. `TIER_OPENER`: the opener's step of `Showdown`. `TIER_COVER + c`: the contenders
+    ///      of cover `c` (0 .. 4) at a table with dynamic penalties while a contender is designated.
+    ///      `TIER_ALL`: every contender but the designated one otherwise (every contender when nobody
+    ///      is designated; the others' step of `Showdown`). `TIER_LAST`: the designated contender
+    ///      alone. Before the draw the candidates belong to their cover's tier (`TIER_ALL` without
+    ///      dynamic penalties); the draw takes the designated one out of it (`resolveDesignation`).
+    uint8 internal constant TIER_OPENER = 1;
+    uint8 internal constant TIER_COVER = 1;
+    uint8 internal constant TIER_ALL = 5;
+    uint8 internal constant TIER_LAST = 6;
+
+    /// @notice `Reveal`, `Runout` and `Showdown` run their obligations in phases and tiers.
     function phased(Hand storage h) internal view returns (bool) {
         HandState s = h.state;
         return s == HandState.Reveal || s == HandState.Runout || s == HandState.Showdown;
@@ -272,28 +320,43 @@ library HandOps {
         return s == HandState.Reveal || (s == HandState.Runout && !h.runoutHands);
     }
 
-    /// @notice Roster indices whose obligations belong to the current phase: everyone outside the
-    ///         phased states. With a designated contender (section 6.11) phase A is everyone but
-    ///         it (everyone while it is not drawn yet) and phase B is it alone; otherwise phase A is
-    ///         the folded seats and phase B the contenders (section 6, phases).
-    function phaseScope(Hand storage h) internal view returns (uint16) {
-        uint16 everyone = all(h.n);
-        if (!phased(h)) return everyone;
-        if (h.designate) {
-            uint8 d = h.designated;
-            if (h.contenderPhase) return d == NONE ? 0 : bit(d);
-            return d == NONE ? everyone : everyone & ~bit(d);
-        }
-        uint16 c = contenders(h);
-        return h.contenderPhase ? c : everyone & ~c;
+    /// @notice The liability that orders the tiers: `liability(t)` while a contender is designated,
+    ///         0 otherwise (no tiers by cover).
+    function tierLiability(Table storage t) internal view returns (uint256) {
+        return t.hand.designate ? liability(t) : 0;
     }
 
-    /// @notice Sets the obligations of the current phase: every seat of the phase scope with a
+    /// @notice The phase or tier of roster index `i`'s obligations in the current phased state, with
+    ///         `l = tierLiability(t)`: folded seats in phase A, contenders as `TIER_*` says.
+    function tierOf(Table storage t, uint256 i, uint256 l) internal view returns (uint8) {
+        Hand storage h = t.hand;
+        if (h.foldedMask & bit(i) != 0) return TIER_A;
+        if (h.state == HandState.Showdown) return i == h.opener ? TIER_OPENER : TIER_ALL;
+        if (!h.designate) return TIER_ALL;
+        if (i == h.designated) return TIER_LAST;
+        if (l == 0) return TIER_ALL;
+        return TIER_COVER + cover(t, i, l);
+    }
+
+    /// @notice Roster indices whose obligations belong to the open phase or tier: everyone outside
+    ///         the phased states.
+    function phaseScope(Table storage t) internal view returns (uint16 scope) {
+        Hand storage h = t.hand;
+        uint256 n = h.n;
+        if (!phased(h)) return all(n);
+        uint8 tier = h.tier;
+        uint256 l = tier == TIER_A ? 0 : tierLiability(t);
+        for (uint256 i; i < n; ++i) {
+            if (tierOf(t, i, l) == tier) scope |= bit(i);
+        }
+    }
+
+    /// @notice Sets the obligations of the open phase or tier: every seat of its scope with a
     ///         non-empty owed set, and, while a recovery runs (section 8.11), every helper of the
     ///         scope that still lacks recovery shares. Returns both kinds together.
     function _openPhase(Table storage t) private returns (uint16) {
         Hand storage h = t.hand;
-        uint16 scope = phaseScope(h);
+        uint16 scope = phaseScope(t);
         uint256 n = h.n;
         uint16 own;
         uint16 rec;
@@ -312,24 +375,54 @@ library HandOps {
         return own | rec;
     }
 
-    /// @notice Opens the obligations of the current share state from phase A; if phase A owes
-    ///         nothing, phase B at once.
-    function _openFirst(Table storage t) private {
+    /// @notice Opens the first phase or tier from `from` on in which a seat owes something (an empty
+    ///         one is skipped, section 6). Returns false if none is left: the state is complete.
+    ///         Outside the phased states the state's single set of obligations opens.
+    function _openFrom(Table storage t, uint8 from) private returns (bool) {
         Hand storage h = t.hand;
-        h.contenderPhase = false;
-        if (_openPhase(t) == 0 && phased(h)) {
-            h.contenderPhase = true;
-            _openPhase(t);
+        if (!phased(h)) {
+            h.tier = TIER_A;
+            return _openPhase(t) != 0;
+        }
+        // Tiers no seat can belong to (`tierOf`) are skipped: the cover tiers need a liability, the
+        // opener's tier is `Showdown`'s, the last tier needs a designated contender.
+        bool showdown = h.state == HandState.Showdown;
+        bool covers = !showdown && tierLiability(t) != 0;
+        for (uint8 k = from; k <= TIER_LAST; ++k) {
+            if (k > TIER_A && k < TIER_ALL && !covers && !(showdown && k == TIER_OPENER)) continue;
+            if (k == TIER_LAST && !h.designate) continue;
+            h.tier = k;
+            if (_openPhase(t) != 0) return true;
+        }
+        return false;
+    }
+
+    /// @notice The candidates of the draw (section 6.11): every contender, or at a table with dynamic
+    ///         penalties the contenders with the highest cover.
+    function candidates(Table storage t) internal view returns (uint16 top) {
+        uint16 c = contenders(t.hand);
+        uint256 l = liability(t);
+        if (l == 0) return c;
+        uint8 best;
+        for (uint256 i; c >> i != 0; ++i) {
+            if ((c >> i) & 1 == 0) continue;
+            uint8 cv = cover(t, i, l);
+            if (top == 0 || cv > best) {
+                best = cv;
+                top = bit(i);
+            } else if (cv == best) {
+                top |= bit(i);
+            }
         }
     }
 
     /// @notice The designated contender of the current phases (section 6.11) as drawn now:
     ///         number `keccak256(abi.encode(blockhash(b), tableId, handId, deckGen, state, street))
-    ///         mod c` among the `c` contenders in roster order; `blockhash` is 0 once unavailable.
+    ///         mod c` among the `c` candidates in roster order; `blockhash` is 0 once unavailable.
     ///         Only after block `b`.
     function drawDesignated(Table storage t, uint256 tableId) internal view returns (uint8) {
         Hand storage h = t.hand;
-        uint16 c = contenders(h);
+        uint16 c = candidates(t);
         // The block hash is the draw's specified source (§6.11; its limits: docs/THREAT_MODEL.md).
         // forge-lint: disable-next-line(weak-prng)
         uint256 seed = uint256(
@@ -339,15 +432,16 @@ library HandOps {
     }
 
     /// @notice Fixes the designated contender if the current phases have one and it is not drawn
-    ///         yet (section 6.11): records and announces it and takes its obligation out of phase
-    ///         A. Reverts `DesignationPending` in block `b` itself.
+    ///         yet (section 6.11): records and announces it and takes its obligation out of the
+    ///         open tier (before the draw the candidates belong to their cover's tier). Reverts
+    ///         `DesignationPending` in block `b` itself.
     function resolveDesignation(Table storage t, uint256 tableId) internal {
         Hand storage h = t.hand;
         if (!h.designate || h.designated != NONE) return;
         if (block.number <= h.phaseBlock) revert ITrustPoker.DesignationPending();
         uint8 d = drawDesignated(t, tableId);
         h.designated = d;
-        if (!h.contenderPhase) {
+        if (h.tier != TIER_LAST) {
             uint16 keep = ~bit(d);
             h.obligedMask &= keep;
             h.pendingMask &= keep;
@@ -373,8 +467,9 @@ library HandOps {
 
     /// @notice Enters `DealHole`, `Reveal`, `Runout` or `Showdown` (state and street already
     ///         chosen by the caller through `s`): community cards with three or more contenders get
-    ///         a designated contender drawn from this block (section 6.11); obligations are every
-    ///         seat of the first open phase with a non-empty owed set; the deadline is armed.
+    ///         a designated contender drawn from this block (section 6.11); `Showdown` gets its opener
+    ///         (section 6.8); obligations are every seat of the first phase or tier with a non-empty
+    ///         owed set; the deadline is armed.
     function enterShareState(Table storage t, uint256 tableId, HandState s) internal {
         Hand storage h = t.hand;
         h.state = s;
@@ -383,8 +478,22 @@ library HandOps {
         h.designated = NONE;
         // forge-lint: disable-next-line(unsafe-typecast)
         h.phaseBlock = uint64(block.number);
-        _openFirst(t);
+        if (s == HandState.Showdown && h.opener == NONE) h.opener = _firstContenderAfterButton(h);
+        _openFrom(t, TIER_A);
         _armShare(t, tableId);
+    }
+
+    /// @notice Roster index of the first non-folded player clockwise after `buttonSeat`.
+    function _firstContenderAfterButton(Hand storage h) private view returns (uint8) {
+        uint256 n = h.n;
+        uint256 start = _firstAfterSeat(h, h.buttonSeat);
+        uint16 c = contenders(h);
+        for (uint256 k; k < n; ++k) {
+            uint256 i = (start + k) % n;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (c & bit(i) != 0) return uint8(i);
+        }
+        return NONE;
     }
 
     /// @notice Arms a share-state deadline (section 4.4).
@@ -396,20 +505,13 @@ library HandOps {
         );
     }
 
-    /// @notice Phase A of the current state is complete: phase B opens with its own deadline.
-    function _openContenderPhase(Table storage t, uint256 tableId) private {
-        t.hand.contenderPhase = true;
-        _openPhase(t);
-        _armShare(t, tableId);
-    }
-
     /// @notice Enters `Settle`; `settle()` may then be called by anyone. No deadline.
     function enterSettle(Table storage t, uint256 tableId, SettleKind kind) internal {
         Hand storage h = t.hand;
         h.state = HandState.Settle;
         h.settleKind = kind;
         h.toAct = NONE;
-        h.contenderPhase = false;
+        h.tier = TIER_A;
         h.designate = false;
         h.obligedMask = 0;
         h.pendingMask = 0;
@@ -470,8 +572,9 @@ library HandOps {
         Hand storage h = t.hand;
         h.state = HandState.Bet;
         h.street = s;
-        h.contenderPhase = false;
+        h.tier = TIER_A;
         h.designate = false;
+        h.opener = NONE;
         h.obligedMask = 0;
         h.pendingMask = 0;
         h.recObligedMask = 0;
@@ -536,6 +639,8 @@ library HandOps {
             else if (need != stack) revert ITrustPoker.RaiseTooSmall();
             h.currentBet = raiseTo;
             _pay(t, i, need);
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (h.street == Street.River) h.opener = uint8(i); // the opener of the showdown (6.8)
             // A higher bet (full or short raise) makes every other active player act again.
             h.toActMask = _activeMask(h);
         }
@@ -556,8 +661,7 @@ library HandOps {
     function advance(Table storage t, uint256 tableId) internal {
         Hand storage h = t.hand;
         // Bounded: the longest chains are DealHole -> Bet -> Runout (board) -> Runout (hands) and
-        // Reveal (phase A -> phase B) -> Bet -> Reveal/Runout/Showdown/Settle; a phase B that owes
-        // nothing costs one more round.
+        // Reveal -> Bet -> Reveal/Runout/Showdown/Settle; a state that owes nothing costs one round.
         for (uint256 guard; guard < 8; ++guard) {
             HandState s = h.state;
             bool open = (h.pendingMask | h.recPendingMask) != 0;
@@ -566,10 +670,12 @@ library HandOps {
                 _enterBet(t, Street.Preflop);
             } else if (s == HandState.Reveal || s == HandState.Runout || s == HandState.Showdown) {
                 if (open) return;
-                if (!h.contenderPhase) {
-                    // Phase A done: the contenders' phase follows (section 6.6).
-                    _openContenderPhase(t, tableId);
-                } else if (s == HandState.Reveal) {
+                if (_openFrom(t, h.tier + 1)) {
+                    // The next phase or tier opens with its own deadline (sections 6, 6.11).
+                    _armShare(t, tableId);
+                    return;
+                }
+                if (s == HandState.Reveal) {
                     _enterBet(t, h.street);
                 } else if (s == HandState.Runout && !h.runoutHands) {
                     // Step 1 done: the board is complete, the hands follow with a new deadline.

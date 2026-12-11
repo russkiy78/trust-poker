@@ -143,6 +143,9 @@ library HandLib {
         h.allInMask = 0;
         h.releasedMask = 0;
         h.offenderMask = 0;
+        h.struckMask = 0;
+        h.frozenMask = 0;
+        h.forfeitMask = 0;
         h.toActMask = 0;
         h.holders = everyone;
         // Section 6.1: a resilient table escrows the keys of a hand of three or more.
@@ -151,9 +154,10 @@ library HandLib {
         h.recObligedMask = 0;
         h.recPendingMask = 0;
         h.runoutHands = false;
-        h.contenderPhase = false;
+        h.tier = HandOps.TIER_A;
         h.deckGen = 0;
         h.designate = false;
+        h.opener = NONE;
         h.redeal.step = RedealStep.None;
         // The deck chain starts at D0 (section 6.1); written here rather than with the last
         // key, where a table's first hand would pay for the fresh slot.
@@ -303,6 +307,16 @@ library HandLib {
         }
     }
 
+    // ------------------------------------------------------------------ designation (section 6.11)
+
+    /// @notice Anyone, in a later block than the one that opened the current phases: fixes a
+    ///         pending draw and does nothing else (no deadline moves). Reverts `DesignationPending`
+    ///         in that block; without a pending draw it changes nothing. The open tier keeps an
+    ///         obligation: before the draw every contender of it that submitted fixed the draw first.
+    function designate(Table storage t, uint256 tableId) external {
+        HandOps.resolveDesignation(t, tableId);
+    }
+
     // ------------------------------------------------------------------ timeout (section 8)
 
     /// @notice Anyone, after the deadline. The effect depends only on the state.
@@ -332,20 +346,22 @@ library HandLib {
     }
 
     /// @notice Timeout in `Reveal`, `Runout`, `Showdown` or `Redeal` (sections 8.4 to 8.7, 8.10,
-    ///         9.4). Every seat with an open obligation of the current phase or step (its own shares
-    ///         or its recovery shares) failed. In a community state and in `Redeal` each is an
-    ///         offender and folds (section 8.6); the only offender of a resilient hand's first
-    ///         failure is recovered (section 8.10), otherwise a new deck follows. In a hole state each
-    ///         mucks by force (section 8.5).
+    ///         8.12, 9.4). Every seat with an open obligation of the current phase, tier or step (its
+    ///         own shares or its recovery shares) failed. In a community state and in `Redeal` each is
+    ///         an offender and folds (section 8.6); at a table with dynamic penalties a failing
+    ///         contender at a community card with three or more contenders also has an amount frozen
+    ///         (section 8.12); the only offender of a resilient hand's first failure is recovered
+    ///         (section 8.10), otherwise a new deck follows. In a hole state each mucks by force
+    ///         with a strike (sections 8.5, 8.9).
     function _shareTimeout(Table storage t, Deps memory deps, uint256 tableId) private {
         Hand storage h = t.hand;
         // A designated contender not drawn yet is drawn now (section 6.11): the deadline lies after
-        // block `b`. Its obligation then belongs to phase B, so it did not fail in phase A.
+        // block `b`. Its obligation then belongs to the last tier, so it did not fail in this one.
         HandOps.resolveDesignation(t, tableId);
         uint16 failed = h.pendingMask | h.recPendingMask;
         if (failed == 0) {
-            // Unreachable: before the draw every contender's obligation is open, so phase A keeps
-            // at least two. Should phase A have completed by the draw, phase B opens.
+            // The draw left the open tier with nothing owed (it held only the designated contender):
+            // the next tier opens.
             HandOps.advance(t, tableId);
             return;
         }
@@ -358,12 +374,20 @@ library HandLib {
             // deck (a community state with no offender yet is on it).
             bool recover = h.resilient && h.offenderMask == 0 && h.state != HandState.Redeal
                 && HandOps.count(failed) == 1;
+            // Section 8.12: a contender failing at a community card with three or more contenders
+            // (the failing ones counted) has `L − P_mid` frozen as far as its bond and stack hold.
+            uint256 freeze = HandOps.communityState(h) && HandOps.count(HandOps.contenders(h)) >= 3
+                ? HandOps.liability(t)
+                : 0;
             uint128 pMid = t.params.penalties.mid;
             for (uint256 i; i < n; ++i) {
                 uint16 b = HandOps.bit(i);
                 if (failed & b == 0) continue;
                 // A folded holder pays the same and stays folded (sections 8.6, 9.4).
-                HandOps.penalize(t, tableId, i, pMid, h.foldedMask & b == 0);
+                bool contender = h.foldedMask & b == 0;
+                HandOps.penalize(t, tableId, i, pMid, contender);
+                // forge-lint: disable-next-line(unsafe-typecast)
+                if (contender && freeze != 0) _freeze(t, tableId, i, uint128(freeze) - pMid);
                 h.foldedMask |= b;
             }
             if (recover && HandOps.count(HandOps.contenders(h)) >= 2) {
@@ -373,18 +397,57 @@ library HandLib {
             RedealLib.afterCommunityFailure(t, deps, tableId);
             return;
         }
-        // Section 8.5: hole failures. If nobody else is left, those players stay in with equal hands.
+        // Sections 8.5, 8.9: hole failures, each a strike. If nobody else is left, those players stay
+        // in with equal hands; if one is left, it wins.
         bool split = HandOps.contenders(h) & ~failed == 0;
         for (uint256 i; i < n; ++i) {
             uint16 b = HandOps.bit(i);
             if (failed & b == 0) continue;
-            t.seats[h.roster[i]].sitOutNext = true;
+            _strike(t, i);
             if (split) continue;
             h.foldedMask |= b;
             // forge-lint: disable-next-line(reentrancy-events)
             emit ITrustPoker.Mucked(tableId, t.handId, h.roster[i], true);
         }
         if (split) HandOps.enterSettle(t, tableId, SettleKind.Split);
+        else if (HandOps.count(HandOps.contenders(h)) == 1) HandOps.enterSettle(t, tableId, SettleKind.Normal);
         else HandOps.advance(t, tableId);
+    }
+
+    /// @notice A strike without a penalty (a hole failure, sections 8.5, 8.9): `strikes += 1`,
+    ///         `handsSinceStrike = 0`, `sitOutNext`; the hand does not count as clean for it.
+    function _strike(Table storage t, uint256 i) private {
+        Hand storage h = t.hand;
+        Seat storage seat = t.seats[h.roster[i]];
+        uint8 strikes = seat.strikes;
+        if (strikes < type(uint8).max) seat.strikes = strikes + 1;
+        seat.handsSinceStrike = 0;
+        seat.sitOutNext = true;
+        h.struckMask |= HandOps.bit(i);
+    }
+
+    /// @notice Section 8.12: `min(amount, bond + stack)` of roster index `i` taken from its bond,
+    ///         then its stack, and held apart until the end of the hand, with its withheld cards:
+    ///         the street's in `Reveal`, every unrevealed one in `Runout` step 1.
+    function _freeze(Table storage t, uint256 tableId, uint256 i, uint128 amount) private {
+        Hand storage h = t.hand;
+        uint8 seatIdx = h.roster[i];
+        Seat storage seat = t.seats[seatIdx];
+        uint128 bond = seat.bond;
+        uint128 fromBond = bond < amount ? bond : amount;
+        uint128 stack = seat.stack;
+        uint128 rest = amount - fromBond;
+        uint128 fromStack = stack < rest ? stack : rest;
+        if (fromBond + fromStack == 0) return;
+        seat.bond = bond - fromBond;
+        seat.stack = stack - fromStack;
+        h.frozenBond[i] = fromBond;
+        h.frozenStack[i] = fromStack;
+        uint32 withheld = HandOps.unrevealed(t);
+        if (h.state == HandState.Reveal) withheld &= HandOps.streetMask(h.n, h.street);
+        h.withheld[i] = withheld;
+        h.frozenMask |= HandOps.bit(i);
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.Frozen(tableId, t.handId, seatIdx, fromBond, fromStack, withheld);
     }
 }

@@ -88,17 +88,31 @@ library ViewLib {
         v.penaltyPool = h.penaltyPool;
         v.board = h.board;
         if (h.state == HandState.Runout) v.runoutStep = h.runoutHands ? 2 : 1;
-        if (HandOps.phased(h)) v.sharePhase = h.contenderPhase ? 2 : 1;
+        bool phased = HandOps.phased(h);
+        if (phased) {
+            v.tier = h.tier;
+            v.sharePhase = h.tier == HandOps.TIER_A ? 1 : 2;
+        }
+        v.openerSeat = h.state == HandState.Showdown && h.opener != NONE ? h.roster[h.opener] : NONE;
+        // The liability is at most the pot's or `P_mid`'s scale (uint128 chips).
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (live) v.liability = uint128(HandOps.liability(t));
         v.deckGen = h.deckGen;
         v.resilient = h.resilient;
         // `recovered` is set per hand by `startHand`; a table without a hand yet has n = 0.
         v.recoveredSeat = n == 0 || h.recovered == NONE ? NONE : h.roster[h.recovered];
         v.designatedSeat = NONE;
+        // A drawn designated contender owes nothing before the last tier, as in `obligations`.
+        uint16 owesLast = 0;
         if (live && HandOps.phased(h) && h.designate) {
             v.designating = true;
+            v.designationFixed = h.designated != NONE;
             v.phaseBlock = h.phaseBlock;
             uint8 d = _designated(t, tableId);
-            if (d != NONE) v.designatedSeat = h.roster[d];
+            if (d != NONE) {
+                v.designatedSeat = h.roster[d];
+                if (h.tier != HandOps.TIER_LAST) owesLast = HandOps.bit(d);
+            }
         }
         if (h.state == HandState.Redeal) {
             Redeal storage r = h.redeal;
@@ -110,29 +124,55 @@ library ViewLib {
         }
         v.players = new HandPlayerView[](n);
         uint128 pot = 0;
+        uint256 l = phased ? HandOps.tierLiability(t) : 0;
         for (uint256 i; i < n; ++i) {
             uint16 b = HandOps.bit(i);
             uint128 c = live ? h.contribution[i] : 0;
             pot += c;
-            v.players[i] = HandPlayerView({
-                seat: h.roster[i],
-                pk: G1.load(h.pk[i]),
-                escrowHash: h.resilient && h.keyMask & b != 0 ? h.escrowHash[i] : bytes32(0),
-                contribution: c,
-                streetAmount: live ? h.streetAmount[i] : 0,
-                level: live ? h.level[i] : 0,
-                raiseOpen: _raiseOpen(h, i),
-                folded: h.foldedMask & b != 0,
-                allIn: h.allInMask & b != 0,
-                acted: h.actedMask & b != 0,
-                released: h.releasedMask & b != 0,
-                holder: h.holders & b != 0,
-                posted: h.posters & b != 0,
-                penalized: h.offenderMask & b != 0
-            });
+            v.players[i] = _player(t, i, c, live);
+            HandPlayerView memory pv = v.players[i];
+            if (phased && (h.obligedMask | h.recObligedMask) & ~owesLast & b != 0) {
+                pv.tier = HandOps.tierOf(t, i, l);
+            }
+            if (l != 0 && h.foldedMask & b == 0) pv.cover = HandOps.cover(t, i, l);
+            if (live && h.frozenMask & b != 0) {
+                pv.frozen = h.frozenBond[i] + h.frozenStack[i];
+                pv.frozenForfeit = h.forfeitMask & b != 0;
+            }
         }
         // forge-lint: disable-next-line(unsafe-typecast)
         if (live) v.pot = pot + uint128(HandOps.count(h.posters)) * t.params.smallBlind;
+    }
+
+    /// @notice The fixed fields of roster index `i`'s entry in `handView`.
+    function _player(Table storage t, uint256 i, uint128 c, bool live)
+        private
+        view
+        returns (HandPlayerView memory)
+    {
+        Hand storage h = t.hand;
+        uint16 b = HandOps.bit(i);
+        return HandPlayerView({
+            seat: h.roster[i],
+            pk: G1.load(h.pk[i]),
+            bpk: h.resilient ? G1.load(h.bpk[i]) : Point(0, 0, 0, 0),
+            escrowHash: h.resilient && h.keyMask & b != 0 ? h.escrowHash[i] : bytes32(0),
+            contribution: c,
+            streetAmount: live ? h.streetAmount[i] : 0,
+            level: live ? h.level[i] : 0,
+            raiseOpen: _raiseOpen(h, i),
+            folded: h.foldedMask & b != 0,
+            allIn: h.allInMask & b != 0,
+            acted: h.actedMask & b != 0,
+            released: h.releasedMask & b != 0,
+            holder: h.holders & b != 0,
+            posted: h.posters & b != 0,
+            penalized: h.offenderMask & b != 0,
+            tier: 0,
+            cover: 0,
+            frozen: 0,
+            frozenForfeit: false
+        });
     }
 
     /// @notice Section 7.3 for an active player in `Bet`: not yet acted, or the bet rose by at
@@ -173,7 +213,7 @@ library ViewLib {
                 i = h.shuffleRound;
             } else if (s == HandState.Redeal) {
                 kind = ObligationKind.RedealShuffle;
-                i = HandOps.nth(h.holders & ~h.foldedMask, h.redeal.round);
+                i = HandOps.nth(h.holders, h.redeal.round);
             }
             out[0] = Obligation({seat: h.roster[i], kind: kind, cardMask: 0, fulfilled: false});
             return out;
@@ -181,8 +221,8 @@ library ViewLib {
         if (s == HandState.Redeal && h.redeal.step != RedealStep.Reencrypt) return _exclusionObligations(h);
         uint16 obliged = s == HandState.KeyGen ? HandOps.all(n) : h.obligedMask;
         uint16 recObliged = h.recObligedMask;
-        // A drawable designated contender owes nothing in phase A (section 6.11).
-        if (HandOps.phased(h) && h.designate && !h.contenderPhase) {
+        // A drawable designated contender owes nothing before the last tier (section 6.11).
+        if (HandOps.phased(h) && h.designate && h.tier != HandOps.TIER_LAST) {
             uint8 d = _designated(t, tableId);
             if (d != NONE) {
                 obliged &= ~HandOps.bit(d);
@@ -355,6 +395,7 @@ library ViewLib {
                 createdBlock: t.createdBlock,
                 maxSeats: p.maxSeats,
                 mode: p.mode,
+                dynamicPenalty: p.dynamicPenalty,
                 isPrivate: t.inviteSigner != address(0),
                 actionTimeout: p.timeouts.action,
                 smallBlind: p.smallBlind,
@@ -391,6 +432,7 @@ library ViewLib {
         c1 = G1.load(c.c1);
         c2 = G1.load(c.c2);
         (mask, cardId) = HandOps.cardMeta(t, deckIndex);
-        if (mask != 0) acc = G1.load(c.acc);
+        // A community card of a resilient hand holds the hand-key parts from `DealHole` (section 6.4).
+        if (mask != 0 || (c.tag == t.handId && c.partMask != 0)) acc = G1.load(c.acc);
     }
 }

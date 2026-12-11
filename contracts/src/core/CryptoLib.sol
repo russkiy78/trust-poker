@@ -2,10 +2,19 @@
 pragma solidity ^0.8.39;
 
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
-import {Point, KeyEscrow, HandState, ShareBatch, Street, Action} from "../interfaces/ITrustPokerTypes.sol";
+import {
+    Point,
+    KeyEscrow,
+    HandState,
+    HandOutcome,
+    ShareBatch,
+    Street,
+    Action
+} from "../interfaces/ITrustPokerTypes.sol";
 import {Table, Hand, Deps, NONE} from "./Types.sol";
 import {Lagrange} from "./Lagrange.sol";
 import {Escrow} from "./Escrow.sol";
+import {KeyOps} from "./KeyOps.sol";
 import {ShareOps} from "./ShareOps.sol";
 import {HandOps} from "./HandOps.sol";
 import {G1} from "./G1.sol";
@@ -34,7 +43,8 @@ library CryptoLib {
     /// @notice Decryption shares of the caller in `DealHole`, `Reveal`, `Runout` or `Showdown`.
     ///         The batches must cover exactly the caller's owed set. A contender's share in phases
     ///         with a designated contender first fixes the draw (section 6.11), which reverts
-    ///         `DesignationPending` in the block that entered the state.
+    ///         `DesignationPending` in the block that entered the state. The recovered seat of a
+    ///         running recovery delivers its late shares here (section 8.11).
     function submitShares(Table storage t, Deps memory deps, uint256 tableId, ShareBatch[] calldata batches)
         external
     {
@@ -47,6 +57,10 @@ library CryptoLib {
             revert ITrustPoker.WrongState();
         }
         uint8 i = HandOps.rosterIndex(t, msg.sender);
+        if (i == h.recovered) {
+            _lateShares(t, deps, tableId, i, batches);
+            return;
+        }
         uint16 b = HandOps.bit(i);
         if (h.foldedMask & b == 0) HandOps.resolveDesignation(t, tableId);
         if (h.pendingMask & b == 0) {
@@ -63,9 +77,40 @@ library CryptoLib {
                 h.releasedMask |= b;
             }
             if (ShareOps.revealCommunity(t, deps.cardTable, tableId, owedSet)) {
-                SettlementLib.voidHand(t, deps, tableId);
+                SettlementLib.voidHand(t, deps, tableId, HandOutcome.ProtocolFault);
                 return;
             }
+        }
+        HandOps.advance(t, tableId);
+    }
+
+    /// @notice Late shares of the recovered seat `d` (section 8.11): its own board-key shares of
+    ///         every card of the running recovery, in any phase or tier. They enter the accumulators
+    ///         as its own; the recovery shares collected so far are dropped and no helper owes one
+    ///         any more. The open phase or tier keeps its deadline unless nothing is owed in it.
+    function _lateShares(
+        Table storage t,
+        Deps memory deps,
+        uint256 tableId,
+        uint8 d,
+        ShareBatch[] calldata batches
+    ) private {
+        Hand storage h = t.hand;
+        uint32 cards = HandOps.recoveryCards(t);
+        if (cards == 0) revert ITrustPoker.NotObligated();
+        ShareOps.Submission memory sub;
+        sub.i = d;
+        sub.owed = cards;
+        sub.pBoard = G1.load(h.bpk[d]);
+        ShareOps.accept(t, deps, sub, batches);
+        ShareOps.dropRecovery(t, cards);
+        h.recObligedMask = 0;
+        h.recPendingMask = 0;
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.SharesSubmitted(tableId, t.handId, h.roster[d], sub.cards, sub.ds);
+        if (ShareOps.revealCommunity(t, deps.cardTable, tableId, cards)) {
+            SettlementLib.voidHand(t, deps, tableId, HandOutcome.ProtocolFault);
+            return;
         }
         HandOps.advance(t, tableId);
     }
@@ -85,7 +130,10 @@ library CryptoLib {
         t.hand.releasedMask |= HandOps.bit(i);
     }
 
-    /// @notice Shares of roster index `i` (`P = pk_i`) for exactly `owedSet`; emits `SharesSubmitted`.
+    /// @notice Shares of roster index `i` for exactly `owedSet`; emits `SharesSubmitted`. Hole
+    ///         cards: `P = Q_i`, the full key. Community cards (sections 6.4, 6.6): in a resilient
+    ///         hand's `DealHole` the hand-key parts (`P = pk_i`), on its first deck after that the
+    ///         board-key shares (`P = bpk_i`); otherwise `P = Q_i`.
     function _acceptShares(
         Table storage t,
         Deps memory deps,
@@ -94,10 +142,24 @@ library CryptoLib {
         uint32 owedSet,
         ShareBatch[] calldata batches
     ) private {
+        Hand storage h = t.hand;
         ShareOps.Submission memory sub;
         sub.i = i;
         sub.owed = owedSet;
-        sub.p = G1.load(t.hand.pk[i]);
+        uint256 n = h.n;
+        sub.holes = owedSet & HandOps.holesMask(n);
+        bool res = h.resilient;
+        if (sub.holes != 0) sub.pHole = KeyOps.fullKey(h.pk[i], h.bpk[i], res);
+        if (owedSet & HandOps.communityMask(n) != 0) {
+            if (!res || h.deckGen != 0) {
+                sub.pBoard = sub.holes != 0 ? sub.pHole : KeyOps.fullKey(h.pk[i], h.bpk[i], res);
+            } else if (h.state == HandState.DealHole) {
+                sub.parts = true;
+                sub.pBoard = G1.load(h.pk[i]);
+            } else {
+                sub.pBoard = G1.load(h.bpk[i]);
+            }
+        }
         ShareOps.accept(t, deps, sub, batches);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.SharesSubmitted(tableId, t.handId, t.hand.roster[i], sub.cards, sub.ds);
@@ -168,10 +230,10 @@ library CryptoLib {
         sub.recovery = true;
         sub.recovered = d;
         {
-            Point memory pkD = G1.load(h.pk[d]);
-            Escrow.checkHash(pkD, escrow, h.escrowHash[d]);
+            Point memory bpkD = G1.load(h.bpk[d]);
+            Escrow.checkHash(bpkD, escrow, h.escrowHash[d]);
             sub.owed = HandOps.recLacking(t, HandOps.recoveryCards(t), j);
-            sub.p = Escrow.shareCommitment(pkD, escrow, uint256(j) + 1, Lagrange.coefficient(h.n, d, j));
+            sub.pBoard = Escrow.shareCommitment(bpkD, escrow, uint256(j) + 1, Lagrange.coefficient(h.n, d, j));
         }
         ShareOps.accept(t, deps, sub, batches);
         h.recPendingMask &= ~b;
@@ -182,7 +244,7 @@ library CryptoLib {
         // forge-lint: disable-end(reentrancy-events)
         // The last helper completes the recovered seat's shares; complete community cards open.
         if (ShareOps.revealCommunity(t, deps.cardTable, tableId, sub.owed)) {
-            SettlementLib.voidHand(t, deps, tableId);
+            SettlementLib.voidHand(t, deps, tableId, HandOutcome.ProtocolFault);
             return;
         }
         HandOps.advance(t, tableId);

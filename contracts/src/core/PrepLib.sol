@@ -2,14 +2,7 @@
 pragma solidity ^0.8.39;
 
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
-import {
-    Point,
-    KeyProof,
-    KeyEscrow,
-    HandState,
-    NextHandView,
-    TableMode
-} from "../interfaces/ITrustPokerTypes.sol";
+import {Point, HandKeys, HandState, NextHandView, TableMode} from "../interfaces/ITrustPokerTypes.sol";
 import {Table, Hand, Prep, CardSlot, Deps, D0} from "./Types.sol";
 import {HandOps} from "./HandOps.sol";
 import {KeyOps} from "./KeyOps.sol";
@@ -37,51 +30,45 @@ library PrepLib {
 
     // ------------------------------------------------------------------ the hand's keys (section 6.1)
 
-    /// @notice Strict hand: `pk` with a key proof in the `hand` domain, `escrow` empty. Resilient
-    ///         hand: `pk`, its escrow (section 6.13) and a key proof in the `escrow` domain.
-    function submitKey(
-        Table storage t,
-        Deps memory deps,
-        uint256 tableId,
-        Point calldata pk,
-        KeyEscrow calldata escrow,
-        KeyProof calldata proof
-    ) external {
+    /// @notice Strict hand: the hand key with a key proof in the `hand` domain, no board key, no
+    ///         escrow. Resilient hand: also the board key with a key proof in the `escrow` domain and
+    ///         its escrow (section 6.13).
+    function submitKey(Table storage t, Deps memory deps, uint256 tableId, HandKeys calldata k) external {
         Hand storage h = t.hand;
         if (h.state != HandState.KeyGen) revert ITrustPoker.WrongState();
         uint8 i = HandOps.rosterIndex(t, msg.sender);
         uint16 b = HandOps.bit(i);
         if (h.keyMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
         uint8 seat = h.roster[i];
-        h.escrowHash[i] =
-            KeyOps.verifyKey(deps, _handKeyCtx(t, tableId, seat), pk, escrow, proof, h.n, h.resilient);
-        KeyOps.checkUnique(h.pk, h.keyMask, h.n, pk);
-        G1.storeCd(h.pk[i], pk);
+        bool res = h.resilient;
+        {
+            address owner = t.seats[seat].owner;
+            uint64 handId = t.handId;
+            h.escrowHash[i] = KeyOps.verifyKeys(
+                deps,
+                Ctx.compute(Ctx.DOMAIN_HAND, tableId, handId, seat, owner),
+                Ctx.compute(Ctx.DOMAIN_ESCROW, tableId, handId, seat, owner),
+                k,
+                h.n,
+                res
+            );
+        }
+        KeyOps.checkUnique(h.pk, h.bpk, h.keyMask, h.n, k, res);
+        G1.storeCd(h.pk[i], k.pk);
+        if (res) G1.storeCd(h.bpk[i], k.bpk);
         uint16 keys = h.keyMask | b;
         h.keyMask = keys;
         h.pendingMask &= ~b;
         // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.KeySubmitted(tableId, t.handId, seat, pk, escrow);
+        emit ITrustPoker.KeySubmitted(tableId, t.handId, seat, k.pk, k.bpk, k.escrow);
         if (keys == HandOps.all(h.n)) _handJointKey(t, tableId);
     }
 
-    /// @notice Key proof context of `seat` in the current hand: `escrow` domain in a resilient
-    ///         hand, `hand` domain otherwise (section 3).
-    function _handKeyCtx(Table storage t, uint256 tableId, uint8 seat) private view returns (bytes32) {
-        return Ctx.compute(
-            t.hand.resilient ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND,
-            tableId,
-            t.handId,
-            seat,
-            t.seats[seat].owner
-        );
-    }
-
-    /// @notice After the last key: J = sum of the hand keys, J != O. The deck chain is already D0
+    /// @notice After the last key: `J = Σ Q`, `J ≠ O`, `Σ bpk ≠ O`. The deck chain is already D0
     ///         (set by `startHand`), so round 0 is bound to deck_0.
     function _handJointKey(Table storage t, uint256 tableId) private {
         Hand storage h = t.hand;
-        Point memory J = KeyOps.jointKey(h.pk, h.n);
+        Point memory J = KeyOps.jointKey(h.pk, h.bpk, h.n, h.resilient);
         G1.store(h.J, J);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.JointKeyReady(tableId, t.handId, J);
@@ -238,18 +225,17 @@ library PrepLib {
 
     // ------------------------------------------------------------------ the next hand's keys (section 6.1)
 
-    /// @notice A hand key of hand `handId` for the preparation (`submitKey` of section 6.1 with the
-    ///         preparation's roster), with its escrow if the preparation is resilient. The first
-    ///         key, or the first after the participants changed, opens the preparation.
+    /// @notice The keys of hand `handId` for the preparation (`submitKey` of section 6.1 with the
+    ///         preparation's roster): the hand key and, if the preparation is resilient, the board
+    ///         key with its escrow. The first submission, or the first after the participants
+    ///         changed, opens the preparation.
     function submitNextKey(
         Table storage t,
         Deps memory deps,
         uint256 tableId,
         uint64 handId,
         bytes32 participants,
-        Point calldata pk,
-        KeyEscrow calldata escrow,
-        KeyProof calldata proof
+        HandKeys calldata k
     ) external {
         _window(t, handId);
         Prep storage p = t.prep;
@@ -264,17 +250,22 @@ library PrepLib {
         uint8 i = index(t);
         uint16 b = HandOps.bit(i);
         if (p.keyMask & b != 0) revert ITrustPoker.AlreadyFulfilled();
-        {
-            bool resilient = p.resilient;
-            bytes32 ctx = _ctx(t, resilient ? Ctx.DOMAIN_ESCROW : Ctx.DOMAIN_HAND, tableId, handId, i);
-            p.escrowHash[i] = KeyOps.verifyKey(deps, ctx, pk, escrow, proof, p.n, resilient);
-        }
-        KeyOps.checkUnique(p.pk, p.keyMask, p.n, pk);
-        G1.storeCd(p.pk[i], pk);
+        bool res = p.resilient;
+        p.escrowHash[i] = KeyOps.verifyKeys(
+            deps,
+            _ctx(t, Ctx.DOMAIN_HAND, tableId, handId, i),
+            _ctx(t, Ctx.DOMAIN_ESCROW, tableId, handId, i),
+            k,
+            p.n,
+            res
+        );
+        KeyOps.checkUnique(p.pk, p.bpk, p.keyMask, p.n, k, res);
+        G1.storeCd(p.pk[i], k.pk);
+        if (res) G1.storeCd(p.bpk[i], k.bpk);
         uint16 keys = p.keyMask | b;
         p.keyMask = keys;
         // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.KeySubmitted(tableId, handId, p.roster[i], pk, escrow);
+        emit ITrustPoker.KeySubmitted(tableId, handId, p.roster[i], k.pk, k.bpk, k.escrow);
         if (keys == HandOps.all(p.n)) _jointKey(p, tableId, handId);
     }
 
@@ -288,9 +279,9 @@ library PrepLib {
         return Ctx.compute(domain, tableId, handId, seat, t.seats[seat].owner);
     }
 
-    /// @notice After the last prepared key: `J_next = Σ pk`, not O.
+    /// @notice After the last prepared key: `J_next = Σ Q`, not O (and `Σ bpk ≠ O`).
     function _jointKey(Prep storage p, uint256 tableId, uint64 handId) private {
-        Point memory J = KeyOps.jointKey(p.pk, p.n);
+        Point memory J = KeyOps.jointKey(p.pk, p.bpk, p.n, p.resilient);
         G1.store(p.J, J);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.JointKeyReady(tableId, handId, J);
@@ -410,6 +401,7 @@ library PrepLib {
         for (uint256 i; i < n; ++i) {
             if (keys & HandOps.bit(i) == 0) continue;
             G1.copy(h.pk[i], p.pk[i]);
+            if (h.resilient) G1.copy(h.bpk[i], p.bpk[i]);
             h.escrowHash[i] = p.escrowHash[i];
         }
         h.keyMask = keys;

@@ -60,10 +60,12 @@ contract NextHandScenarios is TableHarness {
         NextHandView memory v = _nh();
         assertEq(v.keyMask, uint16((1 << n) - 1), "every key prepared");
         Point memory sum = TestG1.O();
+        bool res = _preparesResilient();
         for (uint256 i; i < n; ++i) {
             sum = TestG1.add(sum, TestG1.mulG(_skAt(v.roster[i], v.handId)));
+            if (res) sum = TestG1.add(sum, TestG1.mulG(_boardSkAt(v.roster[i], v.handId)));
         }
-        assertTrue(TestG1.eq(sum, v.J), "J_next = sum of the prepared keys");
+        assertTrue(TestG1.eq(sum, v.J), "J_next = sum of the prepared full keys");
     }
 
     /// @notice Prepared round `r` (not the last) by its shuffler (real proof).
@@ -238,7 +240,7 @@ contract NextHandScenarios is TableHarness {
         KeyProof memory none;
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.AlreadyFulfilled.selector);
-        core.submitKey(tid, pk0, _noEscrow(), none);
+        core.submitKey(tid, _plainKeys(pk0, none));
         _checkInvariants();
 
         uint256 snap = vm.snapshotState();
@@ -319,7 +321,7 @@ contract NextHandScenarios is TableHarness {
         _syncFp();
         vm.prank(seated[tid][2].op);
         vm.expectRevert(ITrustPoker.NotObligated.selector);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
         _finishHand();
         _startHand();
         HandView memory h = _hv();
@@ -391,7 +393,7 @@ contract NextHandScenarios is TableHarness {
         Point memory stale = TestG1.mulG(_skAt(0, 2));
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.StaleAction.selector);
-        core.submitNextKey(tid, 2, before, stale, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, before, _plainKeys(stale, _noProof()));
         assertEq(_nh().keyMask, 3, "the old preparation is unchanged");
 
         Point[104] memory zero;
@@ -422,46 +424,46 @@ contract NextHandScenarios is TableHarness {
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.WrongState.selector); // no hand yet
-        core.submitNextKey(tid, 1, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 1, fp, _plainKeys(pk, _noProof()));
 
         _startHand();
         pk = TestG1.mulG(_skAt(0, 2));
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.WrongState.selector); // KeyGen of hand 1
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
         _submitKeys();
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.WrongState.selector); // Shuffle
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
         _shuffle(_defaultDeal());
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.WrongState.selector); // DealHole
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
         _fulfilCurrent();
         _assertState(HandState.Bet);
 
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.StaleAction.selector); // not the next hand
-        core.submitNextKey(tid, 3, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 3, fp, _plainKeys(pk, _noProof()));
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.StaleAction.selector);
-        core.submitNextKey(tid, 1, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 1, fp, _plainKeys(pk, _noProof()));
         _syncFp();
         vm.prank(stranger);
         vm.expectRevert(ITrustPoker.NotObligated.selector);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
 
         _prepKey(0);
         Point memory again = TestG1.mulG(5);
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.AlreadyFulfilled.selector);
-        core.submitNextKey(tid, 2, fp, again, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(again, _noProof()));
         _checkInvariants();
     }
 
@@ -479,17 +481,17 @@ contract NextHandScenarios is TableHarness {
         _syncFp();
         vm.startPrank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
-        core.submitNextKey(tid, 2, fp, Point(0, 1, 0, 2), _noEscrow(), p0); // off the curve
+        core.submitNextKey(tid, 2, fp, _plainKeys(Point(0, 1, 0, 2), p0)); // off the curve
         vm.expectRevert(ITrustPoker.IdentityKey.selector);
-        core.submitNextKey(tid, 2, fp, o, _noEscrow(), p0);
-        core.submitNextKey(tid, 2, fp, k11, _noEscrow(), p0);
+        core.submitNextKey(tid, 2, fp, _plainKeys(o, p0));
+        core.submitNextKey(tid, 2, fp, _plainKeys(k11, p0));
         vm.stopPrank();
         _syncFp();
         vm.startPrank(seated[tid][1].op);
         vm.expectRevert(ITrustPoker.DuplicateKey.selector);
-        core.submitNextKey(tid, 2, fp, k11, _noEscrow(), dup1);
+        core.submitNextKey(tid, 2, fp, _plainKeys(k11, dup1));
         vm.expectRevert(ITrustPoker.IdentityJointKey.selector);
-        core.submitNextKey(tid, 2, fp, minus, _noEscrow(), neg1);
+        core.submitNextKey(tid, 2, fp, _plainKeys(minus, neg1));
         vm.stopPrank();
         _checkInvariants();
     }
@@ -507,12 +509,12 @@ contract NextHandScenarios is TableHarness {
         _syncFp();
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), hand1);
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, hand1));
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), seat1);
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, seat1));
         vm.prank(seated[tid][0].op);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), hand2);
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, hand2));
         assertEq(_nh().keyMask, 1);
     }
 
@@ -633,7 +635,7 @@ contract NextHandScenarios is TableHarness {
         for (uint256 i; i < 3; ++i) {
             KeyEscrow memory e = _escrowFor(i);
             assertEq(
-                h.players[i].escrowHash, keccak256(abi.encode(h.players[i].pk, e.A, e.ct)), "adopted escrow"
+                h.players[i].escrowHash, keccak256(abi.encode(h.players[i].bpk, e.A, e.ct)), "adopted escrow"
             );
         }
         _fulfilCurrent();
@@ -778,12 +780,12 @@ contract NextHandScenarios is TableHarness {
         _syncFp();
         vm.prank(seated[tid][1].op);
         vm.expectRevert(ITrustPoker.StaleAction.selector);
-        core.submitNextKey(tid, 2, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 2, fp, _plainKeys(pk, _noProof()));
         pk = TestG1.mulG(_skAt(1, 3));
         _syncFp();
         vm.prank(seated[tid][1].op);
         vm.expectRevert(ITrustPoker.WrongState.selector);
-        core.submitNextKey(tid, 3, fp, pk, _noEscrow(), _noProof());
+        core.submitNextKey(tid, 3, fp, _plainKeys(pk, _noProof()));
         _submitKey(1); // seat 0's key was prepared and adopted
         _assertState(HandState.Shuffle);
         _assertKeys();

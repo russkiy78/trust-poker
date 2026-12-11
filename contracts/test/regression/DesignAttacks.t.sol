@@ -98,9 +98,9 @@ contract DesignAttacksRegression is TableHarness {
         _fulfilCurrent();
         _call();
         _check();
-        _timeout(); // both fold (section 8.6): nobody remains, the pot is unwinnable
-        _settle();
-        assertEq(_stack(2), 0, "busted seat received nothing from the unwinnable pot");
+        _timeout(); // both fold (section 8.6): nobody remains, the hand is voided
+        _assertState(HandState.Idle);
+        assertEq(_stack(2), 0, "busted seat received nothing from the void");
 
         // Hand 3: cancelled in KeyGen (dead money returns to the table, not to carol).
         Player memory bob = seated[tid][1];

@@ -12,6 +12,7 @@ import {
     HandOutcome,
     ShareBatch,
     KeyEscrow,
+    HandKeys,
     ReencProof,
     BlindProof,
     SessionGrant,
@@ -79,9 +80,16 @@ interface ITrustPoker {
         uint256 indexed tableId, uint64 indexed handId, HandState state, Street street, uint64 deadline
     );
 
-    /// @dev `escrow` is empty in a strict hand; clients read `A` and `ct` from here (§6.13).
+    /// @dev `pk` is the hand key, `bpk` the board key of a resilient hand (`O` in a strict hand),
+    ///      `escrow` the escrow of the board key (empty in a strict hand); clients read `A` and `ct`
+    ///      from here (§6.1, §6.13).
     event KeySubmitted(
-        uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, Point pk, KeyEscrow escrow
+        uint256 indexed tableId,
+        uint64 indexed handId,
+        uint8 indexed seat,
+        Point pk,
+        Point bpk,
+        KeyEscrow escrow
     );
     /// @dev An accepted escrow complaint (§6.13). `prepared`: about a prepared key; the preparation
     ///      of `handId` was discarded and nobody was penalized.
@@ -169,6 +177,7 @@ interface ITrustPoker {
         uint128 streetTotal,
         bool timedOut
     );
+    /// @dev `forced`: a hole failure at the deadline (§8.5), which costs a strike.
     event Mucked(uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, bool forced);
 
     /// @dev `penalty` goes into the hand's penalty pool (`HandView.penaltyPool`), shared at the end
@@ -190,6 +199,23 @@ interface ITrustPoker {
     ///      one each to the first `amount % seats.length` of them; `seats` are in clockwise order
     ///      from the first seat after the button. Empty `seats`: forfeited to the treasury.
     event PenaltiesShared(uint256 indexed tableId, uint64 indexed handId, uint128 amount, uint8[] seats);
+    /// @dev A failing contender's frozen amount (§8.12): `fromBond` and `fromStack` were taken from its
+    ///      bond and stack and are held apart from the penalty pool until the end of the hand.
+    ///      `withheld`: the deck indices of the community cards it owed shares for.
+    event Frozen(
+        uint256 indexed tableId,
+        uint64 indexed handId,
+        uint8 indexed seat,
+        uint128 fromBond,
+        uint128 fromStack,
+        uint32 withheld
+    );
+    /// @dev End of a hand with a frozen amount (§8.12), before `HandEnded`: `forfeited` = a new deck
+    ///      replaced one of its withheld cards and `amount` went to the treasury; otherwise it was
+    ///      returned to the seat's bond and stack as taken.
+    event FrozenSettled(
+        uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, uint128 amount, bool forfeited
+    );
     event HandEnded(uint256 indexed tableId, uint64 indexed handId, HandOutcome outcome);
 
     // ------------------------------------------------------------------ errors
@@ -232,8 +258,8 @@ interface ITrustPoker {
     error IdentityKey();
     error DuplicateKey();
     error IdentityJointKey();
-    /// @notice An escrow of the wrong shape (§6.13), one given in a strict hand, one missing in a
-    ///         resilient hand, or one that does not match the stored hash.
+    /// @notice An escrow of the wrong shape (§6.13), a board key or an escrow given in a strict hand,
+    ///         one missing in a resilient hand, or an escrow that does not match the stored hash.
     error InvalidEscrow();
     /// @notice An escrow complaint whose decrypted share matches the dealer's commitment (§6.13).
     error InvalidComplaint();
@@ -328,14 +354,14 @@ interface ITrustPoker {
 
     function startHand(uint256 tableId) external;
 
-    /// @notice The caller's hand key (§6.1). Strict hand: `escrow` empty, `proof` in the `hand`
-    ///         domain. Resilient hand: its escrow (§6.13) and `proof` in the `escrow` domain.
-    function submitKey(uint256 tableId, Point calldata pk, KeyEscrow calldata escrow, KeyProof calldata proof)
-        external;
+    /// @notice The caller's keys (§6.1): its hand key with a `hand`-domain proof; in a resilient hand
+    ///         also its board key with an `escrow`-domain proof and the board key's escrow (§6.13).
+    ///         Strict hand: `bpk = O` and an empty escrow.
+    function submitKey(uint256 tableId, HandKeys calldata keys) external;
 
     /// @notice A recipient's complaint about the escrow share of `dealerSeat` encrypted to it
     ///         (§6.13), in hand `handId` (the current hand, or the open preparation's). `escrow` is
-    ///         the dealer's escrow as in its `KeySubmitted` event; `K = sk_enc·pk_dealer` with a
+    ///         the dealer's escrow as in its `KeySubmitted` event; `K = sk_enc·bpk_dealer` with a
     ///         complaint proof (§2.9). Reverts `InvalidComplaint` if the share is correct.
     function complainEscrow(
         uint256 tableId,
@@ -347,7 +373,7 @@ interface ITrustPoker {
     ) external;
 
     /// @notice Rounds 0..n-2 (§6.2): `deckIn` must hash to the hand's deck chain; `proof` is a
-    ///         shuffle proof (§2.4, 6,272 bytes) of `deckOut` from `deckIn` under the hand's `J`.
+    ///         shuffle proof (§2.4, 6,080 bytes) of `deckOut` from `deckIn` under the hand's `J`.
     function submitShuffle(
         uint256 tableId,
         Point[104] calldata deckIn,
@@ -373,9 +399,9 @@ interface ITrustPoker {
         ReencProof calldata holeProof
     ) external;
 
-    /// @notice The caller's shuffle round of a new deck (§9.2 step 2, the holders that are not
-    ///         folded, in roster order): `deckOut` from `deckIn` under the new deck's key (deck
-    ///         chain from `D0`). The last round stores the candidates.
+    /// @notice The caller's shuffle round of a new deck (§9.2 step 2, every holder, folded or not,
+    ///         in roster order): `deckOut` from `deckIn` under the new deck's key (deck chain from
+    ///         `D0`). The last round stores the candidates.
     function submitRedeal(
         uint256 tableId,
         Point[104] calldata deckIn,
@@ -394,8 +420,9 @@ interface ITrustPoker {
         BlindProof calldata proof
     ) external;
 
-    /// @notice Openings of the caller (§9.3 step 2): `e = sk·S1` for every target of `candidates`,
-    ///         candidate-major, with one share proof (§2.3) over the pairs' `S1` from `redealView`.
+    /// @notice Openings of the caller (§9.3 step 2): `e = q·S1` for every target of `candidates`,
+    ///         candidate-major, with one share proof (§2.3, `P = Q`, the full key) over the pairs'
+    ///         `S1` from `redealView`.
     function submitOpenings(
         uint256 tableId,
         uint8[] calldata candidates,
@@ -405,20 +432,13 @@ interface ITrustPoker {
 
     // ------------------------------------------------------------------ next hand (§6.10)
 
-    /// @notice A hand key of the next hand `handId` (= current hand + 1), prepared while the
-    ///         current hand is past its deal (§6.10). As `submitKey` for that hand and the roster
-    ///         of the current hand; the first one opens the preparation. `participants` is the
-    ///         fingerprint F the key was made for (§11 prepared hand key); another current F
-    ///         reverts `StaleAction`. No obligation, deadline or penalty; `startHand` adopts or
-    ///         discards it.
-    function submitNextKey(
-        uint256 tableId,
-        uint64 handId,
-        bytes32 participants,
-        Point calldata pk,
-        KeyEscrow calldata escrow,
-        KeyProof calldata proof
-    ) external;
+    /// @notice The keys of the next hand `handId` (= current hand + 1), prepared while the current
+    ///         hand is past its deal (§6.10). As `submitKey` for that hand and the roster of the
+    ///         current hand; the first one opens the preparation. `participants` is the fingerprint F
+    ///         the keys were made for (§11 prepared keys); another current F reverts `StaleAction`.
+    ///         No obligation, deadline or penalty; `startHand` adopts or discards it.
+    function submitNextKey(uint256 tableId, uint64 handId, bytes32 participants, HandKeys calldata keys)
+        external;
 
     /// @notice A prepared shuffle round 0..n-2 of hand `handId` (§6.10), as `submitShuffle` with
     ///         the preparation's `J` and deck chain.
@@ -440,14 +460,22 @@ interface ITrustPoker {
     ) external;
 
     /// @notice Decryption shares of the caller. Valid in `DealHole`, `Reveal`, `Runout`,
-    ///         `Showdown`; the card sets must match the caller's obligations. In the phased states
-    ///         (§6) only obligations of the current phase are open; a contender's share in the block
-    ///         that opened a phase with a designated contender reverts `DesignationPending` (§6.11).
+    ///         `Showdown`; the card sets must match the caller's obligations, and every batch holds
+    ///         hole cards only or community cards only. In a resilient hand the `DealHole`
+    ///         transaction carries, besides the other players' hole cards (`P = Q`), the hand-key
+    ///         parts of the five community cards (`P = pk`, §6.4), and the first deck's community
+    ///         cards then take board-key shares (`P = bpk`, §6.6); every other share is made with
+    ///         the full key `Q`. In the phased states (§6) only obligations of the current phase or
+    ///         tier are open; a contender's share while the draw of a designated contender still
+    ///         needs the hash of the block that opened it reverts `DesignationPending` (§6.11).
+    ///         The recovered seat of a running recovery may deliver its own shares of every card of
+    ///         the recovery here, which ends the recovery (§8.11).
     function submitShares(uint256 tableId, ShareBatch[] calldata batches) external;
 
     /// @notice Recovery shares of the caller for the recovered seat (§8.11): for each owed card
-    ///         `λ_j·s_ij·c1` with share proofs for `P = λ_j·P_ij`. `escrow` is the recovered seat's
-    ///         escrow from its `KeySubmitted` event (the core keeps only its hash).
+    ///         `λ_j·s_ij·c1` with share proofs for `P = λ_j·P_ij` (`P_ij` from the board key
+    ///         `bpk_i`). `escrow` is the recovered seat's escrow from its `KeySubmitted` event (the
+    ///         core keeps only its hash).
     function submitRecoveryShares(uint256 tableId, KeyEscrow calldata escrow, ShareBatch[] calldata batches)
         external;
 
@@ -466,9 +494,14 @@ interface ITrustPoker {
         ShareBatch[] calldata release
     ) external;
 
-    /// @notice Give up the pot at showdown of hand `handId` (§6.8); another hand reverts
-    ///         `StaleAction`.
+    /// @notice Give up the pot at showdown of hand `handId` (§6.8), in the caller's step; another hand
+    ///         reverts `StaleAction`.
     function muck(uint256 tableId, uint64 handId) external;
+
+    /// @notice Anyone, in a later block than the one that opened the current phases: fixes a pending
+    ///         draw of the designated contender (§6.11) and does nothing else. Reverts
+    ///         `DesignationPending` in that block; changes nothing without a pending draw.
+    function designate(uint256 tableId) external;
 
     /// @notice Anyone, after the deadline (§8).
     function timeout(uint256 tableId) external;

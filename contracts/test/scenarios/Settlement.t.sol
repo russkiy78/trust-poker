@@ -3,7 +3,7 @@ pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
-import {HandState, Action} from "../../src/interfaces/ITrustPokerTypes.sol";
+import {HandState, Action, HandView, ShareBatch} from "../../src/interfaces/ITrustPokerTypes.sol";
 
 /// @notice Protocol section 15.3 (settlement), stage-3 rows.
 contract SettlementScenarios is TableHarness {
@@ -118,17 +118,153 @@ contract SettlementScenarios is TableHarness {
         _checkDownAndReveal();
         _checkDownAndReveal();
         _assertState(HandState.Showdown);
-        _muckAs(seated[tid][0].op); // alice (the better hand) gives up
+        assertEq(_hv().openerSeat, 1, "checked river: the first seat after the button opens");
+        vm.prank(seated[tid][0].op);
+        vm.expectRevert(ITrustPoker.NotObligated.selector);
+        core.muck(tid, handId); // alice is not the opener: step 2 is not open
+        _muckAs(seated[tid][1].op); // bob, the opener, gives up
         _assertState(HandState.Settle);
-        assertTrue(_hv().players[0].folded);
-        // Bob never revealed: his hole accumulators lack his own share.
-        for (uint8 idx = 1; idx < 4; idx += 2) {
+        assertTrue(_hv().players[1].folded);
+        // Alice never revealed: her hole accumulators lack her own share.
+        for (uint8 idx = 0; idx < 4; idx += 2) {
             (,,, uint16 mask,) = core.card(tid, idx);
-            assertEq(mask & 2, 0, "winner did not reveal");
+            assertEq(mask & 1, 0, "winner did not reveal");
         }
         _settle();
-        assertEq(_stack(0), 490);
-        assertEq(_stack(1), 510);
+        assertEq(_stack(0), 510);
+        assertEq(_stack(1), 490);
+        _checkInvariants();
+    }
+
+    /// @dev Three players, button seat 0; checked down to the river.
+    function _threeToRiver(string memory prefix) internal {
+        _createTable(_params());
+        _join(_player(string.concat(prefix, "0")), 0, 500);
+        _join(_player(string.concat(prefix, "1")), 1, 500);
+        _join(_player(string.concat(prefix, "2")), 2, 500);
+        Deal memory d;
+        d.holes = new string[](3);
+        (d.holes[0], d.holes[1], d.holes[2]) = ("AsKd", "QhQc", "5c6c");
+        d.board = "2c7d9hJs3d";
+        _dealHand(d);
+        _checkDownAndReveal(); // preflop -> flop
+        _checkDownAndReveal(); // flop -> turn
+        _checkDownAndReveal(); // turn -> river
+        _assertState(HandState.Bet);
+    }
+
+    /// @dev A reveal (shares of its own hole cards) and a muck by `seat` are both rejected.
+    function _notOpenFor(uint8 seat) internal {
+        uint64 handId = _hv().handId;
+        address op = seated[tid][seat].op;
+        uint256 i = _rosterIndexOf(seat);
+        uint64 mask = uint64(1 << i) | uint64(1 << (i + _hv().n));
+        ShareBatch[] memory b = _batches(seat, mask); // before the prank: precompile calls consume it
+        vm.prank(op);
+        vm.expectRevert(ITrustPoker.NotObligated.selector);
+        core.submitShares(tid, b);
+        vm.prank(op);
+        vm.expectRevert(ITrustPoker.NotObligated.selector);
+        core.muck(tid, handId);
+    }
+
+    /// T7: a river bet is called: the bettor opens the showdown; only its reveal or muck is
+    ///     accepted in step 1; step 2 opens after it with its own deadline; the caller mucks unseen
+    ///     and the opener wins. Another hand with the river checked around: the first non-folded
+    ///     seat after the button opens.
+    function test_T7_showdownOpener() public {
+        _threeToRiver("p");
+        _act(1, Action.Check, 0);
+        _act(2, Action.RaiseTo, 50); // the first bet of the river
+        _act(0, Action.Fold, 0);
+        _act(1, Action.Call, 0);
+        _assertState(HandState.Showdown);
+        HandView memory h = _hv();
+        assertEq(h.openerSeat, 2, "the river's last raiser");
+        assertEq(h.tier, 1, "step 1");
+        _notOpenFor(1);
+        uint32 reveal = _tv().params.timeouts.reveal;
+        vm.warp(block.timestamp + 11);
+        _fulfil(2); // the bettor shows 5c6c
+        h = _hv();
+        assertEq(h.tier, 5, "step 2");
+        assertEq(h.deadline, block.timestamp + reveal, "its own deadline");
+        _muckAs(seated[tid][1].op); // the caller gives up its queens unseen
+        _assertState(HandState.Settle);
+        _settle();
+        assertEq(_stack(2), 500 + 10 + 10 + 50, "the opener wins the pot");
+        assertEq(_stack(1), 500 - 10 - 50);
+        (,,, uint16 mask,) = core.card(tid, 1);
+        assertEq(mask & 2, 0, "the caller never revealed");
+        _checkInvariants();
+
+        // The river checked around: the first non-folded seat after the button opens. Seat 1
+        // follows the button but has folded, so seat 2 opens.
+        _createTable(_params());
+        _join(_player("q0"), 0, 500);
+        _join(_player("q1"), 1, 500);
+        _join(_player("q2"), 2, 500);
+        Deal memory d;
+        d.holes = new string[](3);
+        (d.holes[0], d.holes[1], d.holes[2]) = ("AsKd", "QhQc", "5c6c");
+        d.board = "2c7d9hJs3d";
+        _dealHand(d);
+        _act(0, Action.Call, 0);
+        _act(1, Action.Fold, 0);
+        _act(2, Action.Check, 0);
+        _fulfilAll();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _assertState(HandState.Showdown);
+        assertEq(_hv().openerSeat, 2, "no river bet: the first non-folded seat after the button");
+        _notOpenFor(0);
+        _fulfil(2);
+        _fulfil(0);
+        _settle();
+        assertEq(_stack(0), 500 + 15, "ace high beats jack high");
+        _checkInvariants();
+    }
+
+    /// T8: three players at the showdown, the opener mucks: step 2 for the two others. Heads-up,
+    ///     the opener misses step 1: a forced muck with a strike, and the other wins without
+    ///     revealing.
+    function test_T8_openerMucksOrMisses() public {
+        _threeToRiver("p");
+        _checkDown();
+        _assertState(HandState.Showdown);
+        assertEq(_hv().openerSeat, 1);
+        _muckAs(seated[tid][1].op);
+        HandView memory h = _hv();
+        assertEq(h.tier, 5, "step 2 for the two others");
+        assertEq(_seatView(1).strikes, 0, "a muck is no failure");
+        _fulfil(2);
+        _fulfil(0);
+        _settle();
+        assertEq(_stack(0), 520, "ace high wins the limped pot");
+        _checkInvariants();
+
+        _headsUp(0, 500, 1, 500);
+        _dealHand(_deal2("AsAd", "KcKh", "2c7d9hJs3d"));
+        _act(0, Action.Call, 0);
+        _act(1, Action.Check, 0);
+        _fulfilAll();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _assertState(HandState.Showdown);
+        assertEq(_hv().openerSeat, 1);
+        _timeout(); // the opener misses step 1
+        _assertState(HandState.Settle);
+        assertTrue(_hv().players[1].folded, "mucked by force");
+        assertEq(_seatView(1).strikes, 1, "a strike");
+        assertEq(_seatView(1).bond, _tv().params.bond, "no chip");
+        _settle();
+        assertEq(_stack(0), 510, "the other wins without revealing");
+        for (uint8 idx = 0; idx < 4; idx += 2) {
+            (,,, uint16 m,) = core.card(tid, idx);
+            assertEq(m & 1, 0, "the winner did not reveal");
+        }
         _checkInvariants();
     }
 }

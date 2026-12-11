@@ -11,7 +11,8 @@ import {
     Action,
     HandView,
     SeatStatus,
-    SeatView
+    SeatView,
+    HandOutcome
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
 /// @notice Protocol section 15.5 (failures after the deal), stage-3 rows, and protocol-fault
@@ -59,57 +60,81 @@ contract FailuresPostDealScenarios is TableHarness {
         _checkInvariants();
     }
 
-    /// D2 (n = 2): both miss the flop shares: both folded, P_mid each; nobody can win or receive,
-    ///     so the pot and the penalties go to the treasury (protocol sections 8.6, 10.4).
+    /// D2 (n = 2): both miss the flop shares: both folded, P_mid each; nobody can win, so the
+    ///     hand is voided and both get their contributions back; nobody can receive the
+    ///     penalties, which are forfeited to the treasury (protocol sections 8.6, 10.4).
     function test_D2_bothMissFlopShares() public {
         _toFlopReveal();
+        uint64 handId = _hv().handId;
+        vm.expectEmit(true, true, false, true, address(core));
+        emit ITrustPoker.HandEnded(tid, handId, HandOutcome.Voided);
         _timeout();
-        HandView memory h = _hv();
-        assertTrue(h.players[0].folded && h.players[1].folded, "both offenders fold");
-        _assertState(HandState.Settle);
-        _settle();
-        assertEq(_stack(0), 490);
-        assertEq(_stack(1), 490);
+        _assertState(HandState.Idle);
+        assertEq(_stack(0), 500, "contribution returned");
+        assertEq(_stack(1), 500, "contribution returned");
         assertEq(_seatView(0).bond, 50);
         assertEq(_seatView(1).bond, 50);
-        assertEq(bank.totalForfeited(), 20 + 100, "pot and both penalties forfeited");
-        assertEq(bank.balanceOf(treasury), 20 + 100, "nothing burned: the treasury holds them");
+        assertEq(bank.totalForfeited(), 100, "both penalties forfeited");
+        assertEq(bank.balanceOf(treasury), 100, "nothing burned: the treasury holds them");
+        assertFalse(_tv().hasHistory, "a void leaves the position history unchanged");
         _checkInvariants();
     }
 
-    /// D6: a player misses Showdown: forced muck, no penalty.
+    /// D6: a player misses Showdown: forced muck, no penalty, one strike.
     function test_D6_missedShowdownForcedMuck() public {
         _toShowdown();
-        _fulfil(1); // bob reveals (KcKh loses to AsAd)
+        assertEq(_hv().openerSeat, 1, "checked river: the first non-folded seat after the button");
+        _fulfil(1); // bob opens (KcKh loses to AsAd)
         _timeout(); // alice does not reveal
         _assertState(HandState.Settle);
         assertTrue(_hv().players[0].folded, "forced muck");
         assertFalse(_hv().players[0].penalized);
         SeatView memory a = _seatView(0);
         assertEq(a.bond, 100, "no penalty");
-        assertEq(a.strikes, 0, "no strike");
+        assertEq(a.strikes, 1, "one strike");
         assertTrue(a.sitOutNext);
         _settle();
         assertEq(_stack(1), 510, "the revealed hand wins");
         assertEq(bank.totalForfeited(), 0);
+        assertEq(_seatView(0).strikes, 1, "the strike outlives the settlement (no decay this hand)");
         _checkInvariants();
     }
 
-    /// D7: every non-folded player misses Showdown: the pot is split among them as equal hands
-    ///     (split settle, section 8.5).
+    /// D7 (n = 3): three players at the showdown: the opener misses step 1 and is mucked by force;
+    ///     both others then miss step 2: the pot is split between them as equal hands (split
+    ///     settle, section 8.5); a strike each, no penalty.
     function test_D7_allMissShowdownEqualHands() public {
-        _toShowdown();
-        _timeout();
+        _createTable(_params());
+        _join(_player("a"), 0, 500);
+        _join(_player("b"), 1, 500);
+        _join(_player("c"), 2, 500);
+        Deal memory d;
+        d.holes = new string[](3);
+        (d.holes[0], d.holes[1], d.holes[2]) = ("AsAd", "KcKh", "QcQh");
+        d.board = "2c7d9hJs3d";
+        _dealHand(d);
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _assertState(HandState.Showdown);
+        uint8 opener = _hv().openerSeat;
+        assertEq(core.obligations(tid).length, 1, "step 1: the opener alone");
+        assertEq(core.obligations(tid)[0].seat, opener);
+        _timeout(); // the opener misses step 1
+        _assertState(HandState.Showdown);
+        assertTrue(_hv().players[_rosterIndexOf(opener)].folded, "the opener is mucked by force");
+        assertEq(core.obligations(tid).length, 2, "step 2: the two others");
+        _timeout(); // both others miss step 2
         _assertState(HandState.Settle);
-        assertFalse(_hv().players[0].folded);
-        assertFalse(_hv().players[1].folded);
-        assertEq(_seatView(0).strikes, 0);
         _settle();
-        assertEq(_stack(0), 500, "equal hands: own contribution back");
-        assertEq(_stack(1), 500);
-        assertEq(_seatView(0).bond, 100, "no penalty");
-        assertEq(uint8(_seatView(0).status), uint8(SeatStatus.SittingOut), "sitOutNext applied");
-        assertEq(uint8(_seatView(1).status), uint8(SeatStatus.SittingOut));
+        assertEq(_stack(opener), 490, "the opener's blind or call stays in the pot");
+        for (uint8 s; s < 3; ++s) {
+            assertEq(_seatView(s).strikes, 1, "a strike each");
+            assertEq(_seatView(s).bond, 100, "no penalty");
+            assertEq(uint8(_seatView(s).status), uint8(SeatStatus.SittingOut), "sitOutNext applied");
+            if (s != opener) assertEq(_stack(s), 505, "equal hands: half of the opener's 10 each");
+        }
         _checkInvariants();
     }
 
@@ -232,18 +257,19 @@ contract FailuresPostDealScenarios is TableHarness {
         _checkInvariants();
     }
 
-    /// Runout: both miss -> nobody remains, the pot goes to the treasury (no offender wins).
-    function test_runoutBothMissPotForfeited() public {
+    /// Runout: both miss -> nobody remains: the hand is voided, the contributions return and only
+    ///     the penalties go to the treasury (section 8.6).
+    function test_runoutBothMissVoided() public {
         _headsUp(0, 300, 1, 500);
         _dealHand(_deal2("AsAd", "KcKh", "2c7d9hJs3d"));
         _act(0, Action.RaiseTo, 300);
         _act(1, Action.Call, 0);
         _timeout();
-        _settle();
-        assertEq(_stack(0), 0);
-        assertEq(_stack(1), 200);
-        assertEq(bank.totalForfeited(), 600 + 100, "unwinnable pot and penalties forfeited");
-        assertEq(bank.balanceOf(treasury), 600 + 100, "nothing burned: the treasury holds them");
+        _assertState(HandState.Idle);
+        assertEq(_stack(0), 300, "contribution returned");
+        assertEq(_stack(1), 500, "contribution returned");
+        assertEq(bank.totalForfeited(), 100, "the penalties forfeited");
+        assertEq(bank.balanceOf(treasury), 100, "nothing burned: the treasury holds them");
         _checkInvariants();
     }
 
@@ -288,8 +314,8 @@ contract FailuresPostDealScenarios is TableHarness {
         _checkInvariants();
     }
 
-    /// Runout step 2: a missing hole reveal is a hole failure (forced muck, no penalty), not a
-    /// community failure (protocol sections 6.7, 8.4).
+    /// Runout step 2: a missing hole reveal is a hole failure (forced muck, a strike and no
+    /// penalty), not a community failure (protocol sections 6.7, 8.4, 8.5).
     function test_runoutHandsStepFailureIsForcedMuck() public {
         _headsUp(0, 300, 1, 500);
         _dealHand(_deal2("AsAd", "KcKh", "2c7d9hJs3d"));
@@ -301,8 +327,8 @@ contract FailuresPostDealScenarios is TableHarness {
         _timeout();
         assertTrue(_hv().players[0].folded, "forced muck");
         assertFalse(_hv().players[0].penalized);
-        assertEq(_seatView(0).strikes, 0, "no penalty");
-        assertEq(_seatView(0).bond, 100);
+        assertEq(_seatView(0).strikes, 1, "a strike");
+        assertEq(_seatView(0).bond, 100, "no penalty");
         _settle();
         assertEq(_stack(1), 800);
         _checkInvariants();

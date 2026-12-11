@@ -38,7 +38,7 @@ library SettlementLib {
             uint8[18] memory ids;
             (ok, score, ids) = _scores(t, deps, live);
             if (!ok) {
-                _void(t, deps, tableId);
+                _void(t, deps, tableId, HandOutcome.ProtocolFault);
                 return;
             }
             for (uint256 idx; idx < 2 * n; ++idx) {
@@ -50,10 +50,13 @@ library SettlementLib {
         } else {
             equal = true;
         }
-        uint128 forfeited = 0;
-        if (live == 0) forfeited = _unwinnablePot(t, tableId);
-        else _distribute(t, tableId, live, score, equal);
-        forfeited += _sharePenalties(t, tableId);
+        if (live == 0) {
+            // Unreachable (a hand nobody can win is voided, section 8.6); fails safe.
+            _void(t, deps, tableId, HandOutcome.Voided);
+            return;
+        }
+        _distribute(t, tableId, live, score, equal);
+        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
         // forge-lint: disable-start(reentrancy-events)
         emit ITrustPoker.HandEnded(
             tableId,
@@ -120,19 +123,6 @@ library SettlementLib {
         uint8[9] order;
         uint128[9] won;
         uint128 dead; // the posters' dead small blinds, added to the lowest level (section 10.2)
-    }
-
-    /// @notice Nobody can win (section 8.6): the whole pot goes to the treasury. Returns the
-    ///         amount for the caller to forfeit.
-    function _unwinnablePot(Table storage t, uint256 tableId) private returns (uint128 pot) {
-        Hand storage h = t.hand;
-        uint256 n = h.n;
-        pot = _deadMoney(t);
-        for (uint256 i; i < n; ++i) {
-            pot += h.contribution[i];
-        }
-        // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.PotAwarded(tableId, t.handId, 0, pot, new uint8[](0));
     }
 
     /// @notice Pot levels (section 10.2, docs/ARCHITECTURE.md section 8). `equal`: all eligible
@@ -266,23 +256,25 @@ library SettlementLib {
         for (uint256 i; i < n; ++i) {
             if (offenders & HandOps.bit(i) != 0) HandOps.penalize(t, tableId, i, penalty, false);
         }
-        uint128 forfeited = _sharePenalties(t, tableId);
+        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.HandEnded(tableId, t.handId, HandOutcome.CancelledPreDeal);
         _endOfHand(t, deps, tableId, false, forfeited);
     }
 
-    /// @notice Protocol fault (section 8.8): the hand is voided, no penalties for it; penalties
-    ///         charged earlier in the hand are shared (section 10.4).
-    function voidHand(Table storage t, Deps memory deps, uint256 tableId) external {
-        _void(t, deps, tableId);
+    /// @notice Void (sections 8.6, 8.8): a protocol fault (`ProtocolFault`), or every player left
+    ///         failed at a community card (`Voided`). Every contribution and dead small blind
+    ///         returns, no penalty for the fault; penalties charged earlier in the hand are shared
+    ///         (section 10.4).
+    function voidHand(Table storage t, Deps memory deps, uint256 tableId, HandOutcome outcome) external {
+        _void(t, deps, tableId, outcome);
     }
 
-    function _void(Table storage t, Deps memory deps, uint256 tableId) private {
+    function _void(Table storage t, Deps memory deps, uint256 tableId, HandOutcome outcome) private {
         _refund(t);
-        uint128 forfeited = _sharePenalties(t, tableId);
+        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
         // forge-lint: disable-next-line(reentrancy-events)
-        emit ITrustPoker.HandEnded(tableId, t.handId, HandOutcome.ProtocolFault);
+        emit ITrustPoker.HandEnded(tableId, t.handId, outcome);
         _endOfHand(t, deps, tableId, false, forfeited);
     }
 
@@ -345,11 +337,38 @@ library SettlementLib {
 
     // ------------------------------------------------------------------ end of hand (section 10.5)
 
-    /// @notice Position history, strikes, forced removals, deferred leaves, sit-outs; `Idle`.
-    ///         Checks-effects-interactions: every state change, `Idle` included, happens before the
-    ///         bank calls (releases of vacated seats, then the forfeit).
+    /// @notice Frozen amounts (section 8.12), returned to bond and stack as taken, or forfeited if a
+    ///         new deck replaced a withheld card; announced before `HandEnded`. Returns the forfeit.
+    function _settleFrozen(Table storage t, uint256 tableId) private returns (uint128 forfeited) {
+        Hand storage h = t.hand;
+        uint16 frozen = h.frozenMask;
+        if (frozen == 0) return 0;
+        h.frozenMask = 0;
+        uint16 forfeit = h.forfeitMask;
+        for (uint256 i; frozen >> i != 0; ++i) {
+            uint16 b = HandOps.bit(i);
+            if (frozen & b == 0) continue;
+            uint128 fromBond = h.frozenBond[i];
+            uint128 fromStack = h.frozenStack[i];
+            uint8 seatIdx = h.roster[i];
+            bool lost = forfeit & b != 0;
+            if (lost) {
+                forfeited += fromBond + fromStack;
+            } else {
+                Seat storage seat = t.seats[seatIdx];
+                seat.bond += fromBond;
+                seat.stack += fromStack;
+            }
+            // forge-lint: disable-next-line(reentrancy-events)
+            emit ITrustPoker.FrozenSettled(tableId, t.handId, seatIdx, fromBond + fromStack, lost);
+        }
+    }
+
+    /// @notice Position history, strikes, forced removals, deferred leaves,
+    ///         sit-outs; `Idle`. Checks-effects-interactions: every state change, `Idle` included,
+    ///         happens before the bank calls (releases of vacated seats, then the forfeit).
     /// @param settled The hand ended through `Settle` (not cancelled or voided).
-    /// @param forfeited An unwinnable pot and penalties nobody can receive, for the treasury
+    /// @param forfeited Penalties nobody can receive and forfeited frozen amounts, for the treasury
     ///        (section 10.4).
     function _endOfHand(Table storage t, Deps memory deps, uint256 tableId, bool settled, uint128 forfeited)
         private
@@ -375,7 +394,7 @@ library SettlementLib {
 
         h.state = HandState.Idle;
         h.toAct = NONE;
-        h.contenderPhase = false;
+        h.tier = HandOps.TIER_A;
         h.designate = false;
         h.obligedMask = 0;
         h.pendingMask = 0;
@@ -412,12 +431,13 @@ library SettlementLib {
         }
     }
 
-    /// @notice Strike accounting of a settled hand (section 8.9): every participant that did not
-    ///         offend counts one more clean hand; `strikeDecayHands` of them remove a strike.
+    /// @notice Strike accounting of a settled hand (section 8.9): every participant without a strike
+    ///         in it (a penalty or a forced muck) counts one more clean hand; `strikeDecayHands` of
+    ///         them remove a strike.
     function _strikeDecay(Table storage t, uint256 n) private {
         Hand storage h = t.hand;
         uint16 decay = t.params.strikeDecayHands;
-        uint16 offenders = h.offenderMask;
+        uint16 offenders = h.offenderMask | h.struckMask;
         for (uint256 i; i < n; ++i) {
             if (offenders & HandOps.bit(i) != 0) continue;
             Seat storage seat = t.seats[h.roster[i]];

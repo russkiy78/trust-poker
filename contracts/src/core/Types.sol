@@ -61,19 +61,20 @@ struct Seat {
 /// @notice One used card of the hand (docs/ARCHITECTURE.md sections 4 and 5.5). After a new deck
 ///         (docs/PROTOCOL.md section 9.3) the community slots of the empty board positions hold its
 ///         cards.
-/// @dev `tag` is the `handId` the meta fields (`mask`, `recMask`, `cardId`) belong to. A slot whose
-///      tag differs from the current hand reads as `mask = recMask = cardId = 0`, so meta needs no
-///      reset per hand. The accumulator `acc` is meaningful only while `mask != 0` (the first share
-///      overwrites it); the recovery accumulator `rec` (section 8.11) likewise with `recMask`.
-///      Points take 3 slots each (A11).
+/// @dev `tag` is the `handId` the meta fields (`mask`, `partMask`, `recMask`, `cardId`) belong to. A
+///      slot whose tag differs from the current hand reads as all of them 0, so meta needs no reset
+///      per hand. The accumulator `acc` is meaningful only while `mask | partMask != 0` (the first
+///      share or part overwrites it); the recovery accumulator `rec` (section 8.11) likewise with
+///      `recMask`. Points take 3 slots each (A11).
 struct CardSlot {
     PointS c1;
     PointS c2;
     PointS acc;
     uint64 tag;
-    uint16 mask;
+    uint16 mask; // participants whose share (strict hand, new deck) or board-key share is in `acc`
     uint8 cardId;
     uint16 recMask; // helpers whose recovery share is in `rec`
+    uint16 partMask; // resilient hand, first deck: participants whose hand-key part is in `acc` (6.4)
     PointS rec;
 }
 
@@ -130,8 +131,9 @@ struct Hand {
     uint64 deadline;
     uint64 startBlock;
     bool runoutHands; // `Runout` step 2 (hands); false in step 1 (board), section 6.7
-    /// @dev Phase of `Reveal`, `Runout` and `Showdown` (section 6): false = phase A, true = phase B.
-    bool contenderPhase;
+    /// @dev Open phase or tier of `Reveal`, `Runout` and `Showdown` (sections 6, 6.8, 6.11): 0 = phase
+    ///      A, 1 .. 6 = the tiers of phase B (`HandOps.TIER_*`).
+    uint8 tier;
     /// @dev Generation of the current deck: 0 = the hand's first deck (section 9.1).
     uint8 deckGen;
     /// @dev A resilient hand (section 6.1): a resilient table and `n >= 3`; its keys carry escrows.
@@ -145,6 +147,9 @@ struct Hand {
     bool designate;
     uint8 designated;
     uint64 phaseBlock;
+    /// @dev Roster index of the last player that raised in `Bet[River]`, NONE without one; in
+    ///      `Showdown` the opener (section 6.8).
+    uint8 opener;
     /// @dev Roster bits of the posters (section 5 rule 5a). Each posted a dead small blind
     ///      of exactly `smallBlind` (a poster has `stack >= BB + SB`), so the hand's dead money is
     ///      `count(posters) * smallBlind`; it belongs to the lowest pot level (section 10.2).
@@ -162,6 +167,9 @@ struct Hand {
     uint16 holders; // holders of the current deck (section 6): every participant for deckGen 0
     uint16 recObligedMask; // helpers with a recovery obligation in the current phase (section 8.11)
     uint16 recPendingMask; // helpers whose recovery shares of the current phase are still missing
+    uint16 struckMask; // seats with a strike in this hand without a penalty: forced mucks (8.5, 8.9)
+    uint16 frozenMask; // seats with a frozen amount (section 8.12)
+    uint16 forfeitMask; // frozen amounts a new deck made forfeit (section 8.12)
     // ---- roster
     uint8[9] roster; // seat index per roster index, ascending
     uint8[9] rosterPos; // per seat index: roster index + 1, 0 = not in the hand
@@ -175,13 +183,19 @@ struct Hand {
     uint128[9] contribution;
     uint128[9] streetAmount;
     uint128[9] level;
+    // ---- frozen amounts (section 8.12), valid for the bits of `frozenMask`
+    uint128[9] frozenBond; // taken from the bond
+    uint128[9] frozenStack; // taken from the stack
+    uint32[9] withheld; // deck indices of the community cards the seat owed shares for
     // ---- keys and shuffle (section 6.1, 6.2)
-    PointS[9] pk;
-    /// @dev Joint key of the current deck: `Σ pk` over its holders (sections 6.1, 9.1).
+    PointS[9] pk; // hand keys
+    PointS[9] bpk; // board keys of a resilient hand (section 6.1)
+    /// @dev Joint key of the current deck: `Σ Q` over its holders, `Q = pk + bpk` (sections 1, 6.1,
+    ///      9.1).
     PointS J;
     /// @dev DeckHash of the last accepted deck of the current shuffle: D0 before round 0 (section 6.2).
     bytes32 deckChain;
-    /// @dev Resilient hands (section 6.13): keccak256(abi.encode(pk, A, ct)) of each participant's
+    /// @dev Resilient hands (section 6.13): keccak256(abi.encode(bpk, A, ct)) of each participant's
     ///      escrow. The data is in the `KeySubmitted` event; recovery helpers and complaints re-supply it.
     bytes32[9] escrowHash;
     // ---- used cards, deck indices 0 .. 2n+7 (2n + 8 = 26 for 9 players, section 6.3)
@@ -206,11 +220,12 @@ struct Prep {
     uint8 n;
     uint8 round; // prepared shuffle rounds
     bool ready; // the final deck is stored
-    bool resilient; // a resilient table and `n >= 3`: prepared keys carry escrows (section 6.10)
+    bool resilient; // a resilient table and `n >= 3`: prepared board keys with escrows (section 6.10)
     // ---- fingerprint of the participants: keccak256 chain of (seat, owner, encPk) in roster order
     bytes32 fingerprint;
     uint8[9] roster;
     PointS[9] pk;
+    PointS[9] bpk;
     PointS J;
     bytes32 deckChain;
     bytes32[9] escrowHash;

@@ -34,8 +34,8 @@ abstract contract DeployBase is Script {
         uint256 tableId;
     }
 
-    /// @param treasury Receiver of penalties and unwinnable pots, immutable in the bank
-    ///        (protocol §10.4). Public; its key should not be the deployer's.
+    /// @param treasury Receiver of unreceivable penalties and lost frozen amounts, immutable in
+    ///        the bank (protocol §10.4). Public; its key should not be the deployer's.
     /// @param token The network's dollar token (protocol §3.1), from its profile in networks/.
     function _deployAll(address deployer, address treasury, address token)
         internal

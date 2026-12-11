@@ -20,7 +20,7 @@ import {TestG1} from "../test/utils/TestG1.sol";
 import {
     Point,
     KeyProof,
-    KeyEscrow,
+    HandKeys,
     TableParams,
     TableView,
     HandView,
@@ -334,7 +334,9 @@ contract CheckDeployment is DeployBase {
             Point memory pk = TestG1.mulG(sk);
             sum = G1.add(sum, pk);
             _as(owners[i], keys[i]);
-            core.submitKey(tid, pk, _noEscrow(), kp);
+            HandKeys memory hk;
+            (hk.pk, hk.pkProof) = (pk, kp);
+            core.submitKey(tid, hk);
             _end();
         }
         h = core.handView(tid);
@@ -365,8 +367,6 @@ contract CheckDeployment is DeployBase {
         core.join(tid, uint8(i), buyIn, BotKind.None, encPk, kp, "", _noGrant(), "");
         _end();
     }
-
-    function _noEscrow() internal pure returns (KeyEscrow memory e) {}
 
     /// @dev Simulation only: gives `owner` `value` more dollar tokens by writing the token's
     ///      balance slot, or with `MONEY_SHARES_NATIVE=true` (a token that mirrors the native

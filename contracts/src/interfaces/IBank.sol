@@ -5,7 +5,7 @@ pragma solidity ^0.8.39;
 /// @notice Players deposit into the bank by a bank-specific method (`PlayChipsBank.claim`,
 ///         `TokenBank.deposit`, `TokenBank.depositWithPermit`). The core moves funds between a player's free balance and
 ///         custody with `lock` / `release`. Withdrawals are pulled by the player.
-///         Chips the core forfeits (penalties nobody can receive, unwinnable pots) go to the free
+///         Chips the core forfeits (penalties nobody can receive, lost frozen amounts) go to the free
 ///         balance of the `treasury`, an address fixed at deployment. Nothing is ever burned.
 ///         Amounts are chips; the bank defines what a chip is worth. See docs/ARCHITECTURE.md §6.
 interface IBank {
@@ -42,7 +42,7 @@ interface IBank {
     function release(address player, uint256 amount) external;
 
     /// @notice Core only. Moves `amount` from custody to the treasury's free balance: penalties
-    ///         nobody can receive and pots nobody can win (docs/PROTOCOL.md section 10.4).
+    ///         nobody can receive and lost frozen amounts (docs/PROTOCOL.md section 10.4).
     /// @dev Must never revert for an amount in custody.
     function forfeit(uint256 amount) external;
 

@@ -13,7 +13,7 @@ import {TestG1} from "./TestG1.sol";
 contract ShuffleProver {
     uint256 internal constant R = TestG1.R;
     uint256 internal constant N = 52;
-    bytes32 internal constant TAG_SHUFFLE = keccak256("TrustPoker/v2/shuffle");
+    bytes32 internal constant TAG_SHUFFLE = keccak256("TrustPoker/v3/shuffle");
 
     /// @dev g_1..g_52 (0..51), h (52).
     Point[53] internal ck;
@@ -46,12 +46,10 @@ contract ShuffleProver {
         uint256 s1;
         uint256 sx;
         uint256 r0;
-        uint256 b0;
-        uint256 s0;
         uint256 tau0;
         uint256 target;
         uint256 rhoStar;
-        Point[9] pts; // c_A, c_B, c_d, c_δ, c_Δ, c_A0, c_b0, E_0.c1, E_0.c2
+        Point[8] pts; // c_A, c_B, c_d, c_δ, c_Δ, c_A0, E_0.c1, E_0.c2
     }
 
     function _rnd(S memory s) private pure returns (uint256) {
@@ -157,31 +155,27 @@ contract ShuffleProver {
 
     /// @dev Multi-exponentiation argument commitments (thesis §8.3, m = 1) and the challenge e.
     function _round3(S memory s, Point memory J, Point[104] memory Y) private view {
-        (s.r0, s.b0, s.s0, s.tau0) = (_rnd(s), _rnd(s), _rnd(s), _rnd(s));
+        (s.r0, s.tau0) = (_rnd(s), _rnd(s));
         uint256[] memory a0 = new uint256[](N);
         for (uint256 l; l < N; ++l) {
             a0[l] = s.a0[l];
             s.rhoStar = addmod(s.rhoStar, R - mulmod(s.rho[l], s.b[l], R), R);
         }
         s.pts[5] = _com(a0, s.r0);
-        uint256[] memory one = new uint256[](1);
-        one[0] = s.b0;
-        s.pts[6] = _com(one, s.s0);
         Point[] memory p1 = new Point[](N + 1);
-        Point[] memory p2 = new Point[](N + 2);
+        Point[] memory p2 = new Point[](N + 1);
         uint256[] memory k1 = new uint256[](N + 1);
-        uint256[] memory k2 = new uint256[](N + 2);
+        uint256[] memory k2 = new uint256[](N + 1);
         (p1[0], k1[0]) = (TestG1.G(), s.tau0);
-        (p2[0], k2[0]) = (TestG1.G(), s.b0);
-        (p2[1], k2[1]) = (J, s.tau0);
+        (p2[0], k2[0]) = (J, s.tau0);
         for (uint256 l; l < N; ++l) {
             (p1[l + 1], k1[l + 1]) = (Y[2 * l], s.a0[l]);
-            (p2[l + 2], k2[l + 2]) = (Y[2 * l + 1], s.a0[l]);
+            (p2[l + 1], k2[l + 1]) = (Y[2 * l + 1], s.a0[l]);
         }
-        s.pts[7] = TestG1.msm(p1, k1);
-        s.pts[8] = TestG1.msm(p2, k2);
+        s.pts[6] = TestG1.msm(p1, k1);
+        s.pts[7] = TestG1.msm(p2, k2);
         bytes memory msg_;
-        for (uint256 i = 2; i < 9; ++i) {
+        for (uint256 i = 2; i < 8; ++i) {
             msg_ = bytes.concat(msg_, abi.encode(s.pts[i]));
         }
         s.st = keccak256(abi.encodePacked(s.st, msg_));
@@ -190,10 +184,10 @@ contract ShuffleProver {
 
     function _responses(S memory s) private pure returns (bytes memory proof) {
         uint256 e = s.e;
-        for (uint256 i; i < 9; ++i) {
+        for (uint256 i; i < 8; ++i) {
             proof = bytes.concat(proof, abi.encode(s.pts[i]));
         }
-        uint256[160] memory sc;
+        uint256[158] memory sc;
         for (uint256 l; l < N; ++l) {
             sc[l] = addmod(mulmod(e, s.f[l], R), s.d[l], R); // ã
             sc[104 + l] = addmod(s.a0[l], mulmod(e, s.b[l], R), R); // â
@@ -205,9 +199,7 @@ contract ShuffleProver {
         sc[102] = addmod(mulmod(e, tF, R), s.rd, R); // r̃
         sc[103] = addmod(mulmod(e, s.sx, R), s.s1, R); // s̃
         sc[156] = addmod(s.r0, mulmod(e, s.rB, R), R); // r̂
-        sc[157] = s.b0; // b̂
-        sc[158] = s.s0; // ŝ
-        sc[159] = addmod(s.tau0, mulmod(e, s.rhoStar, R), R); // τ̂
+        sc[157] = addmod(s.tau0, mulmod(e, s.rhoStar, R), R); // τ̂
         proof = bytes.concat(proof, abi.encodePacked(sc));
     }
 }

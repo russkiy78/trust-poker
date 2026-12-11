@@ -20,9 +20,9 @@ import {DeployBase} from "./DeployBase.sol";
 ///           MONEY_TOKEN           the profile's dollar token
 ///           DEPLOYER_PRIVATE_KEY  deployer key (required; never passed on the command line)
 ///           DEPLOYER_ADDRESS      optional; if set, must be the address of the key
-///           TREASURY_ADDRESS      receiver of penalties and unwinnable pots (required; protocol
-///                                 §10.4). Immutable in the bank and public. Must not be the
-///                                 deployer: keep its key apart from the hot keys.
+///           TREASURY_ADDRESS      receiver of unreceivable penalties and lost frozen amounts
+///                                 (required; protocol §10.4). Immutable in the bank and public.
+///                                 Must not be the deployer: keep its key apart from the hot keys.
 contract DeployNetwork is DeployBase {
     function run() external returns (Deployed memory d) {
         string memory network = vm.envString("NETWORK_ID");

@@ -8,6 +8,7 @@ import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
 import {
     Point,
     KeyProof,
+    HandKeys,
     ShareBatch,
     HandState,
     HandView,
@@ -109,7 +110,9 @@ contract FailuresPreDealScenarios is TableHarness {
     }
 
     /// F6: a duplicate key, the identity, a point outside G1, or a last key making J = O are
-    ///     rejected (each with an otherwise valid proof).
+    ///     rejected (each with an otherwise valid proof); in a resilient hand also a board key
+    ///     equal to O, to another key of the hand or to the seat's own hand key, and a last one
+    ///     with Σ bpk_i = O.
     function test_F6_badKeysRejected() public {
         _headsUp(0, 500, 1, 500);
         _startHand();
@@ -124,22 +127,67 @@ contract FailuresPreDealScenarios is TableHarness {
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.DuplicateKey.selector);
-        core.submitKey(tid, pkA, _noEscrow(), dupProof);
+        core.submitKey(tid, _plainKeys(pkA, dupProof));
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.IdentityKey.selector);
-        core.submitKey(tid, TestG1.O(), _noEscrow(), noProof);
+        core.submitKey(tid, _plainKeys(TestG1.O(), noProof));
 
         // Not on the curve: the proof's G1MSM rejects it (protocol §2.7).
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
-        core.submitKey(tid, Point(0, 1, 0, 2), _noEscrow(), noProof);
+        core.submitKey(tid, _plainKeys(Point(0, 1, 0, 2), noProof));
 
         vm.prank(bob);
         vm.expectRevert(ITrustPoker.IdentityJointKey.selector);
-        core.submitKey(tid, TestG1.neg(pkA), _noEscrow(), negProof);
+        core.submitKey(tid, _plainKeys(TestG1.neg(pkA), negProof));
 
         _submitKey(1);
+        _assertState(HandState.Shuffle);
+        _checkInvariants();
+
+        _resilientBoardKeys();
+    }
+
+    /// @dev Keys of roster index `i` whose board key is `bk·G` with a valid proof.
+    function _withBoardKey(uint256 i, uint256 bk) internal view returns (HandKeys memory k) {
+        k = _keysAt(i, _hv().handId, true);
+        k.bpk = TestG1.mulG(bk);
+        k.bpkProof = _keyProof(Ctx.DOMAIN_ESCROW, _hv().handId, _rosterSeat(i), bk);
+    }
+
+    function _keysReverts(uint8 seat, HandKeys memory k, bytes4 err) internal {
+        vm.prank(seated[tid][seat].op);
+        vm.expectRevert(err);
+        core.submitKey(tid, k);
+    }
+
+    /// @dev F6, resilient hand of three: a board key equal to `O`, to another key of the hand or to
+    ///      the seat's own hand key, and a last board key with `Σ bpk_i = O`, are rejected.
+    function _resilientBoardKeys() internal {
+        _createTable(_params());
+        _join(_player("r0"), 0, 500);
+        _join(_player("r1"), 1, 500);
+        _join(_player("r2"), 2, 500);
+        _startHand();
+        assertTrue(_hv().resilient);
+        _submitKey(0);
+        uint256 sk0 = _handSk(0);
+        uint256 bk0 = _boardSk(0);
+        HandKeys memory k = _keysAt(1, _hv().handId, true);
+        k.bpk = TestG1.O();
+        _keysReverts(1, k, ITrustPoker.IdentityKey.selector);
+        _keysReverts(1, _withBoardKey(1, sk0), ITrustPoker.DuplicateKey.selector); // another's pk
+        _keysReverts(1, _withBoardKey(1, bk0), ITrustPoker.DuplicateKey.selector); // another's bpk
+        _keysReverts(1, _withBoardKey(1, _handSk(1)), ITrustPoker.DuplicateKey.selector); // its own pk
+        k = _keysAt(1, _hv().handId, true);
+        k.pk = TestG1.mulG(bk0);
+        k.pkProof = _keyProof(Ctx.DOMAIN_HAND, _hv().handId, 1, bk0);
+        _keysReverts(1, k, ITrustPoker.DuplicateKey.selector); // a hand key equal to another's bpk
+        _submitKey(1);
+        uint256 last = R - addmod(bk0, _boardSk(1), R);
+        _keysReverts(2, _withBoardKey(2, last), ITrustPoker.IdentityJointKey.selector);
+        _submitKey(2);
         _assertState(HandState.Shuffle);
         _checkInvariants();
     }
@@ -392,7 +440,7 @@ contract FailuresPreDealScenarios is TableHarness {
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
         core.submitShuffle(tid, d0, out, flipped);
         flipped = bytes.concat(proof);
-        flipped[6271] ^= 0x01;
+        flipped[6079] ^= 0x01; // the last byte of the 6,080-byte proof
         vm.prank(op);
         vm.expectRevert(ITrustPoker.InvalidProof.selector);
         core.submitShuffle(tid, d0, out, flipped);

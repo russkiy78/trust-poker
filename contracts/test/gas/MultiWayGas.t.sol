@@ -66,10 +66,16 @@ contract MultiWayGasTest is TableHarness {
     }
 
     bool internal failAtFlop;
+    /// @dev Dynamic penalties of the tables created (protocol §4.1); 0 = none.
+    uint8 internal alpha;
+    /// @dev The seat a recovery started for, and what it had frozen (§8.12).
+    uint8 internal recoveredSeat = type(uint8).max;
+    uint128 internal frozenAmount;
 
     function _table(uint256 n) internal {
         TableParams memory p = _params();
         p.maxSeats = 9;
+        p.dynamicPenalty = alpha;
         _createTable(p);
         for (uint256 i; i < n; ++i) {
             _join(_player(string.concat("p", vm.toString(i))), uint8(i), 1000);
@@ -230,7 +236,9 @@ contract MultiWayGasTest is TableHarness {
         vm.warp(uint256(_hv().deadline) + 1);
         core.timeout(tid);
         _rec("timeout Reveal, one offender (a recovery starts)");
-        assertTrue(_hv().recoveredSeat != type(uint8).max, "recovered seat");
+        recoveredSeat = _hv().recoveredSeat;
+        assertTrue(recoveredSeat != type(uint8).max, "recovered seat");
+        frozenAmount = _hv().players[_rosterIndexOf(recoveredSeat)].frozen;
         for (uint256 phase; phase < 2 && _state() == HandState.Reveal; ++phase) {
             _passDesignationBlock();
             Obligation[] memory obs = core.obligations(tid);
@@ -287,7 +295,7 @@ contract MultiWayGasTest is TableHarness {
             core.submitReencrypt(tid, H1, H2, rp);
             _rec(k + 1 == re.length ? "submitReencrypt last (the shuffle opens)" : "submitReencrypt");
         }
-        uint256 m = _shufflers().length;
+        uint256 m = _holders().length;
         _resetChain();
         for (uint8 r; r < m; ++r) {
             _redealRoundGas(
@@ -322,7 +330,7 @@ contract MultiWayGasTest is TableHarness {
 
     function _redealTx(uint8 r, uint256[52] memory perm) internal returns (RoundTx memory x) {
         HandView memory h = _hv();
-        x.seat = h.players[_shufflers()[r]].seat;
+        x.seat = h.players[_holders()[r]].seat;
         x.input = _chain();
         (x.out, x.proof) = shuffleProver.prove(
             _ctx(Ctx.DOMAIN_SHUFFLE, h.handId, x.seat),
@@ -423,6 +431,27 @@ contract MultiWayGasTest is TableHarness {
     ///      shares for five cards: every transaction under 10M gas.
     function test_V10_recoveryGas_n9() public {
         _runRecovery(9);
+    }
+
+    /// M13: nine seats at a table with dynamic penalties (`α = 100`): the designated contender
+    ///      is drawn among the candidates, misses its flop shares, has `L − P_mid` frozen and is
+    ///      recovered; the frozen amount returns at settlement. Every transaction under 10M gas.
+    function test_M13_dynamicPenaltyGas_n9() public {
+        alpha = 100;
+        _table(9);
+        uint128 bond = _tv().params.bond;
+        tag = "dynamic n9 first hand: ";
+        _hand(9);
+        failAtFlop = true;
+        tag = "dynamic n9 freeze and recovery: ";
+        _hand(9);
+        _flush();
+        assertTrue(frozenAmount > 0, "an amount was frozen");
+        assertEq(
+            _seatView(recoveredSeat).bond, bond - _tv().params.penalties.mid, "returned: P_mid paid only"
+        );
+        _checkInvariants();
+        emit log_named_uint("dynamic n = 9, worst transaction", worst);
     }
 
     function _run(uint256 n) internal {

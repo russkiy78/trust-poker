@@ -8,9 +8,9 @@ import {Transcript} from "./Transcript.sol";
 import {HashToCurve} from "./HashToCurve.sol";
 
 /// @title Bayer–Groth shuffle verifier on BLS12-381 `G1` (docs/PROTOCOL.md section 2.4).
-/// @notice Partition m·n = 1·52. The six equations of §2.4 are folded with β^0..β^5 into ONE
-///         `BLS12_G1MSM` over the commitment key, G, J, the 9 proof points and the 208 deck points
-///         (272 entries), accepted iff the result is the identity. The precompile validates every
+/// @notice Partition m·n = 1·52. The five equations of §2.4 are folded with β^0..β^4 into ONE
+///         `BLS12_G1MSM` over the commitment key, G, J, the 8 proof points and the 208 deck points
+///         (271 entries), accepted iff the result is the identity. The precompile validates every
 ///         point (canonical, on the curve, in `G1`); an invalid point makes the call revert.
 ///
 ///         The commitment key `g_1..g_52, h` (§2.6) is derived in the constructor with RFC 9380
@@ -20,33 +20,31 @@ import {HashToCurve} from "./HashToCurve.sol";
 ///         Own implementation from the thesis (docs/references/).
 contract ShuffleVerifier is IShuffleVerifier {
     uint256 internal constant R = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001;
-    bytes32 internal constant TAG_SHUFFLE = keccak256("TrustPoker/v2/shuffle");
+    bytes32 internal constant TAG_SHUFFLE = keccak256("TrustPoker/v3/shuffle");
     bytes internal constant DST = "TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_";
     bytes internal constant G_BYTES =
         hex"0000000000000000000000000000000017f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb0000000000000000000000000000000008b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1";
 
     uint256 internal constant N = 52;
-    /// @dev Proof: 9 points, 160 scalars.
-    uint256 internal constant NP = 9;
-    uint256 internal constant NS = 160;
+    /// @dev Proof: 8 points, 158 scalars.
+    uint256 internal constant NP = 8;
+    uint256 internal constant NS = 158;
     uint256 public constant PROOF_BYTES = NP * 128 + NS * 32;
-    /// @dev Scalar offsets: ã (52), b̃_2..b̃_51 (50), r̃, s̃, â (52), r̂, b̂, ŝ, τ̂.
+    /// @dev Scalar offsets: ã (52), b̃_2..b̃_51 (50), r̃, s̃, â (52), r̂, τ̂.
     uint256 internal constant S_AT = 0;
     uint256 internal constant S_BT = 52;
     uint256 internal constant S_RT = 102;
     uint256 internal constant S_ST = 103;
     uint256 internal constant S_AH = 104;
     uint256 internal constant S_RH = 156;
-    uint256 internal constant S_BH = 157;
-    uint256 internal constant S_SH = 158;
-    uint256 internal constant S_TH = 159;
-    /// @dev MSM entries: g_1..g_52 (0..51), h (52), G (53), J (54), proof points (55..63), X (64..167),
-    ///      Y (168..271).
+    uint256 internal constant S_TH = 157;
+    /// @dev MSM entries: g_1..g_52 (0..51), h (52), G (53), J (54), proof points (55..62), X (63..166),
+    ///      Y (167..270).
     uint256 internal constant E_H = 52;
     uint256 internal constant E_PROOF = 55;
-    uint256 internal constant E_X = 64;
-    uint256 internal constant E_Y = 168;
-    uint256 internal constant K = 272;
+    uint256 internal constant E_X = 63;
+    uint256 internal constant E_Y = 167;
+    uint256 internal constant K = 271;
     uint256 internal constant ENT = 160;
 
     /// @dev SSTORE2 data: MSM entries (point, zero scalar) for g_1..g_52, h, G.
@@ -93,7 +91,7 @@ contract ShuffleVerifier is IShuffleVerifier {
         uint256 xOff;
         uint256 yOff;
         uint256 pOff;
-        uint256[6] w; // β^0..β^5
+        uint256[5] w; // β^0..β^4
     }
 
     /// @inheritdoc IShuffleVerifier
@@ -113,7 +111,7 @@ contract ShuffleVerifier is IShuffleVerifier {
         }
         if (!_transcript(v, ctx)) return false;
         v.w[0] = 1;
-        for (uint256 j = 1; j < 6; ++j) v.w[j] = mulmod(v.w[j - 1], v.beta, R);
+        for (uint256 j = 1; j < 5; ++j) v.w[j] = mulmod(v.w[j - 1], v.beta, R);
 
         uint256 buf;
         assembly ("memory-safe") {
@@ -155,17 +153,17 @@ contract ShuffleVerifier is IShuffleVerifier {
         st = _absorb(st, o + 128, 128);
         v.y = Transcript.challenge(st, 0);
         v.z = Transcript.challenge(st, 1);
-        st = _absorb(st, o + 256, 7 * 128);
+        st = _absorb(st, o + 256, 6 * 128);
         v.e = Transcript.challenge(st, 0);
         st = _absorb(st, v.so, NS * 32);
         v.beta = Transcript.challenge(st, 0);
         return v.x != 0 && v.y != 0 && v.z != 0 && v.e != 0 && v.beta != 0;
     }
 
-    /// @dev X entries: scalar e·x^i·(w4 | w5); also T = Π (y·i + x^i − z).
+    /// @dev X entries: scalar e·x^i·(w3 | w4); also T = Π (y·i + x^i − z).
     function _deckX(V memory v, uint256 dst) private pure {
+        uint256 w3 = mulmod(v.w[3], v.e, R);
         uint256 w4 = mulmod(v.w[4], v.e, R);
-        uint256 w5 = mulmod(v.w[5], v.e, R);
         uint256[3] memory c = [v.x, v.y, R - v.z];
         uint256 src = v.xOff;
         uint256 t = 1;
@@ -180,9 +178,9 @@ contract ShuffleVerifier is IShuffleVerifier {
                     r
                 )
                 calldatacopy(dst, src, 128)
-                mstore(add(dst, 128), mulmod(w4, xi, r))
+                mstore(add(dst, 128), mulmod(w3, xi, r))
                 calldatacopy(add(dst, 160), add(src, 128), 128)
-                mstore(add(dst, 288), mulmod(w5, xi, r))
+                mstore(add(dst, 288), mulmod(w4, xi, r))
                 dst := add(dst, 320)
                 src := add(src, 256)
             }
@@ -190,10 +188,10 @@ contract ShuffleVerifier is IShuffleVerifier {
         v.target = t;
     }
 
-    /// @dev Y entries: scalar −â_l·(w4 | w5).
+    /// @dev Y entries: scalar −â_l·(w3 | w4).
     function _deckY(V memory v, uint256 dst) private pure {
+        uint256 n3 = R - v.w[3];
         uint256 n4 = R - v.w[4];
-        uint256 n5 = R - v.w[5];
         uint256 ah = v.so + 32 * S_AH;
         uint256 src = v.yOff;
         assembly ("memory-safe") {
@@ -201,18 +199,18 @@ contract ShuffleVerifier is IShuffleVerifier {
             for { let l := 0 } lt(l, 52) { l := add(l, 1) } {
                 let a := calldataload(add(ah, mul(32, l)))
                 calldatacopy(dst, src, 128)
-                mstore(add(dst, 128), mulmod(n4, a, r))
+                mstore(add(dst, 128), mulmod(n3, a, r))
                 calldatacopy(add(dst, 160), add(src, 128), 128)
-                mstore(add(dst, 288), mulmod(n5, a, r))
+                mstore(add(dst, 288), mulmod(n4, a, r))
                 dst := add(dst, 320)
                 src := add(src, 256)
             }
         }
     }
 
-    /// @dev Proof points c_A, c_B, c_d, c_δ, c_Δ, c_A0, c_b0, E_0.c1, E_0.c2 with their scalars.
+    /// @dev Proof points c_A, c_B, c_d, c_δ, c_Δ, c_A0, E_0.c1, E_0.c2 with their scalars.
     function _proofPoints(V memory v, uint256 dst) private pure {
-        uint256[9] memory ps;
+        uint256[8] memory ps;
         uint256 e = v.e;
         uint256 w0e = mulmod(v.w[0], e, R);
         ps[0] = mulmod(w0e, v.y, R); // c_A: in c_F with e
@@ -221,11 +219,10 @@ contract ShuffleVerifier is IShuffleVerifier {
         ps[3] = v.w[1]; // c_δ
         ps[4] = mulmod(v.w[1], e, R); // c_Δ
         ps[5] = v.w[2]; // c_A0
-        ps[6] = v.w[3]; // c_b0
-        ps[7] = v.w[4]; // E_0.c1
-        ps[8] = v.w[5]; // E_0.c2
+        ps[6] = v.w[3]; // E_0.c1
+        ps[7] = v.w[4]; // E_0.c2
         uint256 src = v.pOff;
-        for (uint256 i; i < 9; ++i) {
+        for (uint256 i; i < 8; ++i) {
             uint256 s = ps[i];
             assembly ("memory-safe") {
                 let a := add(dst, mul(i, 160))
@@ -250,7 +247,7 @@ contract ShuffleVerifier is IShuffleVerifier {
         _hGJ(v, so, buf + E_H * ENT);
     }
 
-    /// @dev w0·ã_l + w1·v_l (l ≤ 51) + w2·â_l (+ w3·b̂ for l = 1), with v_l = e·b̃_(l+1) − b̃_l·ã_(l+1).
+    /// @dev w0·ã_l + w1·v_l (l ≤ 51) + w2·â_l, with v_l = e·b̃_(l+1) − b̃_l·ã_(l+1).
     function _gNeg(V memory v, uint256 so, uint256 l, uint256 eT) private pure returns (uint256 neg) {
         uint256 atl = _cd(so + 32 * (S_AT + l - 1));
         neg = addmod(mulmod(v.w[0], atl, R), mulmod(v.w[2], _cd(so + 32 * (S_AH + l - 1)), R), R);
@@ -260,19 +257,17 @@ contract ShuffleVerifier is IShuffleVerifier {
             uint256 vl = addmod(mulmod(v.e, btl1, R), R - mulmod(btl, _cd(so + 32 * (S_AT + l)), R), R);
             neg = addmod(neg, mulmod(v.w[1], vl, R), R);
         }
-        if (l == 1) neg = addmod(neg, mulmod(v.w[3], _cd(so + 32 * S_BH), R), R);
     }
 
-    /// @dev h: −(w0·r̃ + w1·s̃ + w2·r̂ + w3·ŝ); G: −(w4·τ̂ + w5·b̂); J: −w5·τ̂.
+    /// @dev h: −(w0·r̃ + w1·s̃ + w2·r̂); G: −w3·τ̂; J: −w4·τ̂.
     function _hGJ(V memory v, uint256 so, uint256 dst) private pure {
         uint256 nh = mulmod(v.w[0], _cd(so + 32 * S_RT), R);
         nh = addmod(nh, mulmod(v.w[1], _cd(so + 32 * S_ST), R), R);
         nh = addmod(nh, mulmod(v.w[2], _cd(so + 32 * S_RH), R), R);
-        nh = addmod(nh, mulmod(v.w[3], _cd(so + 32 * S_SH), R), R);
         uint256 th = _cd(so + 32 * S_TH);
         uint256 sh = (R - nh) % R;
-        uint256 sG = (R - addmod(mulmod(v.w[4], th, R), mulmod(v.w[5], _cd(so + 32 * S_BH), R), R)) % R;
-        uint256 sJ = (R - mulmod(v.w[5], th, R)) % R;
+        uint256 sG = (R - mulmod(v.w[3], th, R)) % R;
+        uint256 sJ = (R - mulmod(v.w[4], th, R)) % R;
         assembly ("memory-safe") {
             mstore(add(dst, 128), sh)
             mstore(add(dst, 288), sG)

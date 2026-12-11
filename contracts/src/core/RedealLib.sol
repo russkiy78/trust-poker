@@ -9,6 +9,7 @@ import {
     ReencProof,
     BlindProof,
     HandState,
+    HandOutcome,
     RedealStep,
     RedealView
 } from "../interfaces/ITrustPokerTypes.sol";
@@ -23,9 +24,9 @@ import {SettlementLib} from "./SettlementLib.sol";
 /// @title A new deck after a community failure (docs/PROTOCOL.md sections 8.6, 9).
 /// @notice After a community failure every participant that has not failed (the holders, folded
 ///         or not) re-encrypts its two hole cards under the holders' joint key, all in parallel
-///         (§9.2 step 1); then the holders that are not folded (the shufflers, at least two)
-///         shuffle a new deck under it (step 2). The exclusion (§9.3) tests the deck's first cards
-///         (candidates), without decrypting anything, against those hole cards and the board, in
+///         (§9.2 step 1); then every holder shuffles a new deck under it, in roster order (step 2).
+///         The exclusion (§9.3) tests the deck's first cards (candidates), without decrypting
+///         anything, against those hole cards and the board, in
 ///         passes of two steps (blind, open); the clean candidates become the community cards of
 ///         the empty board positions and the hand resumes, where the folded holders release them.
 /// @dev Linked library; runs in the core's storage context.
@@ -44,21 +45,29 @@ library RedealLib {
     // ------------------------------------------------------------------ start (sections 8.6, 9.1)
 
     /// @notice After the offenders of a community failure folded (section 8.6): one player left →
-    ///         `Settle`, it wins; none → `Settle`, the pot is forfeited; otherwise a new deck held
-    ///         by the current deck's holders without the hand's offenders (section 9.1).
+    ///         `Settle`, it wins; none → the hand is voided; otherwise a new deck held by the current
+    ///         deck's holders without the hand's offenders (section 9.1), with their full keys.
     function afterCommunityFailure(Table storage t, Deps memory deps, uint256 tableId) external {
         Hand storage h = t.hand;
-        if (HandOps.count(HandOps.contenders(h)) <= 1) {
+        uint256 left = HandOps.count(HandOps.contenders(h));
+        if (left == 0) {
+            SettlementLib.voidHand(t, deps, tableId, HandOutcome.Voided);
+            return;
+        }
+        if (left == 1) {
             HandOps.enterSettle(t, tableId, SettleKind.Normal);
             return;
         }
         uint16 holders = h.holders & ~h.offenderMask;
-        Point memory J = KeyOps.keySum(h.pk, holders);
+        Point memory J = KeyOps.fullKeySum(h.pk, h.bpk, holders, h.resilient);
         if (G1.isZero(J)) {
             // Section 9.1: only one party can know every holder's key; the hand is voided.
-            SettlementLib.voidHand(t, deps, tableId);
+            SettlementLib.voidHand(t, deps, tableId, HandOutcome.ProtocolFault);
             return;
         }
+        // Section 8.12: the new deck replaces every unrevealed community card, so a frozen amount
+        // whose withheld cards are among them is forfeited (moved at the end of the hand).
+        _forfeitReplaced(t);
         uint8 gen = h.deckGen + 1;
         h.deckGen = gen;
         h.holders = holders;
@@ -68,7 +77,7 @@ library RedealLib {
         h.deckChain = D0;
         h.state = HandState.Redeal;
         h.toAct = NONE;
-        h.contenderPhase = false;
+        h.tier = HandOps.TIER_A;
         h.designate = false;
         Redeal storage r = h.redeal;
         r.step = RedealStep.Reencrypt;
@@ -83,9 +92,15 @@ library RedealLib {
         HandOps.arm(t, tableId, t.params.timeouts.reveal);
     }
 
-    /// @notice The holders that shuffle the new deck: those not folded (section 9.1).
-    function _shufflers(Hand storage h) private view returns (uint16) {
-        return h.holders & ~h.foldedMask;
+    /// @notice Marks forfeited every frozen amount with a withheld card still unrevealed (section 8.12).
+    function _forfeitReplaced(Table storage t) private {
+        Hand storage h = t.hand;
+        uint16 open = h.frozenMask & ~h.forfeitMask;
+        if (open == 0) return;
+        uint32 u = HandOps.unrevealed(t);
+        for (uint256 i; open >> i != 0; ++i) {
+            if ((open >> i) & 1 != 0 && h.withheld[i] & u != 0) h.forfeitMask |= HandOps.bit(i);
+        }
     }
 
     /// @notice Seats of the roster bits `mask`, ascending.
@@ -102,7 +117,7 @@ library RedealLib {
         Hand storage h = t.hand;
         h.redeal.step = RedealStep.Shuffle;
         h.redeal.round = round;
-        uint16 b = HandOps.bit(HandOps.nth(_shufflers(h), round));
+        uint16 b = HandOps.bit(HandOps.nth(h.holders, round));
         h.obligedMask = b;
         h.pendingMask = b;
         HandOps.arm(t, tableId, t.params.timeouts.shuffleRound);
@@ -188,7 +203,7 @@ library RedealLib {
         uint8 round = r.round;
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.RedealRound(tableId, t.handId, round, h.deckGen, deckOut);
-        if (round + 1 < HandOps.count(_shufflers(h))) {
+        if (round + 1 < HandOps.count(h.holders)) {
             _enterRound(t, tableId, round + 1);
             return;
         }
@@ -206,8 +221,8 @@ library RedealLib {
     }
 
     /// @notice Verifies (§2.5) and stores the re-encryption of roster index `i`'s hole cards: the
-    ///         statement's `c1` and `R = c2 − acc` (the other participants' shares from `DealHole`)
-    ///         come from the hand's first deck.
+    ///         statement's key is the seat's full key `Q_i`; `c1` and `R = c2 − acc` (the other
+    ///         participants' shares from `DealHole`) come from the hand's first deck.
     function _reencrypt(
         Table storage t,
         Deps memory deps,
@@ -227,7 +242,9 @@ library RedealLib {
         }
         bool ok;
         try ISigmaVerifier(deps.sigma)
-            .verifyReencrypt(G1.load(h.pk[i]), G1.load(h.J), c1, R, H1, H2, proof) returns (
+            .verifyReencrypt(
+                KeyOps.fullKey(h.pk[i], h.bpk[i], h.resilient), G1.load(h.J), c1, R, H1, H2, proof
+            ) returns (
             bool v
         ) {
             ok = v;
@@ -258,7 +275,7 @@ library RedealLib {
         uint256 end = start + _needed(h) - _count32(r.cleanMask);
         if (end > 5 + 2 * HandOps.count(h.holders)) {
             // Unreachable: the candidates are distinct cards, so at most one per target is burned.
-            SettlementLib.voidHand(t, deps, tableId);
+            SettlementLib.voidHand(t, deps, tableId, HandOutcome.ProtocolFault);
             return;
         }
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -506,7 +523,8 @@ library RedealLib {
             }
         }
         bool ok;
-        try ISigmaVerifier(deps.sigma).verifyShares(G1.load(h.pk[p.i]), s1, e, proof) returns (bool v) {
+        Point memory q = KeyOps.fullKey(h.pk[p.i], h.bpk[p.i], h.resilient);
+        try ISigmaVerifier(deps.sigma).verifyShares(q, s1, e, proof) returns (bool v) {
             ok = v;
         } catch {}
         if (!ok) revert ITrustPoker.InvalidProof();
@@ -556,6 +574,8 @@ library RedealLib {
             c.tag = handId;
             c.mask = 0;
             c.cardId = 0;
+            c.recMask = 0;
+            c.partMask = 0;
             ++k;
         }
         r.step = RedealStep.None;

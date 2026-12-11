@@ -11,7 +11,8 @@ import {
     SessionGrant,
     Timeouts,
     Penalties,
-    BotKind
+    BotKind,
+    TableMode
 } from "../interfaces/ITrustPokerTypes.sol";
 import {Table, Seat, Deps, Sessions, GrantState, JoinArgs, MAX_SEATS} from "./Types.sol";
 import {HandOps} from "./HandOps.sol";
@@ -86,7 +87,13 @@ library SeatsLib {
 
     function _resolveDefaults(TableParams memory p) private pure {
         uint128 bb = p.bigBlind;
-        if (p.bond == 0) p.bond = 10 * bb;
+        if (p.bond == 0) {
+            // Section 4.1: 10·BB, at a table with dynamic penalties at least a quarter of maxBuyIn.
+            uint128 bond = 10 * bb;
+            uint128 quarter = _quarter(p.maxBuyIn);
+            if (p.dynamicPenalty != 0 && quarter > bond) bond = quarter;
+            p.bond = bond;
+        }
         Timeouts memory to = p.timeouts;
         if (to.keyGen == 0) to.keyGen = 60;
         if (to.shuffleRound == 0) to.shuffleRound = 120;
@@ -112,6 +119,13 @@ library SeatsLib {
         ok = ok && p.bigBlind <= pe.pre && pe.pre <= pe.deal && pe.deal <= pe.mid && pe.mid <= p.bond;
         // Bot limits (section 4.1): at least one seat is left for a person.
         ok = ok && uint256(p.maxMediumBots) + p.maxStrongBots < p.maxSeats;
+        // Dynamic penalties (sections 4.1, 8.12): off, 50, 75 or 100; resilient tables only, with a
+        // bond of at least a quarter of the largest buy-in.
+        uint8 dyn = p.dynamicPenalty;
+        if (dyn != 0) {
+            ok = ok && (dyn == 50 || dyn == 75 || dyn == 100) && p.mode == TableMode.Resilient
+                && p.bond >= _quarter(p.maxBuyIn);
+        }
         Timeouts memory to = p.timeouts;
         ok = ok && _inRange(to.keyGen, 30, 300) && _inRange(to.shuffleRound, 60, 600)
             && _inRange(to.dealHole, 30, 300) && _inRange(to.action, 15, 300) && _inRange(to.reveal, 30, 300);
@@ -129,6 +143,11 @@ library SeatsLib {
             if (uint8(b[i]) & 0xC0 != 0x80) ++chars;
         }
         return chars <= NAME_MAX_CHARS;
+    }
+
+    /// @notice `⌈x / 4⌉`.
+    function _quarter(uint128 x) private pure returns (uint128) {
+        return x / 4 + (x % 4 == 0 ? 0 : 1);
     }
 
     function _inRange(uint32 v, uint32 lo, uint32 hi) private pure returns (bool) {

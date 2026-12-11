@@ -36,6 +36,9 @@ contract RedealScenarios is TableHarness {
 
     // ------------------------------------------------------------------ helpers
 
+    /// @notice Name prefix of the players of the next table: a player sits at one table only.
+    string internal prefix = "p";
+
     /// @notice Table with `n` players at seats 0 .. n−1, `stacks[s]` each (SB 5, BB 10).
     function _tableOf(uint256 n, uint128[9] memory stacks) internal {
         TableParams memory p = _params();
@@ -43,7 +46,7 @@ contract RedealScenarios is TableHarness {
         p.maxSeats = 9;
         _createTable(p);
         for (uint8 s; s < n; ++s) {
-            _join(_player(string.concat("p", vm.toString(uint256(s)))), s, stacks[s]);
+            _join(_player(string.concat(prefix, vm.toString(uint256(s)))), s, stacks[s]);
         }
     }
 
@@ -99,7 +102,7 @@ contract RedealScenarios is TableHarness {
 
     function _roundTx(uint8 r, Point memory J) internal view returns (RoundTx memory t) {
         HandView memory h = _hv();
-        t.seat = h.players[_shufflers()[r]].seat;
+        t.seat = h.players[_holders()[r]].seat;
         t.input = _chain();
         (t.out, t.proof) = shuffleProver.prove(
             _ctx(Ctx.DOMAIN_SHUFFLE, h.handId, t.seat), J, t.input, _rotation(11), keccak256("round")
@@ -718,7 +721,7 @@ contract RedealScenarios is TableHarness {
 
     /// R12 (n = 4): a player folds before the flop, an active player misses its flop shares.
     ///     The folded seat holds the new deck: it re-encrypts its hole cards with the two players
-    ///     left, does not shuffle, blinds and opens; a candidate rigged to hold its hole card is
+    ///     left, shuffles in its roster turn, blinds and opens; a candidate rigged to hold its hole card is
     ///     burned; it releases the new flop in phase A and owes nothing after that. The offender's
     ///     cards are not targets.
     function test_R12_foldedSeatHoldsNewDeck() public {
@@ -731,14 +734,16 @@ contract RedealScenarios is TableHarness {
         assertTrue(_eq(h.J, J), "J of seats 1, 2 and 3");
         _assertAll(ObligationKind.Reencrypt, _seats3(1, 2, 3));
         _reencryptAll();
-        // Only the players left shuffle.
+        // Every holder shuffles, the folded one in its roster turn (section 9.1).
         _assertOnly(1, ObligationKind.RedealShuffle);
         _resetChain();
         _roundReverts(_op(3), _roundTx(0, J), ITrustPoker.NotYourTurn.selector);
         _redealRound(0, _rotation(11));
         _assertOnly(2, ObligationKind.RedealShuffle);
+        _redealRound(1, _rotation(12));
+        _assertOnly(3, ObligationKind.RedealShuffle);
         _setRedealTop("8h4d7h8sKcAh"); // 8h: seat 3's hole card
-        _redealRound(1, _permFor(chainOrder, _redealOrder()));
+        _redealRound(2, _permFor(chainOrder, _redealOrder()));
         RedealView memory v = core.redealView(tid);
         assertEq(v.targets, 6, "the three holders' hole cards, the folded seat's included");
         assertEq(v.candC1.length, 5 + 2 * 3);
@@ -870,5 +875,66 @@ contract RedealScenarios is TableHarness {
 
     function _max(uint256 a, uint256 b) internal pure returns (uint256) {
         return a > b ? a : b;
+    }
+
+    /// R16 (n = 4): a player folded before the failure. The two players left pool what they know
+    ///     of the new deck: the order after their own rounds. The folded holder's round follows and
+    ///     re-randomizes every position, so their pooled order says nothing about which card a
+    ///     candidate holds. Another hand: the folded holder misses its round: `P_mid`, it stays
+    ///     folded, and a new generation starts without it.
+    function test_R16_foldedHolderRoundHidesTheOrder() public {
+        _foldedHolderHand();
+        _reencryptAll();
+        _resetChain();
+        _redealRound(0, _rotation(11)); // seat 1
+        _redealRound(1, _rotation(12)); // seat 2
+        uint8[52] memory pooled = chainOrder; // seats 1 and 2 together
+        Point[104] memory before = _chain();
+        _assertOnly(3, ObligationKind.RedealShuffle);
+        _redealRound(2, _rotation(13)); // the folded holder's round
+        Point[104] memory last = _chain();
+        for (uint256 k; k < 52; ++k) {
+            assertTrue(chainOrder[k] != pooled[k], "no position keeps the pooled card");
+            for (uint256 j; j < 52; ++j) {
+                assertFalse(_eq(last[k], before[j]), "no ciphertext carried over");
+            }
+        }
+        _exclude();
+        _assertState(HandState.Reveal);
+        _assertHolesHidden();
+        _fulfilAll();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _checkDownAndReveal();
+        _fulfilAll();
+        _settle();
+        _checkInvariants();
+
+        prefix = "q";
+        _foldedHolderHand();
+        _reencryptAll();
+        _resetChain();
+        _redealRound(0, _rotation(11));
+        _redealRound(1, _rotation(12));
+        _assertOnly(3, ObligationKind.RedealShuffle);
+        uint64 handId = _hv().handId;
+        vm.expectEmit(address(core));
+        emit ITrustPoker.OffenderPenalized(tid, handId, 3, 50, 1, false);
+        _timeout(); // the folded holder misses its round
+        _assertState(HandState.Redeal);
+        HandView memory h = _hv();
+        assertEq(h.deckGen, 2, "a new generation");
+        assertTrue(h.players[3].folded && h.players[3].penalized, "offender, stays folded");
+        assertFalse(h.players[3].holder, "without it");
+        assertEq(uint8(h.redealStep), uint8(RedealStep.Reencrypt));
+        assertTrue(_eq(h.J, TestG1.add(h.players[1].pk, h.players[2].pk)), "J of the two left");
+        assertEq(_seatView(3).bond, 50, "P_mid");
+        _fulfilAll();
+        for (uint256 guard; guard < 4 && _state() == HandState.Bet; ++guard) {
+            _checkDownAndReveal();
+        }
+        _fulfilAll();
+        _settle();
+        _checkInvariants();
     }
 }

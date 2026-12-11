@@ -87,7 +87,7 @@ library ComplaintLib {
         if (i == j || h.keyMask & HandOps.bit(i) == 0) revert ITrustPoker.InvalidEscrow();
         c.sigma = deps.sigma;
         c.ctxDealer = Ctx.compute(Ctx.DOMAIN_ESCROW, tableId, t.handId, dealerSeat, t.seats[dealerSeat].owner);
-        c.pk = G1.load(h.pk[i]);
+        c.pk = G1.load(h.bpk[i]);
         c.encPk = G1.load(t.seats[h.roster[j]].encPk);
         c.dealer = i;
         c.recipient = j;
@@ -137,7 +137,7 @@ library ComplaintLib {
         if (i == j || p.keyMask & HandOps.bit(i) == 0) revert ITrustPoker.InvalidEscrow();
         c.sigma = deps.sigma;
         c.ctxDealer = Ctx.compute(Ctx.DOMAIN_ESCROW, tableId, handId, dealerSeat, t.seats[dealerSeat].owner);
-        c.pk = G1.load(p.pk[i]);
+        c.pk = G1.load(p.bpk[i]);
         c.encPk = G1.load(t.seats[p.roster[j]].encPk);
         c.dealer = i;
         c.recipient = j;

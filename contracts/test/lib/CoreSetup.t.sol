@@ -11,6 +11,7 @@ import {
     Point,
     KeyProof,
     KeyEscrow,
+    HandKeys,
     ShareBatch,
     TableParams,
     TableView,
@@ -150,13 +151,11 @@ contract CoreSetupTest is TableHarness {
         _headsUp(0, 500, 1, 500);
         _startHand();
         assertFalse(_hv().resilient, "two players: strict hand");
-        KeyEscrow memory e;
-        e.ct = new uint256[](1);
-        Point memory pk = TestG1.mulG(5);
-        KeyProof memory kp;
+        HandKeys memory k = _keysAt(0, _hv().handId, false);
+        k.escrow.ct = new uint256[](1);
         vm.prank(seated[tid][0].op);
         vm.expectRevert(ITrustPoker.InvalidEscrow.selector);
-        core.submitKey(tid, pk, e, kp);
+        core.submitKey(tid, k);
         KeyEscrow memory none;
         vm.expectRevert(ITrustPoker.WrongState.selector);
         core.submitRecoveryShares(tid, none, new ShareBatch[](0));

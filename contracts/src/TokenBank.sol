@@ -31,9 +31,9 @@ interface IERC20Permit {
 ///         `deposit` pulls tokens the caller approved, `depositWithPermit` does the same with an
 ///         EIP-2612 signature in one transaction; `withdraw` debits chips and sends the tokens to
 ///         an address the player chooses. `lock`, `release` and `forfeit` (core only) move chips
-///         inside the bank and never transfer tokens. Forfeited chips (unreceivable penalties, unwinnable pots)
-///         go to the free balance of the `treasury`, which withdraws them like any holder;
-///         nothing is burned. `sweep` credits tokens that arrived without `deposit` to the
+///         inside the bank and never transfer tokens. Forfeited chips (unreceivable penalties,
+///         lost frozen amounts) go to the free balance of the `treasury`, which withdraws them
+///         like any holder; nothing is burned. `sweep` credits tokens that arrived without `deposit` to the
 ///         treasury, so they are not lost either. No owner, no setters.
 /// @dev    The reentrancy guard keeps a token with transfer hooks from re-entering between a
 ///         transfer and its accounting; it uses ordinary storage, so the bank runs on any EVM

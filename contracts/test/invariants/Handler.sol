@@ -9,6 +9,7 @@ import {
     Point,
     KeyProof,
     KeyEscrow,
+    HandKeys,
     TableMode,
     HandState,
     Action,
@@ -90,8 +91,6 @@ contract Handler is Test {
 
     function _noGrant() internal pure returns (SessionGrant memory g) {}
 
-    function _noEscrow() internal pure returns (KeyEscrow memory e) {}
-
     function _tv() internal view returns (TableView memory) {
         return core.tableView(tid);
     }
@@ -140,16 +139,40 @@ contract Handler is Test {
         return (uint256(handId) * 16 + seat + 1) * 1_000_003;
     }
 
+    /// @notice Board key of a resilient hand (§6.1): small, unique, never a hand key.
+    function _bk(uint64 handId, uint8 seat) internal pure returns (uint256) {
+        return (uint256(handId) * 16 + seat + 1) * 1_000_033;
+    }
+
+    /// @notice Full key `q = sk + bk` of `seat` in hand `h` (`sk` in a strict hand, §1).
+    function _q(HandView memory h, uint8 seat) internal pure returns (uint256) {
+        uint256 sk = _sk(h.handId, seat);
+        return h.resilient ? sk + _bk(h.handId, seat) : sk;
+    }
+
+    /// @notice Keys of roster index `i` (`seat`) for hand `handId` of `n` players (§6.1): the hand
+    ///         key, and if `res` the board key with its escrow (accepting Σ verifier: no proofs).
+    function _keys(uint64 handId, uint8 seat, uint256 n, uint256 i, bool res)
+        internal
+        view
+        returns (HandKeys memory k)
+    {
+        k.pk = TestG1.mulG(_sk(handId, seat));
+        if (!res) return k;
+        k.bpk = TestG1.mulG(_bk(handId, seat));
+        k.escrow = _escrow(handId, seat, n, i);
+    }
+
     function _rosterOf(HandView memory h, uint8 seat) internal pure returns (uint256 i) {
         while (h.players[i].seat != seat) ++i;
     }
 
     /// @notice Escrow share `s_ij = f_i(x_j)` of `seat` in hand `handId` of `n` players for roster
-    ///         index `j`: `f_i(x) = sk_i + Σ a_m x^m`, degree n − 2, small coefficients.
+    ///         index `j`: `f_i(x) = bk_i + Σ a_m x^m`, degree n − 2, small coefficients.
     function _escrowShare(uint64 handId, uint8 seat, uint256 n, uint256 j) internal pure returns (uint256 s) {
         uint256 x = j + 1;
         uint256 xp = 1;
-        s = _sk(handId, seat);
+        s = _bk(handId, seat);
         for (uint256 m = 1; m + 2 <= n; ++m) {
             xp *= x;
             s += _coef(handId, seat, m) * xp;
@@ -610,11 +633,9 @@ contract Handler is Test {
             return;
         }
         if (ob.kind == ObligationKind.Key) {
-            Point memory pk = TestG1.mulG(_sk(h.handId, ob.seat));
-            KeyEscrow memory e =
-                h.resilient ? _escrow(h.handId, ob.seat, h.n, _rosterOf(h, ob.seat)) : _noEscrow();
+            HandKeys memory keys = _keys(h.handId, ob.seat, h.n, _rosterOf(h, ob.seat), h.resilient);
             vm.prank(op);
-            try core.submitKey(tid, pk, e, _proof()) {}
+            try core.submitKey(tid, keys) {}
             catch (bytes memory err) {
                 _unexpected("submitKey", err);
             }
@@ -637,7 +658,7 @@ contract Handler is Test {
             }
             return;
         }
-        ShareBatch[] memory b = _shares(h.handId, ob.seat, ob.cardMask, seed);
+        ShareBatch[] memory b = _shares(h, ob.seat, ob.cardMask, seed);
         vm.prank(op);
         try core.submitShares(tid, b) {}
         catch (bytes memory err) {
@@ -645,13 +666,30 @@ contract Handler is Test {
         }
     }
 
-    /// @notice Shares of `seat` for `mask`, split into random batches of at most 16.
-    function _shares(uint64 handId, uint8 seat, uint64 mask, uint256 seed)
+    /// @notice Shares of `seat` for `mask` in hand `h`, split into random batches of at most 16:
+    ///         hole cards with the full key, community cards with the key of their class (§6.4,
+    ///         §6.6: the hand-key parts in a resilient hand's `DealHole`, the board key on its
+    ///         first deck after that, the full key otherwise), never both in one batch.
+    function _shares(HandView memory h, uint8 seat, uint64 mask, uint256 seed)
         internal
         view
-        returns (ShareBatch[] memory)
+        returns (ShareBatch[] memory out)
     {
-        return _sharesWith(_sk(handId, seat), mask, 1 + (seed >> 16) % 16);
+        uint64 holes = mask & uint64((1 << (2 * uint256(h.n))) - 1);
+        uint256 size = 1 + (seed >> 16) % 16;
+        uint256 w = _q(h, seat);
+        if (h.resilient && h.deckGen == 0) {
+            w = h.state == HandState.DealHole ? _sk(h.handId, seat) : _bk(h.handId, seat);
+        }
+        ShareBatch[] memory a = _sharesWith(_q(h, seat), holes, size);
+        ShareBatch[] memory b = _sharesWith(w, mask & ~holes, size);
+        out = new ShareBatch[](a.length + b.length);
+        for (uint256 k; k < a.length; ++k) {
+            out[k] = a[k];
+        }
+        for (uint256 k; k < b.length; ++k) {
+            out[a.length + k] = b[k];
+        }
     }
 
     /// @notice Shares `scalar · c1` for the deck indices in `mask`, in batches of `size`.
@@ -794,13 +832,13 @@ contract Handler is Test {
         }
     }
 
-    /// @notice Roster index `i`'s hole cards under the new key: `(ρ·G, c2 − acc − sk·c1 + ρ·J)`.
+    /// @notice Roster index `i`'s hole cards under the new key: `(ρ·G, c2 − acc − q·c1 + ρ·J)`.
     function _reencrypt(HandView memory h, uint256 i, uint256 seed)
         internal
         view
         returns (Point[2] memory H1, Point[2] memory H2)
     {
-        uint256 sk = _sk(h.handId, h.players[i].seat);
+        uint256 sk = _q(h, h.players[i].seat);
         for (uint256 k; k < 2; ++k) {
             // forge-lint: disable-next-line(unsafe-typecast)
             (Point memory c1, Point memory c2, Point memory acc,,) = core.card(tid, uint8(i + k * h.n));
@@ -870,12 +908,12 @@ contract Handler is Test {
         }
     }
 
-    /// @notice Honest openings `sk·S1` of the seat for some of the candidates it owes (section 9.3).
+    /// @notice Honest openings `q·S1` of the seat for some of the candidates it owes (section 9.3).
     function _open(HandView memory h, Obligation memory ob, address op, uint256 seed) internal {
         RedealView memory v = core.redealView(tid);
         uint8[] memory cand = _subset(ob.cardMask, seed);
         uint256 nt = v.targets;
-        uint256 sk = _sk(h.handId, ob.seat);
+        uint256 sk = _q(h, ob.seat);
         Point[] memory e = new Point[](cand.length * nt);
         for (uint256 j; j < cand.length; ++j) {
             for (uint256 x; x < nt; ++x) {
@@ -906,7 +944,7 @@ contract Handler is Test {
         }
         if (h.players[_rosterOf(h, ob.seat)].folded) return false; // releases are accepted
         if ((seed >> 40) % 2 == 0 && ob.kind != ObligationKind.Recovery) {
-            ShareBatch[] memory b = _shares(h.handId, ob.seat, ob.cardMask, seed);
+            ShareBatch[] memory b = _shares(h, ob.seat, ob.cardMask, seed);
             vm.prank(op);
             try core.submitShares(tid, b) {
                 _violation("6.11: a contender's share accepted in the block of the draw");
@@ -920,8 +958,14 @@ contract Handler is Test {
         return true;
     }
 
+    /// @dev The last tier of phase B: the designated contender alone (section 6.11).
+    uint8 internal constant TIER_LAST = 6;
+
     /// @notice Inv. 16: the designated contender is the one drawn from block `b`'s hash and the
-    ///         hand's data, a contender; phase A holds no obligation of it, phase B only its own.
+    ///         hand's data among the candidates (at a table with dynamic penalties the contenders
+    ///         with the highest cover); no tier but the last holds an obligation of it, the last
+    ///         only its own; folded seats owe only in phase A; with dynamic penalties the tiers
+    ///         before the last hold one cover each.
     function _checkDesignated(HandView memory h) internal {
         uint256 draw = uint256(
             keccak256(abi.encode(blockhash(h.phaseBlock), tid, h.handId, h.deckGen, h.state, h.street))
@@ -929,7 +973,8 @@ contract Handler is Test {
         (uint8 drawn, uint256 c) = _drawAmong(h, draw, type(uint8).max);
         if (c < 3) _violation("inv 16: a designation with fewer than three contenders");
         // A designation that stays when a recovery starts (section 6.11) was drawn among the
-        // contenders of its block, the recovered seat included if it was one then.
+        // candidates of its block, the recovered seat included if it was one then (with what it held
+        // before its penalty and frozen amount).
         bool kept = h.recoveredSeat != type(uint8).max && recoveryBlock[h.handId] > h.phaseBlock;
         if (kept && h.designatedSeat != drawn) (drawn,) = _drawAmong(h, draw, h.recoveredSeat);
         if (h.designatedSeat != drawn) {
@@ -937,24 +982,54 @@ contract Handler is Test {
         }
         Obligation[] memory obs = core.obligations(tid);
         for (uint256 k; k < obs.length; ++k) {
+            if (obs[k].fulfilled) continue;
             bool own = obs[k].seat == h.designatedSeat;
-            if (h.sharePhase == 1 && own) _violation("inv 16: the designated contender owes in phase A");
-            if (h.sharePhase == 2 && !own) _violation("inv 16: phase B holds another obligation");
+            if (h.tier != TIER_LAST && own) {
+                _violation("inv 16: the designated contender owes before the last tier");
+            }
+            if (h.tier == TIER_LAST && !own) _violation("inv 16: the last tier holds another obligation");
+            bool folded = h.players[_rosterOf(h, obs[k].seat)].folded;
+            if (folded != (h.tier == 0)) {
+                _violation("inv 16: a folded seat owes in phase B, or a contender in A");
+            }
+            uint256 held = uint256(_tv().seats[obs[k].seat].bond) + _tv().seats[obs[k].seat].stack;
+            uint256 cv = h.liability == 0 ? 0 : 4 * held / h.liability;
+            if (!folded && !own && h.liability != 0 && h.tier != 1 + (cv > 4 ? 4 : cv)) {
+                _violation("inv 16: a contender outside the tier of its cover");
+            }
         }
         ++designationChecks;
     }
 
-    /// @notice The draw `draw` among the non-folded seats of `h` and `also` (roster order).
+    /// @notice The draw `draw` among the candidates of `h`: its non-folded seats and `also`, at a
+    ///         table with dynamic penalties those of them with the highest cover (roster order).
     function _drawAmong(HandView memory h, uint256 draw, uint8 also)
         internal
-        pure
+        view
         returns (uint8, uint256 c)
     {
         uint8[9] memory seats;
+        uint8[9] memory covers;
+        uint8 best;
+        uint256 l = h.liability;
+        TableView memory t = _tv();
         for (uint256 i; i < h.n; ++i) {
-            if (!h.players[i].folded || h.players[i].seat == also) seats[c++] = h.players[i].seat;
+            uint8 seat = h.players[i].seat;
+            if (h.players[i].folded && seat != also) continue;
+            uint256 held = uint256(t.seats[seat].bond) + t.seats[seat].stack;
+            if (seat == also) held += h.players[i].frozen + paidIn[h.handId][seat];
+            uint8 cv;
+            if (l != 0) cv = 4 * held / l >= 4 ? 4 : uint8(4 * held / l);
+            if (cv > best) best = cv;
+            (seats[c], covers[c]) = (seat, cv);
+            ++c;
         }
-        return (c == 0 ? type(uint8).max : seats[draw % c], c);
+        uint8[9] memory cand;
+        uint256 m;
+        for (uint256 k; k < c; ++k) {
+            if (covers[k] == best) cand[m++] = seats[k];
+        }
+        return (m == 0 ? type(uint8).max : cand[draw % m], c);
     }
 
     /// @notice A random legal action of the player to act (sections 7.2, 7.3).
@@ -984,7 +1059,7 @@ contract Handler is Test {
         }
         // A fold releases every unrevealed community card (section 6.5).
         ShareBatch[] memory release =
-            a == Action.Fold ? _shares(h.handId, seat, _unrevealed(h), seed) : new ShareBatch[](0);
+            a == Action.Fold ? _shares(h, seat, _unrevealed(h), seed) : new ShareBatch[](0);
         _tryAct(sv.operator, h, a, to, release);
         _checkRound();
     }
@@ -1096,24 +1171,30 @@ contract Handler is Test {
             if (window && v.handId == next && v.fingerprintMatches) {
                 while (v.keyMask & (1 << i) != 0) i = (i + 1) % n;
             }
-            uint8 seat = h.players[i].seat;
-            SeatView memory sv = _tv().seats[seat];
-            if (sv.owner == address(0)) return;
-            Point memory pk = TestG1.mulG(_sk(next, seat));
-            bytes32 f = _fingerprint(h);
-            KeyEscrow memory e =
-                _tv().params.mode == TableMode.Resilient && n >= 3 ? _escrow(next, seat, n, i) : _noEscrow();
-            vm.prank(sv.operator);
-            try core.submitNextKey(tid, next, f, pk, e, _proof()) {
-                if (!window) _violation("6.10: a preparation call outside the window");
-            } catch (bytes memory err) {
-                if (window) _unexpected("submitNextKey", err);
-            }
+            if (!_prepKey(h, i, window)) return;
         } else if (!v.ready) {
             _prepRound(h, v, seed);
         }
         if (_handPrint(_hv()) != before) _violation("inv 15: a preparation call changed the current hand");
         _drain();
+    }
+
+    /// @notice The prepared keys of roster index `i` for hand `h.handId + 1`; false if its seat is
+    ///         empty now.
+    function _prepKey(HandView memory h, uint256 i, bool window) internal returns (bool) {
+        uint8 seat = h.players[i].seat;
+        SeatView memory sv = _tv().seats[seat];
+        if (sv.owner == address(0)) return false;
+        uint64 next = h.handId + 1;
+        bytes32 f = _fingerprint(h);
+        HandKeys memory keys = _keys(next, seat, h.n, i, _tv().params.mode == TableMode.Resilient && h.n >= 3);
+        vm.prank(sv.operator);
+        try core.submitNextKey(tid, next, f, keys) {
+            if (!window) _violation("6.10: a preparation call outside the window");
+        } catch (bytes memory err) {
+            if (window) _unexpected("submitNextKey", err);
+        }
+        return true;
     }
 
     /// @notice The next prepared shuffle round of the preparation `v` of hand `h.handId + 1`.
@@ -1325,8 +1406,9 @@ contract Handler is Test {
 
     // ------------------------------------------------------------------ ghost checks
 
-    /// @notice Count of `HandEnded` outcomes (Settled, SplitSettled, CancelledPreDeal, ProtocolFault).
-    uint256[4] public outcomes;
+    /// @notice Count of `HandEnded` outcomes (Settled, SplitSettled, CancelledPreDeal, ProtocolFault,
+    ///         Voided).
+    uint256[5] public outcomes;
     uint256 public showdowns;
     uint8 public maxN; // largest hand of the run
     /// @notice Players dealt in by posting to enter (section 5 rule 5a).
@@ -1340,6 +1422,11 @@ contract Handler is Test {
     uint256 public recoverySubmissions;
     /// @notice The block in which a hand's recovery started.
     mapping(uint64 handId => uint256) internal recoveryBlock;
+    /// @notice Penalties a seat paid in a hand (its cover before them, section 6.11).
+    mapping(uint64 handId => mapping(uint8 seat => uint256)) internal paidIn;
+    /// @notice Amounts frozen (section 8.12), and of them forfeited; checks of inv. 23.
+    uint256 public freezes;
+    uint256 public frozenForfeits;
     uint256 public passesTested;
     uint256 public designationChecks;
     /// @notice Hands that ended with a penalty pool (section 10.4); of them forfeited (nobody clean).
@@ -1383,6 +1470,22 @@ contract Handler is Test {
         }
     }
 
+    /// @notice Inv. 23: an amount is frozen only at a table with dynamic penalties, from a seat that
+    ///         failed in the hand, at most `L − P_mid`.
+    function _checkFrozen(Vm.Log memory lg) private {
+        ++freezes;
+        TableView memory t = _tv();
+        if (t.params.dynamicPenalty == 0) _violation("inv 23: frozen at a table without dynamic penalties");
+        HandView memory h = _hv();
+        if (uint64(uint256(lg.topics[2])) != h.handId || h.state == HandState.Idle) return;
+        (uint128 fromBond, uint128 fromStack,) = abi.decode(lg.data, (uint128, uint128, uint32));
+        if (uint256(fromBond) + fromStack > uint256(h.liability) - t.params.penalties.mid) {
+            _violation("inv 23: frozen more than L - P_mid");
+        }
+        HandPlayerView memory p = h.players[_rosterOf(h, uint8(uint256(lg.topics[3])))];
+        if (!p.penalized || !p.folded) _violation("inv 23: frozen from a seat that did not fail");
+    }
+
     /// @notice The roster bits whose shares reveal deck index `idx` (inv. 6): every participant for
     ///         hole cards and the first deck, the holders for a new deck's community cards.
     function _holdersOf(HandView memory h, uint8 idx) internal pure returns (uint16 mask) {
@@ -1405,7 +1508,7 @@ contract Handler is Test {
         if (h.deckGen == 0) return;
         uint256 s;
         for (uint256 i; i < h.n; ++i) {
-            s += _sk(h.handId, h.players[i].seat);
+            s += _q(h, h.players[i].seat);
         }
         for (uint256 i; i < h.n; ++i) {
             if (!h.players[i].holder) continue;
@@ -1431,6 +1534,7 @@ contract Handler is Test {
             bytes32 sig = lg.topics[0];
             if (sig == ITrustPoker.OffenderPenalized.selector) {
                 (uint128 penalty,,) = abi.decode(lg.data, (uint128, uint8, bool));
+                paidIn[uint64(uint256(lg.topics[2]))][uint8(uint256(lg.topics[3]))] += penalty;
                 SeatView memory s = _tv().seats[uint8(uint256(lg.topics[3]))];
                 if (penalty < _tv().params.penalties.pre && (s.bond != 0 || s.stack != 0)) {
                     _violation("inv 4: offender paid less than P_pre but kept chips");
@@ -1456,6 +1560,11 @@ contract Handler is Test {
                 recoveryBlock[uint64(uint256(lg.topics[2]))] = block.number;
             } else if (sig == ITrustPoker.RecoverySharesSubmitted.selector) {
                 ++recoverySubmissions;
+            } else if (sig == ITrustPoker.Frozen.selector) {
+                _checkFrozen(lg);
+            } else if (sig == ITrustPoker.FrozenSettled.selector) {
+                (, bool forfeited) = abi.decode(lg.data, (uint128, bool));
+                if (forfeited) ++frozenForfeits;
             } else if (sig == ITrustPoker.PassTested.selector) {
                 ++passesTested;
             } else if (sig == ITrustPoker.HandEnded.selector) {

@@ -46,6 +46,11 @@ contract InvariantsTest is Test {
         return TableMode.Resilient;
     }
 
+    /// @notice The table's `dynamicPenalty` (protocol §4.1); `InvariantsDynamicTest` overrides it.
+    function _dynamicPenalty() internal pure virtual returns (uint8) {
+        return 0;
+    }
+
     TrustPoker internal core;
     PlayChipsBank internal bank;
     Handler internal handler;
@@ -69,6 +74,9 @@ contract InvariantsTest is Test {
         p.maxBuyIn = 600;
         p.bond = 50; // = P_mid, the smallest bond protocol section 4.1 allows
         p.mode = _mode();
+        p.dynamicPenalty = _dynamicPenalty();
+        // With dynamic penalties the bond is at least a quarter of the largest buy-in (§4.1).
+        if (p.dynamicPenalty != 0) p.bond = 150;
         SessionGrant memory noGrant;
         tid = core.createTable(p, noGrant, "");
         handler = new Handler(core, bank, tid);
@@ -121,6 +129,10 @@ contract InvariantsTest is Test {
         HandView memory h = core.handView(tid);
         uint256 total = uint256(h.pot) + h.penaltyPool;
         if (h.state == HandState.Idle) assertEq(h.penaltyPool, 0, "inv 18: penalty pool in Idle");
+        for (uint256 i; i < h.n; ++i) {
+            total += h.players[i].frozen;
+            if (h.state == HandState.Idle) assertEq(h.players[i].frozen, 0, "inv 23: frozen in Idle");
+        }
         for (uint256 s; s < 9; ++s) {
             total += uint256(t.seats[s].stack) + t.seats[s].bond;
         }
@@ -171,10 +183,18 @@ contract InvariantsTest is Test {
         }
         Point memory sum = TestG1.O();
         for (uint256 i; i < h.n; ++i) {
+            Point memory pk = h.players[i].pk;
+            Point memory bpk = h.players[i].bpk;
+            if (h.resilient) assertFalse(TestG1.eq(pk, bpk), "inv 8: hand key == board key");
+            else assertTrue(TestG1.eq(bpk, TestG1.O()), "inv 8: a board key in a strict hand");
             for (uint256 j; j < i; ++j) {
-                assertFalse(TestG1.eq(h.players[i].pk, h.players[j].pk), "inv 8: duplicate key");
+                assertFalse(TestG1.eq(pk, h.players[j].pk), "inv 8: duplicate key");
+                if (!h.resilient) continue;
+                assertFalse(TestG1.eq(pk, h.players[j].bpk), "inv 8: a hand key equals a board key");
+                assertFalse(TestG1.eq(bpk, h.players[j].pk), "inv 8: a board key equals a hand key");
+                assertFalse(TestG1.eq(bpk, h.players[j].bpk), "inv 8: duplicate board key");
             }
-            if (h.players[i].holder) sum = TestG1.add(sum, h.players[i].pk);
+            if (h.players[i].holder) sum = TestG1.add(TestG1.add(sum, pk), bpk);
             if (h.deckGen == 0) assertTrue(h.players[i].holder, "9.1: everyone holds the first deck");
             // A new deck is held by every participant that has not failed, folded or not.
             if (h.deckGen != 0 && h.state != HandState.Settle) {
@@ -185,13 +205,13 @@ contract InvariantsTest is Test {
                 );
             }
         }
-        assertTrue(TestG1.eq(sum, h.J), "inv 8: J == sum of the holders' keys");
+        assertTrue(TestG1.eq(sum, h.J), "inv 8: J == sum of the holders' full keys");
         assertFalse(TestG1.eq(h.J, TestG1.O()), "inv 8: J != O");
     }
 
     /// Inv. 16 on the state: a designation exists exactly for the community cards of `Reveal` and
-    /// `Runout` step 1 with three or more contenders; the designated seat is a contender; phase A
-    /// holds no obligation of it once drawn, phase B only its own.
+    /// `Runout` step 1 with three or more contenders; the designated seat is a contender; no tier
+    /// before the last holds an obligation of it, the last tier only its own.
     function invariant_designation() public view {
         HandView memory h = core.handView(tid);
         uint256 c;
@@ -213,9 +233,10 @@ contract InvariantsTest is Test {
         assertTrue(found, "inv 16: the designated seat is in the hand");
         Obligation[] memory obs = core.obligations(tid);
         for (uint256 k; k < obs.length; ++k) {
+            if (obs[k].fulfilled) continue;
             bool own = obs[k].seat == h.designatedSeat;
-            if (h.sharePhase == 1) assertFalse(own, "inv 16: the designated contender owes in phase A");
-            else assertTrue(own, "inv 16: phase B holds another obligation");
+            if (h.tier != 6) assertFalse(own, "inv 16: the designated contender owes before the last tier");
+            else assertTrue(own, "inv 16: the last tier holds another obligation");
         }
     }
 
@@ -282,7 +303,8 @@ contract InvariantsTest is Test {
             "hands split (every remaining player failed at its hole cards)", handler.outcomes(1)
         );
         emit log_named_uint("hands cancelled", handler.outcomes(2));
-        emit log_named_uint("hands voided", handler.outcomes(3));
+        emit log_named_uint("hands voided by a protocol fault", handler.outcomes(3));
+        emit log_named_uint("hands voided (every player left failed)", handler.outcomes(4));
         emit log_named_uint("showdowns and runouts", handler.showdowns());
         emit log_named_uint("grants", handler.grantCount());
         emit log_named_uint("largest hand (players)", handler.maxN());
@@ -295,6 +317,8 @@ contract InvariantsTest is Test {
         emit log_named_uint("players dealt in by posting", handler.posters());
         emit log_named_uint("penalty pools shared", handler.penaltyShares());
         emit log_named_uint("penalty pools forfeited", handler.penaltyForfeits());
+        emit log_named_uint("amounts frozen", handler.freezes());
+        emit log_named_uint("frozen amounts forfeited", handler.frozenForfeits());
     }
 }
 
@@ -303,5 +327,13 @@ contract InvariantsTest is Test {
 contract InvariantsStrictTest is InvariantsTest {
     function _mode() internal pure override returns (TableMode) {
         return TableMode.Strict;
+    }
+}
+
+/// @notice The same invariants on a resilient table with dynamic penalties (protocol §4.1, §8.12):
+///         tiers by cover, frozen amounts returned or forfeited.
+contract InvariantsDynamicTest is InvariantsTest {
+    function _dynamicPenalty() internal pure override returns (uint8) {
+        return 100;
     }
 }

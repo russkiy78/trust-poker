@@ -77,7 +77,7 @@ contract HeadsUpGasTest is TableHarness {
         Point memory pk = TestG1.mulG(sk);
         KeyProof memory kp = _keyProof(Ctx.DOMAIN_HAND, _hv().handId, seat, sk);
         vm.prank(seated[tid][seat].op);
-        core.submitKey(tid, pk, _noEscrow(), kp);
+        core.submitKey(tid, _plainKeys(pk, kp));
         _snap(name);
     }
 

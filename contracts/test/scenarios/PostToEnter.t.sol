@@ -327,7 +327,7 @@ contract PostToEnterScenarios is TableHarness {
     }
 
     /// P14: the dead small blind belongs to the lowest pot level: won with the main pot, never
-    ///      returned to the poster; forfeited with an unwinnable pot.
+    ///      returned to the poster; returned with the contributions when nobody can win.
     function test_P14_deadBlindInTheLowestLevel() public {
         // Side pot. Seat 0 is short (20) and goes all-in; the poster has the largest contribution.
         TableParams memory p = _params();
@@ -366,9 +366,14 @@ contract PostToEnterScenarios is TableHarness {
         assertEq(_stack(4), 505 - 10);
         _checkInvariants();
 
-        // Unwinnable pot: two players fold, the poster and the big blind both miss the flop shares
-        // and fold (section 8.6); their penalties go to the two who folded (section 10.4).
+        // Nobody can win: two players fold, the poster and the big blind both miss the flop shares
+        // and fold (section 8.6): the hand is voided, every contribution and the dead blind return,
+        // and their penalties go to the two who folded (section 10.4).
         _threePlusPoster(_params(), "");
+        uint128[6] memory before;
+        for (uint8 seat = 1; seat < 6; ++seat) {
+            before[seat] = _stack(seat);
+        }
         _startHand(); // hand 2 of the new table: roster 1, 3, 4, 5, poster 4; BB 1, SB 5
         _submitKeys();
         _shuffle(_deal4("AsAd", "KsKd", "5c4h", "QhQc"));
@@ -378,11 +383,14 @@ contract PostToEnterScenarios is TableHarness {
         _act(5, Action.Fold, 0);
         _act(1, Action.Check, 0);
         _assertState(HandState.Reveal);
-        uint256 before = bank.totalForfeited();
+        uint256 forfeited = bank.totalForfeited();
         _timeout();
-        _assertState(HandState.Settle);
-        _settle();
-        assertEq(bank.totalForfeited() - before, 10 + 10 + 5 + 5, "the pot with the dead blind");
+        _assertState(HandState.Idle);
+        assertEq(bank.totalForfeited(), forfeited, "nothing forfeited");
+        assertEq(_stack(4), before[4], "the poster's blind and dead blind returned");
+        assertEq(_stack(1), before[1], "the big blind returned");
+        assertEq(_stack(5), before[5] + 50, "the small blind returned, and half of the penalties");
+        assertEq(_stack(3), before[3] + 50, "half of the penalties");
         _checkInvariants();
     }
 

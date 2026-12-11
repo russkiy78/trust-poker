@@ -56,8 +56,11 @@ struct TableParams {
     uint128 bigBlind;
     uint128 minBuyIn;
     uint128 maxBuyIn;
-    uint128 bond; // default 10 * bigBlind
+    uint128 bond; // default 10 * bigBlind; with dynamic penalties at least ceil(maxBuyIn / 4) (§4.1)
     TableMode mode; // §4.1: key escrow and recovery in hands of three or more players
+    /// @dev §4.1, §8.12: 0 = off, or 50, 75, 100 (the percentage of the pot a contender answers for
+    ///      when it fails at a community card); `Resilient` tables only. No default.
+    uint8 dynamicPenalty;
     Timeouts timeouts;
     Penalties penalties;
     uint8 strikeLimit; // default 3
@@ -86,8 +89,8 @@ struct Penalties {
     uint128 mid; // P_mid
 }
 
-/// @notice Table mode (§4.1). `Resilient`: a hand of three or more players escrows its keys, so that
-///         the shares of one failed seat are recovered (§6.13, §8.10). `Strict`: no escrow; a
+/// @notice Table mode (§4.1). `Resilient`: a hand of three or more players escrows its board keys, so
+///         that the community-card shares of one failed seat are recovered (§6.13, §8.10). `Strict`: no escrow; a
 ///         community failure always gives a new deck (§9). A hand of two players is always strict.
 enum TableMode {
     Resilient,
@@ -151,7 +154,8 @@ enum HandOutcome {
     Settled, // §10
     SplitSettled, // §8.5: every remaining player failed at its hole cards
     CancelledPreDeal, // §8.1, §8.2
-    ProtocolFault // §8.8
+    ProtocolFault, // §8.8
+    Voided // §8.6: every player left failed at a community card; contributions returned
 }
 
 /// @notice Obligation kinds reported by `obligations()` (§6, §9).
@@ -179,13 +183,25 @@ struct ShareBatch {
     DleqProof proof;
 }
 
-/// @notice Key-escrow data of one player for one hand (§6.13): Feldman commitments
+/// @notice Key-escrow data of one player's board key for one hand (§6.13): Feldman commitments
 ///         `A_m = a_m·G` (`m = 1..n−2`) and, per recipient in roster order with the submitter
-///         skipped, `ct_ij = s_ij + Pad_ij mod r` (the pad from `K_ij = sk_i·encPk_j`). Empty in a
+///         skipped, `ct_ij = s_ij + Pad_ij mod r` (the pad from `K_ij = bk_i·encPk_j`). Empty in a
 ///         strict hand.
 struct KeyEscrow {
     Point[] A;
     uint256[] ct;
+}
+
+/// @notice A participant's keys for one hand (§6.1, §6.10): the hand key `pk` with a key proof
+///         (§2.2) in the `hand` domain; in a resilient hand also the board key `bpk` with a key
+///         proof in the `escrow` domain and the escrow of `bk` (§6.13). In a strict hand `bpk` is
+///         `O`, `escrow` is empty and `bpkProof` is not read.
+struct HandKeys {
+    Point pk;
+    KeyProof pkProof;
+    Point bpk;
+    KeyProof bpkProof;
+    KeyEscrow escrow;
 }
 
 /// @notice One obligation of the current state, as reported to clients.
@@ -246,9 +262,10 @@ struct TableView {
 /// @notice Per-roster-entry hand view. Index = roster index.
 struct HandPlayerView {
     uint8 seat;
-    Point pk;
-    /// @dev keccak256(abi.encode(pk, A, ct)) of the player's escrow (§6.13) once its key is in; 0 in
-    ///      a strict hand. The escrow data is in the `KeySubmitted` event.
+    Point pk; // hand key (§6.1)
+    Point bpk; // board key of a resilient hand (§6.1); O in a strict hand
+    /// @dev keccak256(abi.encode(bpk, A, ct)) of the player's escrow (§6.13) once its keys are in; 0
+    ///      in a strict hand. The escrow data is in the `KeySubmitted` event.
     bytes32 escrowHash;
     uint128 contribution;
     uint128 streetAmount;
@@ -264,6 +281,16 @@ struct HandPlayerView {
     bool posted;
     /// @dev Penalized in this hand (§8): receives no share of its penalty pool (§10.4).
     bool penalized;
+    /// @dev `Reveal`, `Runout`, `Showdown` (§6): the phase or tier its obligations belong to, as
+    ///      `HandView.tier`; 0 outside them and for a seat that owes nothing there.
+    uint8 tier;
+    /// @dev At a table with dynamic penalties, while community cards are open with three or more
+    ///      contenders (§6.11): the contender's cover `min(4, ⌊4·(bond + stack)/L⌋)`; 0 otherwise.
+    uint8 cover;
+    /// @dev Frozen amount of the hand (§8.12), and whether a new deck replaced one of its withheld
+    ///      cards (forfeited to the treasury at the end of the hand; otherwise returned).
+    uint128 frozen;
+    bool frozenForfeit;
 }
 
 /// @notice Public view of the current hand.
@@ -290,6 +317,17 @@ struct HandView {
     uint8 runoutStep; // `Runout` only (§6.7): 1 = board, 2 = hands; 0 in every other state
     /// @dev `Reveal`, `Runout`, `Showdown` (§6): 1 = phase A, 2 = phase B; 0 otherwise.
     uint8 sharePhase;
+    /// @dev The open phase or tier of `Reveal`, `Runout`, `Showdown` (§6, §6.8, §6.11): 0 = phase A
+    ///      (the folded holders); in phase B `1 + cover` for the contenders of that cover at a table
+    ///      with dynamic penalties, 5 for every contender but the designated one otherwise (all of
+    ///      them when nobody is designated), 6 for the designated contender alone; in `Showdown` 1 is
+    ///      the opener's step and 5 the others'. 0 outside those states.
+    uint8 tier;
+    /// @dev `Showdown` (§6.8): the opener's seat; 0xff otherwise.
+    uint8 openerSeat;
+    /// @dev At a table with dynamic penalties, while a hand runs: the liability
+    ///      `L = max(P_mid, ⌈α·pot/100⌉)` (§8.12); 0 otherwise.
+    uint128 liability;
     /// @dev The current deck's generation: 0 = the hand's first deck (§9.1).
     uint8 deckGen;
     /// @dev A resilient hand (§6.1): its keys carry escrows.
@@ -299,12 +337,14 @@ struct HandView {
     ///      with `deckGen` 0) the other participants owe `Recovery` obligations for it.
     uint8 recoveredSeat;
     /// @dev Designation (§6.11): `designating` while the current phases have a designated
-    ///      contender; `designatedSeat` once drawn (0xff before); `phaseBlock` = the block `b` of
-    ///      the draw (clients compute the seat from its hash as soon as it is known).
+    ///      contender; `designatedSeat` once drawn (0xff before; shown from block `b + 1` on, before
+    ///      the draw is fixed on chain); `designationFixed` once it is fixed; `phaseBlock` = the
+    ///      block `b` of the draw.
     bool designating;
     uint8 designatedSeat;
+    bool designationFixed;
     uint64 phaseBlock;
-    /// @dev `Redeal` only (§9): the step; the round of its `Shuffle` step (0 .. shufflers − 1, the non-folded holders); the
+    /// @dev `Redeal` only (§9): the step; the round of its `Shuffle` step (0 .. holders − 1); the
     ///      candidates of the current exclusion pass `[passStart, passEnd)`; the clean ones so far
     ///      (bit = candidate index).
     RedealStep redealStep;
@@ -357,6 +397,7 @@ struct TableInfo {
     uint64 createdBlock; // the block of `createTable`
     uint8 maxSeats;
     TableMode mode;
+    uint8 dynamicPenalty; // §4.1: 0 = off, else 50, 75 or 100
     bool isPrivate; // inviteSigner != 0; never changes (§4.3)
     uint32 actionTimeout; // seconds (§4.4)
     uint128 smallBlind;

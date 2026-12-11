@@ -85,6 +85,7 @@ contract TableSeatsScenarios is TableHarness {
 
     /// S10: a share from a non-obligated seat, or beyond the obligation, is rejected.
     function test_S10_sharesOutsideObligationRejected() public {
+        strictTables = true; // DealHole owes hole cards only (resilient hands: E10)
         _headsUp(0, 500, 1, 500);
         _join(_player("carol"), 3, 500); // three-handed: seats 0, 1, 3
         _startHand();

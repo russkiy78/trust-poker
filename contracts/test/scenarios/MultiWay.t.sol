@@ -342,10 +342,11 @@ contract MultiWayScenarios is TableHarness {
         _act(2, Action.Call, 0);
         _assertState(HandState.Reveal);
         // Three contenders, the all-in one included, owe the flop; one of them comes last as the
-        // designated contender (sections 6, 6.11).
+        // designated contender (sections 6, 6.11). Nobody is folded: phase B opens at once.
         _passDesignationBlock();
         uint8 designated = _hv().designatedSeat;
-        assertEq(_hv().sharePhase, 1);
+        assertEq(_hv().sharePhase, 2);
+        assertEq(_hv().tier, 5, "the first tier: every contender but the designated one");
         for (uint8 s; s < 3; ++s) {
             if (s == designated) assertEq(_ownedMask(s), 0, "the designated contender comes last");
             else assertEq(uint8(_kind(s)), uint8(ObligationKind.StreetShares), "a contender owes the flop");
@@ -521,7 +522,7 @@ contract MultiWayScenarios is TableHarness {
         _checkInvariants();
     }
 
-    /// D8 (strict): an all-in player misses Runout after the river: forced muck.
+    /// D8 (strict): an all-in player misses Runout step 2 after the river: forced muck, one strike.
     function test_D8_allInMissesRunoutAfterRiver() public {
         _three(200, 500, 500);
         _dealHand(_deal("AsAd", "KsKd", "2h3s", "AhKc9d8c4h"));
@@ -540,7 +541,8 @@ contract MultiWayScenarios is TableHarness {
         _fulfil(2);
         _timeout(); // seat 0 (the best hand) does not show
         assertTrue(_hv().players[0].folded, "forced muck");
-        assertEq(_seatView(0).strikes, 0, "no penalty");
+        assertEq(_seatView(0).strikes, 1, "one strike");
+        assertEq(_seatView(0).bond, 100, "no penalty");
         _settle();
         assertEq(_stack(0), 0);
         assertEq(_stack(2), 500 + 200 + 5);

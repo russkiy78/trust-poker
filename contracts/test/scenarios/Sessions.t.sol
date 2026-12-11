@@ -321,10 +321,10 @@ contract SessionScenarios is TableHarness {
         KeyProof memory none;
         vm.prank(session);
         vm.expectRevert(ITrustPoker.NotObligated.selector); // the replaced session is not tied to the seat
-        core.submitKey(tid, pk, _noEscrow(), none);
+        core.submitKey(tid, _plainKeys(pk, none));
         vm.prank(p.owner);
         vm.expectRevert(ITrustPoker.NotOperator.selector); // the owner is not the operator
-        core.submitKey(tid, pk, _noEscrow(), none);
+        core.submitKey(tid, _plainKeys(pk, none));
         seated[tid][0].op = fresh;
         _submitKey(0);
         _assertState(HandState.Shuffle);

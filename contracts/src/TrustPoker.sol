@@ -8,6 +8,7 @@ import {
     Point,
     KeyProof,
     KeyEscrow,
+    HandKeys,
     DleqProof,
     TableParams,
     Action,
@@ -220,10 +221,8 @@ contract TrustPoker is ITrustPoker, EIP712 {
         HandLib.startHand(_table(tableId), tableId);
     }
 
-    function submitKey(uint256 tableId, Point calldata pk, KeyEscrow calldata escrow, KeyProof calldata proof)
-        external
-    {
-        PrepLib.submitKey(_table(tableId), _deps(), tableId, pk, escrow, proof);
+    function submitKey(uint256 tableId, HandKeys calldata keys) external {
+        PrepLib.submitKey(_table(tableId), _deps(), tableId, keys);
     }
 
     function complainEscrow(
@@ -296,15 +295,10 @@ contract TrustPoker is ITrustPoker, EIP712 {
 
     // ------------------------------------------------------------------ next hand (§6.10)
 
-    function submitNextKey(
-        uint256 tableId,
-        uint64 handId,
-        bytes32 participants,
-        Point calldata pk,
-        KeyEscrow calldata escrow,
-        KeyProof calldata proof
-    ) external {
-        PrepLib.submitNextKey(_table(tableId), _deps(), tableId, handId, participants, pk, escrow, proof);
+    function submitNextKey(uint256 tableId, uint64 handId, bytes32 participants, HandKeys calldata keys)
+        external
+    {
+        PrepLib.submitNextKey(_table(tableId), _deps(), tableId, handId, participants, keys);
     }
 
     function submitNextShuffle(
@@ -351,6 +345,10 @@ contract TrustPoker is ITrustPoker, EIP712 {
 
     function muck(uint256 tableId, uint64 handId) external {
         HandLib.muck(_table(tableId), tableId, handId);
+    }
+
+    function designate(uint256 tableId) external {
+        HandLib.designate(_table(tableId), tableId);
     }
 
     function timeout(uint256 tableId) external {

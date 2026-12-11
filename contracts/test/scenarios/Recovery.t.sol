@@ -10,6 +10,7 @@ import {
     Point,
     KeyProof,
     KeyEscrow,
+    HandKeys,
     HandState,
     Street,
     Action,
@@ -293,11 +294,11 @@ contract RecoveryScenarios is TableHarness {
 
     // ------------------------------------------------------------------ V2
 
-    /// V2 (n = 3): an active player misses its flop shares in phase A: folded, `P_mid`; two
-    ///    contenders left, so the designation lapses; both owe recovery shares in phase B (the
+    /// V2 (n = 3): an active player misses its flop shares in the first tier: folded, `P_mid`;
+    ///    two contenders left, so the designation lapses; both owe recovery shares in phase B (the
     ///    formerly designated one also its flop shares); the flop is the first deck's; the hand
     ///    goes on heads-up.
-    function test_V2_activeMissesFlopInPhaseA() public {
+    function test_V2_activeMissesFlopInFirstTier() public {
         _open(3);
         _dealHand(_dealN(3));
         _checkDown(); // everyone limps: three contenders
@@ -307,7 +308,7 @@ contract RecoveryScenarios is TableHarness {
         uint8 f = des == 0 ? 1 : 0;
         uint8 o = 3 - des - f;
         _fulfil(o);
-        _timeout(); // f misses phase A
+        _timeout(); // f misses the first tier
         HandView memory h = _hv();
         assertEq(h.recoveredSeat, f);
         assertTrue(h.players[f].folded && h.players[f].penalized);
@@ -331,10 +332,11 @@ contract RecoveryScenarios is TableHarness {
 
     // ------------------------------------------------------------------ V3
 
-    /// V3 (n = 5): one player folds preflop; the designated contender of four misses phase B on
+    /// V3 (n = 5): one player folds preflop; the designated contender of four misses its tier on
     ///    the flop: folded, `P_mid`; three contenders left, so a new designated seat is drawn from
-    ///    the block of the timeout; phase A the other helpers' recovery shares (the folded one's
-    ///    too), phase B the new designated seat's; the flop opens with the first deck's cards.
+    ///    the block of the timeout; phase A the folded helper's recovery shares, then the two other
+    ///    contenders' in the first tier and the new designated seat's in the last; the flop opens
+    ///    with the first deck's cards.
     function test_V3_designatedMissesPhaseB() public {
         _open(5);
         _dealHand(_dealN(5));
@@ -344,7 +346,7 @@ contract RecoveryScenarios is TableHarness {
         _assertState(HandState.Reveal);
         uint8 des = _designated();
         _fulfilAllBut(des);
-        assertEq(_hv().sharePhase, 2, "only the designated contender owes");
+        assertEq(_hv().tier, 6, "the last tier: only the designated contender owes");
         _warpPastDeadline();
         uint256 failBlock = block.number;
         vm.prank(stranger);
@@ -354,20 +356,30 @@ contract RecoveryScenarios is TableHarness {
         assertEq(h.recoveredSeat, des);
         assertTrue(h.designating, "three contenders left: a new designation");
         assertEq(h.phaseBlock, failBlock, "drawn from the block of the timeout");
-        assertEq(h.sharePhase, 1);
+        assertEq(h.sharePhase, 1, "phase A: the folded helper");
         assertEq(_board()[0], 0, "the recovered seat's flop shares are missing");
         uint8 des2 = _designated();
         assertTrue(des2 != des && des2 != 3, "a contender");
         for (uint8 s; s < 5; ++s) {
             if (s == des) continue;
             assertEq(_owes(s, false), 0, "own flop shares delivered or released");
-            assertEq(_owes(s, true), s == des2 ? 0 : _boardMask(5), "phase A: every helper but des2");
+            assertEq(
+                _owes(s, true), s == 3 ? _boardMask(5) : 0, "phase A: the folded helper's recovery shares"
+            );
+        }
+        _recover(3);
+        assertEq(_hv().tier, 5, "phase B, first tier");
+        for (uint8 s; s < 5; ++s) {
+            if (s == des || s == 3) continue;
+            assertEq(
+                _owes(s, true), s == des2 ? 0 : _boardMask(5), "the first tier: the two other contenders"
+            );
         }
         for (uint8 s; s < 5; ++s) {
-            if (s != des && s != des2) _recover(s);
+            if (s != des && s != des2 && s != 3) _recover(s);
         }
-        assertEq(_hv().sharePhase, 2);
-        assertEq(_owes(des2, true), _boardMask(5), "phase B: the new designated seat");
+        assertEq(_hv().tier, 6);
+        assertEq(_owes(des2, true), _boardMask(5), "the last tier: the new designated seat");
         _recover(des2);
         _assertState(HandState.Bet);
         _assertBoard("2c7d9h");
@@ -396,13 +408,14 @@ contract RecoveryScenarios is TableHarness {
         uint8[] memory u = _contendersBut(des); // f, helper, other
         _fulfil(u[1]);
         _fulfil(u[2]);
-        _timeout(); // u[0] misses its flop shares in phase A
+        _timeout(); // u[0] misses its flop shares in the first tier
         HandView memory h = _hv();
         assertEq(h.recoveredSeat, u[0]);
         assertTrue(h.designating, "three contenders left");
         assertEq(h.designatedSeat, des, "the designation stays: it did not fail");
-        assertEq(h.sharePhase, 1);
-        assertEq(_recoverers(), _bit(u[1]) | _bit(u[2]), "phase A: the two other helpers");
+        assertEq(h.sharePhase, 2, "nobody owes in phase A");
+        assertEq(h.tier, 5);
+        assertEq(_recoverers(), _bit(u[1]) | _bit(u[2]), "the first tier: the two other helpers");
         _recover(u[2]);
         _timeout(); // u[1] misses its recovery shares
         _assertState(HandState.Redeal);
@@ -567,17 +580,20 @@ contract RecoveryScenarios is TableHarness {
         assertFalse(h.resilient, "two players: no escrow");
         uint8 a = _rosterSeat(0);
         uint8 b = _rosterSeat(1);
-        uint256 sk = _handSk(a);
-        Point memory pk = TestG1.mulG(sk);
-        KeyEscrow memory e = _escrowFor(0);
-        KeyProof memory kpEscrow = _keyProof(Ctx.DOMAIN_ESCROW, h.handId, a, sk);
-        KeyProof memory kpHand = _keyProof(Ctx.DOMAIN_HAND, h.handId, a, sk);
+        // A board key with its escrow, a board key alone, an escrow alone: a hand of two has none.
+        HandKeys memory k = _keysAt(0, h.handId, true);
         vm.prank(seated[tid][a].op);
         vm.expectRevert(ITrustPoker.InvalidEscrow.selector);
-        core.submitKey(tid, pk, e, kpEscrow);
+        core.submitKey(tid, k);
+        k.escrow = _noEscrow();
         vm.prank(seated[tid][a].op);
         vm.expectRevert(ITrustPoker.InvalidEscrow.selector);
-        core.submitKey(tid, pk, e, kpHand);
+        core.submitKey(tid, k);
+        k = _keysAt(0, h.handId, false);
+        k.escrow = _escrowFor(0);
+        vm.prank(seated[tid][a].op);
+        vm.expectRevert(ITrustPoker.InvalidEscrow.selector);
+        core.submitKey(tid, k);
         _submitKeys();
         h = _hv();
         assertEq(h.players[0].escrowHash, bytes32(0));
@@ -599,9 +615,10 @@ contract RecoveryScenarios is TableHarness {
     // ------------------------------------------------------------------ V9
 
     /// V9 (n = 4): recovery shares rejected: in a hand without a recovery; by a stranger; by the
-    ///    recovered seat; outside the helper's phase; with an escrow that does not match the stored
-    ///    hash; for other cards than the owed ones; with a share proof for another `P` (without
-    ///    `λ_j`, another helper's `P_ij`, the helper's own key); a second time; outside `Reveal`.
+    ///    recovered seat; by the designated contender before the last tier (outside the helper's
+    ///    tier); with an escrow that does not match the stored hash; for other cards than the owed
+    ///    ones; with a share proof for another `P` (without `λ_j`, another helper's `P_ij`, the
+    ///    helper's own keys); a second time; outside `Reveal`.
     function test_V9_recoverySharesRejected() public {
         _open(4);
         _dealHand(_dealN(4));
@@ -615,14 +632,14 @@ contract RecoveryScenarios is TableHarness {
         _fulfil(b);
         _timeout(); // f recovered; the designation stays
         assertEq(_hv().recoveredSeat, f);
-        assertEq(_hv().sharePhase, 1);
+        assertEq(_hv().tier, 5, "the first tier: the helpers a and b");
         uint64 owed = _owes(a, true);
         assertEq(owed, _boardMask(4));
         KeyEscrow memory e = _recoveredEscrow();
         uint256 w = _recScalar(a);
         _recReverts(stranger, w, owed, e, ITrustPoker.NotObligated.selector);
         _recReverts(seated[tid][f].op, 1, owed, e, ITrustPoker.NotObligated.selector);
-        // The designated contender helps in phase B only.
+        // The designated contender helps in the last tier only.
         _recReverts(seated[tid][des].op, _recScalar(des), owed, e, ITrustPoker.NotObligated.selector);
         // Escrows: another seat's, and one with a changed ciphertext.
         _recReverts(opA, w, owed, _escrowFor(b), ITrustPoker.InvalidEscrow.selector);
@@ -637,6 +654,7 @@ contract RecoveryScenarios is TableHarness {
         _recReverts(opA, _escrowShare(f, a), owed, e, ITrustPoker.InvalidProof.selector);
         _recReverts(opA, mulmod(lam, _escrowShare(f, b), R), owed, e, ITrustPoker.InvalidProof.selector);
         _recReverts(opA, _handSk(a), owed, e, ITrustPoker.InvalidProof.selector);
+        _recReverts(opA, _boardSk(a), owed, e, ITrustPoker.InvalidProof.selector);
         _recover(a);
         _recReverts(opA, w, owed, e, ITrustPoker.AlreadyFulfilled.selector);
         _fulfilAll();
@@ -690,7 +708,7 @@ contract RecoveryScenarios is TableHarness {
     // ------------------------------------------------------------------ V12
 
     /// V12 (n = 3): a player misses `Showdown`; at another table an all-in player misses `Runout`
-    ///     step 2: forced muck, no penalty, no recovery (as D6, D8).
+    ///     step 2: forced muck, a strike and no penalty, no recovery (as D6, D8).
     function test_V12_holeFailuresForcedMuck() public {
         _open(3);
         _dealHand(_dealN(3));
@@ -699,14 +717,23 @@ contract RecoveryScenarios is TableHarness {
         _checkDownAndReveal();
         _checkDown();
         _assertState(HandState.Showdown);
-        _fulfil(0);
-        _fulfil(2);
-        _timeout(); // the queens do not show
+        uint8 opener = _hv().openerSeat;
+        if (opener == 1) {
+            _timeout(); // the queens open and do not show
+            _fulfil(0);
+            _fulfil(2);
+        } else {
+            _fulfil(opener);
+            _fulfil(2 - opener);
+            _timeout(); // the queens do not show
+        }
+        _assertState(HandState.Settle);
         HandView memory h = _hv();
         assertTrue(h.players[1].folded, "forced muck");
         assertFalse(h.players[1].penalized);
         assertEq(h.recoveredSeat, NONE);
-        assertEq(_seatView(1).strikes, 0);
+        assertEq(_seatView(1).strikes, 1, "a strike");
+        assertEq(_seatView(1).bond, 100, "no penalty");
         _settle();
         assertEq(_stack(0), 490 + 30, "AK beats 56 among the shown hands");
         _checkInvariants();
@@ -730,7 +757,8 @@ contract RecoveryScenarios is TableHarness {
         h = _hv();
         assertTrue(h.players[0].folded, "forced muck");
         assertEq(h.recoveredSeat, NONE);
-        assertEq(_seatView(0).strikes, 0, "no penalty");
+        assertEq(_seatView(0).strikes, 1, "a strike");
+        assertEq(_seatView(0).bond, 100, "no penalty");
         _settle();
         assertEq(_stack(0), 0);
         assertEq(_stack(2), 500 + 200 + 5);
@@ -780,6 +808,137 @@ contract RecoveryScenarios is TableHarness {
         assertEq(_stack(1), 460 + 90 + pen[1], "the queens win");
         assertEq(_stack(2), 460 + pen[2]);
         assertEq(_stack(3), 500 + pen[3]);
+        _checkInvariants();
+    }
+
+    // ------------------------------------------------------------------ V14 .. V16: late shares
+
+    /// @notice Four players limp; on the flop a contender of the first tier misses its shares and
+    ///         is recovered. Returns the designated seat, the recovered one and the two helpers of
+    ///         the first tier.
+    function _firstTierRecovery(string memory prefix) internal returns (uint8 d, uint8 x, uint8 a, uint8 b) {
+        uint128[] memory st = new uint128[](4);
+        (st[0], st[1], st[2], st[3]) = (500, 500, 500, 500);
+        _openWith(prefix, st);
+        _dealHand(_dealN(4));
+        _checkDown();
+        d = _designated();
+        uint8[] memory u = _contendersBut(d);
+        (x, a, b) = (u[0], u[1], u[2]);
+        _fulfil(a);
+        _fulfil(b);
+        _timeout(); // x misses the first tier
+        HandView memory h = _hv();
+        assertEq(h.recoveredSeat, x);
+        assertEq(h.designatedSeat, d, "the designated seat did not fail");
+        assertEq(_recoverers(), _bit(a) | _bit(b), "the first tier: the two helpers");
+    }
+
+    /// @notice Shares of `seat` with its board key for the cards of `mask`; must revert with `err`.
+    function _lateReverts(uint8 seat, uint64 mask, bytes4 err) internal {
+        uint256 bk = _boardSk(seat);
+        ShareBatch[] memory batch = _batchesFor(TestG1.mulG(bk), bk, mask);
+        vm.prank(seated[tid][seat].op);
+        vm.expectRevert(err);
+        core.submitShares(tid, batch);
+    }
+
+    /// V14 (R, 4): a contender misses its flop shares in the first tier; while the recovery runs it
+    ///     delivers its own shares of flop, turn and river. The recovery ends: the recovery shares
+    ///     collected are dropped and no helper owes one; the flop opens from the first deck once
+    ///     the others' own shares are in; the seat stays folded with its `P_mid`; turn and river
+    ///     need nothing more from it.
+    function test_V14_recoveredSeatDeliversLate() public {
+        (uint8 d, uint8 x, uint8 a, uint8 b) = _firstTierRecovery("p");
+        _fulfilOb(Obligation(a, ObligationKind.Recovery, _owes(a, true), false));
+        assertEq(_recoverers(), _bit(b));
+        uint64 late = _lateMask();
+        assertEq(late, _boardMask(4), "flop, turn and river");
+        _lateShares();
+        assertEq(_recoverers(), 0, "no helper owes a recovery share");
+        for (uint256 idx = 9; idx <= 15; ++idx) {
+            if ((late >> idx) & 1 == 0) continue;
+            (,,, uint16 m,) = core.card(tid, uint8(idx));
+            if (idx <= 11) assertEq(m, 0xf & ~_bit(d), "the flop: x's late share and the helpers' own");
+            else assertEq(m, _bit(x), "turn and river: x's late share");
+        }
+        _assertState(HandState.Reveal);
+        assertEq(_owes(d, false), _flopMask(4), "the designated seat's own shares");
+        HandView memory h = _hv();
+        assertTrue(h.players[x].folded && h.players[x].penalized, "folded with its P_mid");
+        assertEq(_seatView(x).bond, _tv().params.bond - _tv().params.penalties.mid);
+        _fulfil(d);
+        _assertState(HandState.Bet);
+        _assertBoard("2c7d9h");
+        assertEq(_hv().deckGen, 0, "the first deck");
+        _checkDown();
+        _assertState(HandState.Reveal);
+        assertEq(_owes(x, false), 0, "the turn needs nothing more from it");
+        _fulfilAll();
+        _assertBoard("2c7d9hJs");
+        _checkDown();
+        assertEq(_owes(x, false), 0, "nor the river");
+        _finish();
+        _checkInvariants();
+    }
+
+    /// V15 (R, 4): late shares by a seat other than the recovered one; for some of the cards only;
+    ///     a second time; after a helper's timeout started a new deck; in a hand without a
+    ///     recovery: rejected.
+    function test_V15_lateSharesRejected() public {
+        (, uint8 x, uint8 a,) = _firstTierRecovery("p");
+        uint64 late = _lateMask();
+        _lateReverts(a, late, ITrustPoker.NotObligated.selector);
+        _lateReverts(x, _flopMask(4), ITrustPoker.BadCardSet.selector);
+        _lateShares();
+        _lateReverts(x, late, ITrustPoker.NotObligated.selector);
+        _finish();
+        _checkInvariants();
+
+        (, x, a,) = _firstTierRecovery("q");
+        late = _lateMask();
+        _fulfilOb(Obligation(a, ObligationKind.Recovery, _owes(a, true), false));
+        _timeout(); // the other helper misses its recovery shares: a new deck
+        _assertState(HandState.Redeal);
+        _lateReverts(x, late, ITrustPoker.WrongState.selector);
+        _finish();
+        _checkInvariants();
+
+        uint128[] memory st = new uint128[](4);
+        (st[0], st[1], st[2], st[3]) = (500, 500, 500, 500);
+        _openWith("r", st);
+        _dealHand(_dealN(4));
+        _act(3, Action.Fold, 0); // released
+        _checkDown();
+        _assertState(HandState.Reveal);
+        assertEq(_hv().recoveredSeat, NONE);
+        _lateReverts(3, _boardMask(4), ITrustPoker.NotObligated.selector);
+        _finish();
+        _checkInvariants();
+    }
+
+    /// V16 (R, 4): a contender of the first tier is the recovered seat; the designated contender
+    ///     has not submitted; a helper of the first tier still owes its recovery shares when the
+    ///     recovered seat delivers its late shares just before the tier's deadline. The helper owes
+    ///     nothing; the last tier opens with a full deadline of its own; the designated contender's
+    ///     shares are accepted until it, and the flop opens from the first deck.
+    function test_V16_lateSharesOpenTheLastTier() public {
+        (uint8 d,, uint8 a, uint8 b) = _firstTierRecovery("p");
+        _fulfilOb(Obligation(a, ObligationKind.Recovery, _owes(a, true), false));
+        assertEq(_recoverers(), _bit(b));
+        vm.warp(_hv().deadline);
+        vm.roll(vm.getBlockNumber() + 1);
+        _lateShares();
+        HandView memory h = _hv();
+        assertEq(_recoverers(), 0, "the helper owes nothing");
+        assertEq(h.tier, 6, "the last tier");
+        assertEq(h.deadline, block.timestamp + _tv().params.timeouts.reveal, "a full deadline of its own");
+        vm.warp(h.deadline);
+        _fulfil(d);
+        _assertState(HandState.Bet);
+        _assertBoard("2c7d9h");
+        assertEq(_hv().deckGen, 0);
+        _finish();
         _checkInvariants();
     }
 }
