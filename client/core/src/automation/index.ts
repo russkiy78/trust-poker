@@ -6,3 +6,4 @@ export * from './executor';
 export * from './local';
 export * from './guards';
 export * from './precompute';
+export * from './shareKeys';

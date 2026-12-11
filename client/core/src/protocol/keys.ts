@@ -18,13 +18,17 @@ import { R, type Point } from './constants';
 import { toChainPoint, type Crypto } from './crypto';
 import { bytesToBigInt } from './random';
 
-// The curve keys (hand, prepared, seat) live in Z_r of BLS12-381, session keys are secp256k1
+// The curve keys (hand, board, prepared, seat) live in Z_r of BLS12-381, session keys are secp256k1
 // (PROTOCOL §11). A salt names the derivation it belongs to, so keys of different derivations never
 // coincide.
 export const HAND_SALT = 'TrustPoker/v2/hand';
+/** Board keys of a resilient hand (§6.1, §11). */
+export const BOARD_SALT = 'TrustPoker/v2/board';
 export const SEAT_SALT = 'TrustPoker/v2/seat';
 /** Prepared hand keys (§6.10, §11): this prefix, then the participants' fingerprint F as 0x-hex. */
 export const PREPARED_SALT_PREFIX = 'TrustPoker/v2/prepared/';
+/** Prepared board keys (§6.10, §11): this prefix, then F as 0x-hex. */
+export const PREPARED_BOARD_SALT_PREFIX = 'TrustPoker/v2/prepared-board/';
 export const SESSION_SALT = 'TrustPoker/v1/session';
 /** Client-only (docs/CLIENT.md §4, invite links); not part of PROTOCOL §11. */
 export const INVITE_SALT = 'TrustPoker/v1/invite';
@@ -198,6 +202,11 @@ export function deriveHandKey(master: Uint8Array, p: HandKeyParams): bigint {
   return deriveScalar(master, HAND_SALT, p, R).key;
 }
 
+/** Board key bk of a resilient hand (order r, §6.1): info as for the hand key. */
+export function deriveBoardKey(master: Uint8Array, p: HandKeyParams): bigint {
+  return deriveScalar(master, BOARD_SALT, p, R).key;
+}
+
 /** Seat key sk_enc (order r, §4.2): info with handId = 0. */
 export function deriveSeatKey(master: Uint8Array, p: SeatKeyParams): bigint {
   return deriveScalar(master, SEAT_SALT, { ...p, handId: 0n }, R).key;
@@ -233,6 +242,30 @@ export interface KeyPair {
 export function handKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams): KeyPair {
   const sk = deriveHandKey(master, p);
   return { sk, pk: c.mulG(sk) };
+}
+
+export function boardKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams): KeyPair {
+  const sk = deriveBoardKey(master, p);
+  return { sk, pk: c.mulG(sk) };
+}
+
+/**
+ * The keys of a seat in a hand (PROTOCOL §6.1): the hand key `sk`, and in a resilient hand the board
+ * key `bk` (escrowed, §6.13); `board` is null in a strict hand.
+ */
+export interface HandKeySet {
+  hand: KeyPair;
+  board: KeyPair | null;
+}
+
+/**
+ * The full key `q = sk + bk`, `Q = pk + bpk` of a resilient hand, the hand key of a strict one
+ * (PROTOCOL §1): the key of the seat's hole-card shares, of a new deck's cards, of the re-encryption
+ * and of the exclusion's openings, and the key its own hole cards are decoded with.
+ */
+export function fullKey(c: Crypto, k: HandKeySet): KeyPair {
+  if (!k.board) return k.hand;
+  return { sk: (k.hand.sk + k.board.sk) % R, pk: c.add(k.hand.pk, k.board.pk) };
 }
 
 export function seatKeyPair(c: Crypto, master: Uint8Array, p: SeatKeyParams): KeyPair {
@@ -279,6 +312,19 @@ export function derivePreparedHandKey(master: Uint8Array, p: HandKeyParams & { f
 
 export function preparedHandKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams & { fingerprint: Hex }): KeyPair {
   const sk = derivePreparedHandKey(master, p);
+  return { sk, pk: c.mulG(sk) };
+}
+
+/**
+ * Prepared board key (§6.10, §11): salt "TrustPoker/v2/prepared-board/" ‖ F, `info` as for the hand
+ * key. One board key is escrowed to one set of recipients only.
+ */
+export function derivePreparedBoardKey(master: Uint8Array, p: HandKeyParams & { fingerprint: Hex }): bigint {
+  return deriveScalar(master, PREPARED_BOARD_SALT_PREFIX + p.fingerprint.toLowerCase(), p, R).key;
+}
+
+export function preparedBoardKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams & { fingerprint: Hex }): KeyPair {
+  const sk = derivePreparedBoardKey(master, p);
   return { sk, pk: c.mulG(sk) };
 }
 

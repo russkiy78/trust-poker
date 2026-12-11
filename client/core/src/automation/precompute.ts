@@ -160,14 +160,15 @@ export function nextRoundKeyFor(hand: HandView, next: NextHandView, tableId: big
 /**
  * Whether `seat` should prepare its round now: the hand is in Shuffle (J is set), the seat is in
  * the roster and its round has not been submitted yet; or the hand makes a new deck (PROTOCOL §9.2,
- * `J` is the new deck's key, set from the re-encryption step on), the seat is one of its
- * shufflers (a holder that is not folded) and its round is still to come. Returns the key or null.
+ * `J` is the new deck's key, set from the re-encryption step on), the seat holds a share of it
+ * (folded or not: every holder shuffles, in roster order) and its round is still to come. Returns
+ * the key or null.
  */
 export function roundKeyFor(hand: HandView, tableId: bigint, seat: number): RoundKey | null {
   if (hand.state === HandState.Redeal) {
     if (hand.redealStep !== RedealStep.Reencrypt && hand.redealStep !== RedealStep.Shuffle) return null;
-    const shufflers = hand.players.filter((p) => p.holder && !p.folded);
-    const round = shufflers.findIndex((p) => p.seat === seat);
+    const holders = hand.players.filter((p) => p.holder);
+    const round = holders.findIndex((p) => p.seat === seat);
     if (round < 0 || (hand.redealStep === RedealStep.Shuffle && round < hand.redealRound)) return null;
     return { tableId, handId: hand.handId, seat, J: hand.J };
   }

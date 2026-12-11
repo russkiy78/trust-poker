@@ -167,7 +167,7 @@ describe.skipIf(!DEPLOYMENT)('new deck after a community failure (R1), real proo
     const D = await d.player(7);
     const { t, before, cards, dFolds, all } = await foldThenFail(D, [A, B, C]);
 
-    // A, B and D re-encrypt at once, A and B shuffle, all three blind and open; D releases the new
+    // A, B and D re-encrypt at once, all three shuffle (§9.2) and blind and open; D releases the new
     // flop in phase A, then A and B share it, betting goes on to the showdown.
     let s = await d.run(t, all, { bet: dFolds, until: (x) => x.hand.state === HandState.Settle, maxSteps: 500 });
     expect(s.hand.state).toBe(HandState.Settle);
@@ -184,8 +184,8 @@ describe.skipIf(!DEPLOYMENT)('new deck after a community failure (R1), real proo
     expect(named(evs, 'OffenderPenalized').map((e) => [Number(e.args.seat), e.args.penalty, e.args.folded])).toEqual([[2, 50n, true]]);
     expect(named(evs, 'RedealStarted').map((e) => [Number(e.args.deckGen), (e.args.holders as number[]).map(Number)])).toEqual([[1, [0, 1, 3]]]);
     expect(new Set(named(evs, 'HolesReencrypted').map((e) => Number(e.args.seat)))).toEqual(new Set([0, 1, 3]));
-    // Two shufflers: the folded holder does not shuffle.
-    expect(named(evs, 'RedealRound').map((e) => Number(e.args.round))).toEqual([0, 1]);
+    // Every holder shuffles, the folded one too, in roster order.
+    expect(named(evs, 'RedealRound').map((e) => Number(e.args.round))).toEqual([0, 1, 2]);
     for (const name of ['Blinded', 'Opened']) {
       expect(new Set(named(evs, name).map((e) => Number(e.args.seat)))).toEqual(new Set([0, 1, 3]));
     }

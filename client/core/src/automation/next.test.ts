@@ -18,8 +18,8 @@ import { LocalProver } from '../prover/local';
 import { PriorityProver } from '../prover/priority';
 import type { JobKind, ProofTimings, ProveOptions, Prover, ProverJob } from '../prover/types';
 import { BlockedActionError, buildCall, isBenignRace, type ExecutorContext } from './executor';
-import { currentHandKeyPair, nextHandKeyPair, preparedDeck, previousDeck, rosterFingerprint, shuffleRoundEvents } from './local';
-import { handKeyPair, participantsFingerprint } from '../protocol/keys';
+import { currentHandKeys, nextHandKeys, preparedDeck, previousDeck, rosterFingerprint, shuffleRoundEvents } from './local';
+import { boardKeyPair, handKeyPair, participantsFingerprint, type HandKeySet } from '../protocol/keys';
 import { ShufflePrecomputer, nextRoundKeyFor, prepareRounds } from './precompute';
 import { DEFAULT_SWITCHES, designatedTrigger, isPreparation, planNext, predictNextRoster, preparationWindow, triggerWaitMs, type LocalSecrets } from './planner';
 
@@ -369,21 +369,30 @@ describe('executor: submitNextKey and submitNextShuffle', () => {
 
   const table = { chainId: 31337n, core: '0x00000000000000000000000000000000000000cc' as Address, owner: A };
   const FP = '0x1111111111111111111111111111111111111111111111111111111111111111' as const;
+  /** Prepared keys: hand key 11, board key 12 (or none, in a strict preparation). */
+  const prepared = (board = true): HandKeySet & { fingerprint: typeof FP } => ({
+    hand: { sk: 11n, pk: c.mulG(11n) },
+    board: board ? { sk: 12n, pk: c.mulG(12n) } : null,
+    fingerprint: FP,
+  });
+  type KeysArg = { pk: ChainPoint; pkProof: ChainKeyProof; bpk: ChainPoint; bpkProof: ChainKeyProof; escrow: { A: unknown[]; ct: unknown[] } };
   const tv3 = () => {
     const t = mockTable([A, B, C]);
     const enc = [c.mulG(21n), c.mulG(22n), c.mulG(23n)];
     return { ...t, seats: t.seats.map((s, i) => (i < 3 ? { ...s, encPk: toChainPoint(enc[i]!) } : s)) };
   };
 
-  it('strict: submitNextKey(tableId, handId, participants, pk, escrow = empty, proof) with the hand-domain ctx of hand h+1, no prover job', async () => {
+  it('strict: submitNextKey(tableId, handId, participants, keys) with pk, its hand-domain proof of hand h+1, bpk = O, no escrow, no prover job', async () => {
     const { prover, calls } = recProver();
     const pk = c.mulG(11n);
-    const ctx: ExecutorContext = { crypto: c, prover, hand: hand3(HandState.Bet), table, nextHandKey: { sk: 11n, pk, fingerprint: FP } };
+    const ctx: ExecutorContext = { crypto: c, prover, hand: hand3(HandState.Bet), table, nextHandKeys: prepared(false) };
     const call = await buildCall(ctx, { type: 'submitNextKey', seat: 0, nextHandId: 6n, resilient: false, tableId: 7n, handId: 5n, key: 'k', reason: '' });
     expect(call.functionName).toBe('submitNextKey');
-    expect(call.args).toHaveLength(6);
-    expect(call.args.slice(0, 5)).toEqual([7n, 6n, FP, toChainPoint(pk), { A: [], ct: [] }]);
-    expect(checkKeyProof(proofContext({ domain: 'hand', ...table, tableId: 7n, handId: 6n, seat: 0 }), pk, call.args[5] as ChainKeyProof)).toBe(true);
+    expect(call.args).toHaveLength(4);
+    expect(call.args.slice(0, 3)).toEqual([7n, 6n, FP]);
+    const keys = call.args[3] as KeysArg;
+    expect([keys.pk, keys.bpk, keys.escrow]).toEqual([toChainPoint(pk), ZERO_POINT, { A: [], ct: [] }]);
+    expect(checkKeyProof(proofContext({ domain: 'hand', ...table, tableId: 7n, handId: 6n, seat: 0 }), pk, keys.pkProof)).toBe(true);
     expect(calls).toEqual([]);
   });
 
@@ -396,15 +405,17 @@ describe('executor: submitNextKey and submitNextShuffle', () => {
       hand: hand3(HandState.Reveal, { resilient: true }),
       table,
       tableView: tv3(),
-      nextHandKey: { sk: 11n, pk: c.mulG(11n), fingerprint: FP },
+      nextHandKeys: prepared(),
       confirmInputs: async (x) => void confirmed.push(x),
     };
     const call = await buildCall(ctx, { type: 'submitNextKey', seat: 0, nextHandId: 6n, resilient: true, tableId: 7n, handId: 5n, key: 'k', reason: '' });
     expect(call.functionName).toBe('submitNextKey');
     expect(call.args[2]).toBe(FP);
-    const escrow = call.args[4] as { A: unknown[]; ct: unknown[] };
-    expect([escrow.A.length, escrow.ct.length]).toEqual([1, 2]);
-    expect(checkKeyProof(proofContext({ domain: 'escrow', ...table, tableId: 7n, handId: 6n, seat: 0 }), c.mulG(11n), call.args[5] as ChainKeyProof)).toBe(true);
+    const keys = call.args[3] as KeysArg;
+    expect([keys.pk, keys.bpk]).toEqual([toChainPoint(c.mulG(11n)), toChainPoint(c.mulG(12n))]);
+    expect([keys.escrow.A.length, keys.escrow.ct.length]).toEqual([1, 2]);
+    expect(checkKeyProof(proofContext({ domain: 'hand', ...table, tableId: 7n, handId: 6n, seat: 0 }), c.mulG(11n), keys.pkProof)).toBe(true);
+    expect(checkKeyProof(proofContext({ domain: 'escrow', ...table, tableId: 7n, handId: 6n, seat: 0 }), c.mulG(12n), keys.bpkProof)).toBe(true);
     expect(calls).toEqual([['escrow', 'low']]);
     expect(confirmed).toHaveLength(1);
     expect((confirmed[0] as { recipients: { seat: number }[] }).recipients.map((r) => r.seat)).toEqual([1, 2]);
@@ -415,10 +426,12 @@ describe('executor: submitNextKey and submitNextShuffle', () => {
   it('refused outside the window or for another hand', async () => {
     const { prover } = recProver();
     const a = { type: 'submitNextKey' as const, seat: 0, nextHandId: 6n, resilient: false, tableId: 7n, handId: 5n, key: 'k', reason: '' };
-    const ctx = (hand: HandView): ExecutorContext => ({ crypto: c, prover, hand, table, nextHandKey: { sk: 11n, pk: c.mulG(11n), fingerprint: FP } });
+    const ctx = (hand: HandView): ExecutorContext => ({ crypto: c, prover, hand, table, nextHandKeys: prepared(false) });
     await expect(buildCall(ctx(hand3(HandState.Shuffle)), a)).rejects.toThrow(BlockedActionError);
     await expect(buildCall(ctx(hand3(HandState.Bet, { handId: 6n })), a)).rejects.toThrow(BlockedActionError);
-    await expect(buildCall({ ...ctx(hand3(HandState.Bet)), nextHandKey: undefined }, a)).rejects.toThrow(BlockedActionError);
+    await expect(buildCall({ ...ctx(hand3(HandState.Bet)), nextHandKeys: undefined }, a)).rejects.toThrow(BlockedActionError);
+    // A resilient preparation needs the prepared board key.
+    await expect(buildCall({ ...ctx(hand3(HandState.Bet, { resilient: true })), tableView: tv3() }, { ...a, resilient: true })).rejects.toThrow(/board key/);
   });
 
   it('prepared round 0 from deck_0 and round 2 (last) from the preparation\'s deck, with J_next, at low priority', async () => {
@@ -467,33 +480,46 @@ describe('prepared hand keys (§6.10, §11)', () => {
   const keyed = (t: TableView) => ({ ...t, seats: t.seats.map((s, i) => ({ ...s, encPk: toChainPoint(c.mulG(BigInt(31 + i))) })) });
   const seatsOf = (t: TableView, seats: number[]) => seats.map((s) => ({ seat: s, owner: t.seats[s]!.owner, encPk: c.mulG(BigInt(31 + s)) }));
 
-  it('differs from the hand key and from a key prepared for other participants; stable otherwise', () => {
+  it('differ from the hand\'s keys and from keys prepared for other participants; stable otherwise', () => {
     const t = keyed(mockTable([A, B, C]));
     const h = hand3(HandState.Bet);
     const normal = handKeyPair(c, master, { ...params, handId: 6n });
-    const prepared = nextHandKeyPair(c, master, params, h, t);
-    expect(prepared.sk).not.toBe(normal.sk);
-    expect(nextHandKeyPair(c, master, params, h, t).sk).toBe(prepared.sk);
+    const prepared = nextHandKeys(c, master, params, h, t);
+    expect(prepared.fingerprint).toBe(rosterFingerprint(h, t));
+    expect(prepared.hand.sk).not.toBe(normal.sk);
+    expect(prepared.board!.sk).not.toBe(boardKeyPair(c, master, { ...params, handId: 6n }).sk);
+    // BOARD_KEY.md L6: the board key is a separate derivation, never the hand key.
+    expect(prepared.board!.sk).not.toBe(prepared.hand.sk);
+    expect(nextHandKeys(c, master, params, h, t).hand.sk).toBe(prepared.hand.sk);
+    expect(nextHandKeys(c, master, params, h, t).board!.sk).toBe(prepared.board!.sk);
     const otherOwner = { ...t, seats: t.seats.map((s, i) => (i === 2 ? { ...s, owner: D } : s)) };
-    expect(nextHandKeyPair(c, master, params, h, otherOwner).sk).not.toBe(prepared.sk);
+    expect(nextHandKeys(c, master, params, h, otherOwner).hand.sk).not.toBe(prepared.hand.sk);
+    expect(nextHandKeys(c, master, params, h, otherOwner).board!.sk).not.toBe(prepared.board!.sk);
     const otherSeatKey = { ...t, seats: t.seats.map((s, i) => (i === 1 ? { ...s, encPk: toChainPoint(c.mulG(99n)) } : s)) };
-    expect(nextHandKeyPair(c, master, params, h, otherSeatKey).sk).not.toBe(prepared.sk);
+    expect(nextHandKeys(c, master, params, h, otherSeatKey).hand.sk).not.toBe(prepared.hand.sk);
     // PROTOCOL §6.10: F covers (seat, owner, encPk) of every participant, nothing else of the seat.
     const otherStack = { ...t, seats: t.seats.map((s, i) => (i === 1 ? { ...s, stack: s.stack + 1n } : s)) };
-    expect(nextHandKeyPair(c, master, params, h, otherStack).sk).toBe(prepared.sk);
+    expect(nextHandKeys(c, master, params, h, otherStack).hand.sk).toBe(prepared.hand.sk);
     expect(rosterFingerprint(h, t)).toBe(participantsFingerprint(seatsOf(t, [0, 1, 2])));
   });
 
-  it('the hand key the chain holds: the adopted prepared key, else the hand key', () => {
+  it('the keys the chain holds: the adopted prepared keys, else the hand\'s own; a board key only in a resilient hand', () => {
     const t = keyed(mockTable([A, B, C]));
-    const prepared = nextHandKeyPair(c, master, params, hand3(HandState.Bet), t);
-    const normal = handKeyPair(c, master, { ...params, handId: 6n });
-    const h6 = (pk: ChainPoint | null) => hand3(HandState.DealHole, { handId: 6n, players: hand3(HandState.Bet).players.map((p) => (p.seat === 0 && pk ? { ...p, pk } : p)) });
+    const prepared = nextHandKeys(c, master, params, hand3(HandState.Bet), t);
     const at = { ...params, handId: 6n };
-    expect(currentHandKeyPair(c, master, at, h6(toChainPoint(prepared.pk)), t).sk).toBe(prepared.sk);
-    expect(currentHandKeyPair(c, master, at, h6(toChainPoint(normal.pk)), t).sk).toBe(normal.sk);
-    expect(currentHandKeyPair(c, master, at, h6(ZERO_POINT), t).sk).toBe(normal.sk); // KeyGen: nothing on chain yet
-    expect(currentHandKeyPair(c, master, at, h6(toChainPoint(c.mulG(5n))), t).sk).toBe(normal.sk); // a stale key: the hand key
+    const normal = handKeyPair(c, master, at);
+    const normalBoard = boardKeyPair(c, master, at);
+    const h6 = (pk: ChainPoint | null, resilient = false) =>
+      hand3(HandState.DealHole, { handId: 6n, resilient, players: hand3(HandState.Bet).players.map((p) => (p.seat === 0 && pk ? { ...p, pk } : p)) });
+    const adopted = currentHandKeys(c, master, at, h6(toChainPoint(prepared.hand.pk)), t);
+    expect([adopted.hand.sk, adopted.board]).toEqual([prepared.hand.sk, null]);
+    const adoptedR = currentHandKeys(c, master, at, h6(toChainPoint(prepared.hand.pk), true), t);
+    expect([adoptedR.hand.sk, adoptedR.board!.sk]).toEqual([prepared.hand.sk, prepared.board!.sk]);
+    expect(currentHandKeys(c, master, at, h6(toChainPoint(normal.pk)), t).hand.sk).toBe(normal.sk);
+    const ownR = currentHandKeys(c, master, at, h6(toChainPoint(normal.pk), true), t);
+    expect([ownR.hand.sk, ownR.board!.sk]).toEqual([normal.sk, normalBoard.sk]);
+    expect(currentHandKeys(c, master, at, h6(ZERO_POINT), t).hand.sk).toBe(normal.sk); // KeyGen: nothing on chain yet
+    expect(currentHandKeys(c, master, at, h6(toChainPoint(c.mulG(5n))), t).hand.sk).toBe(normal.sk); // a stale key: the hand key
   });
 });
 

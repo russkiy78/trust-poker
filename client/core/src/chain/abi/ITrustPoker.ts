@@ -480,6 +480,11 @@ export const iTrustPokerAbi = [
             "internalType": "enum TableMode"
           },
           {
+            "name": "dynamicPenalty",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
             "name": "timeouts",
             "type": "tuple",
             "internalType": "struct Timeouts",
@@ -625,6 +630,19 @@ export const iTrustPokerAbi = [
         "internalType": "uint256"
       }
     ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "designate",
+    "inputs": [
+      {
+        "name": "tableId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -905,6 +923,33 @@ export const iTrustPokerAbi = [
                 ]
               },
               {
+                "name": "bpk",
+                "type": "tuple",
+                "internalType": "struct Point",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
                 "name": "escrowHash",
                 "type": "bytes32",
                 "internalType": "bytes32"
@@ -963,6 +1008,26 @@ export const iTrustPokerAbi = [
                 "name": "penalized",
                 "type": "bool",
                 "internalType": "bool"
+              },
+              {
+                "name": "tier",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "cover",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "frozen",
+                "type": "uint128",
+                "internalType": "uint128"
+              },
+              {
+                "name": "frozenForfeit",
+                "type": "bool",
+                "internalType": "bool"
               }
             ]
           },
@@ -975,6 +1040,21 @@ export const iTrustPokerAbi = [
             "name": "sharePhase",
             "type": "uint8",
             "internalType": "uint8"
+          },
+          {
+            "name": "tier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "openerSeat",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liability",
+            "type": "uint128",
+            "internalType": "uint128"
           },
           {
             "name": "deckGen",
@@ -1000,6 +1080,11 @@ export const iTrustPokerAbi = [
             "name": "designatedSeat",
             "type": "uint8",
             "internalType": "uint8"
+          },
+          {
+            "name": "designationFixed",
+            "type": "bool",
+            "internalType": "bool"
           },
           {
             "name": "phaseBlock",
@@ -1972,78 +2057,12 @@ export const iTrustPokerAbi = [
         "internalType": "uint256"
       },
       {
-        "name": "pk",
+        "name": "keys",
         "type": "tuple",
-        "internalType": "struct Point",
+        "internalType": "struct HandKeys",
         "components": [
           {
-            "name": "xHi",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "xLo",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "yHi",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "yLo",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      },
-      {
-        "name": "escrow",
-        "type": "tuple",
-        "internalType": "struct KeyEscrow",
-        "components": [
-          {
-            "name": "A",
-            "type": "tuple[]",
-            "internalType": "struct Point[]",
-            "components": [
-              {
-                "name": "xHi",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "xLo",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "yHi",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "yLo",
-                "type": "uint256",
-                "internalType": "uint256"
-              }
-            ]
-          },
-          {
-            "name": "ct",
-            "type": "uint256[]",
-            "internalType": "uint256[]"
-          }
-        ]
-      },
-      {
-        "name": "proof",
-        "type": "tuple",
-        "internalType": "struct KeyProof",
-        "components": [
-          {
-            "name": "R",
+            "name": "pk",
             "type": "tuple",
             "internalType": "struct Point",
             "components": [
@@ -2070,9 +2089,148 @@ export const iTrustPokerAbi = [
             ]
           },
           {
-            "name": "z",
-            "type": "uint256",
-            "internalType": "uint256"
+            "name": "pkProof",
+            "type": "tuple",
+            "internalType": "struct KeyProof",
+            "components": [
+              {
+                "name": "R",
+                "type": "tuple",
+                "internalType": "struct Point",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "z",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "bpk",
+            "type": "tuple",
+            "internalType": "struct Point",
+            "components": [
+              {
+                "name": "xHi",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "xLo",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "yHi",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "yLo",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "bpkProof",
+            "type": "tuple",
+            "internalType": "struct KeyProof",
+            "components": [
+              {
+                "name": "R",
+                "type": "tuple",
+                "internalType": "struct Point",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "z",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "escrow",
+            "type": "tuple",
+            "internalType": "struct KeyEscrow",
+            "components": [
+              {
+                "name": "A",
+                "type": "tuple[]",
+                "internalType": "struct Point[]",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "ct",
+                "type": "uint256[]",
+                "internalType": "uint256[]"
+              }
+            ]
           }
         ]
       }
@@ -2100,78 +2258,12 @@ export const iTrustPokerAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "pk",
+        "name": "keys",
         "type": "tuple",
-        "internalType": "struct Point",
+        "internalType": "struct HandKeys",
         "components": [
           {
-            "name": "xHi",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "xLo",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "yHi",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "yLo",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      },
-      {
-        "name": "escrow",
-        "type": "tuple",
-        "internalType": "struct KeyEscrow",
-        "components": [
-          {
-            "name": "A",
-            "type": "tuple[]",
-            "internalType": "struct Point[]",
-            "components": [
-              {
-                "name": "xHi",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "xLo",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "yHi",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "yLo",
-                "type": "uint256",
-                "internalType": "uint256"
-              }
-            ]
-          },
-          {
-            "name": "ct",
-            "type": "uint256[]",
-            "internalType": "uint256[]"
-          }
-        ]
-      },
-      {
-        "name": "proof",
-        "type": "tuple",
-        "internalType": "struct KeyProof",
-        "components": [
-          {
-            "name": "R",
+            "name": "pk",
             "type": "tuple",
             "internalType": "struct Point",
             "components": [
@@ -2198,9 +2290,148 @@ export const iTrustPokerAbi = [
             ]
           },
           {
-            "name": "z",
-            "type": "uint256",
-            "internalType": "uint256"
+            "name": "pkProof",
+            "type": "tuple",
+            "internalType": "struct KeyProof",
+            "components": [
+              {
+                "name": "R",
+                "type": "tuple",
+                "internalType": "struct Point",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "z",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "bpk",
+            "type": "tuple",
+            "internalType": "struct Point",
+            "components": [
+              {
+                "name": "xHi",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "xLo",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "yHi",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "yLo",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "bpkProof",
+            "type": "tuple",
+            "internalType": "struct KeyProof",
+            "components": [
+              {
+                "name": "R",
+                "type": "tuple",
+                "internalType": "struct Point",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "z",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "escrow",
+            "type": "tuple",
+            "internalType": "struct KeyEscrow",
+            "components": [
+              {
+                "name": "A",
+                "type": "tuple[]",
+                "internalType": "struct Point[]",
+                "components": [
+                  {
+                    "name": "xHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "xLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yHi",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "yLo",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              },
+              {
+                "name": "ct",
+                "type": "uint256[]",
+                "internalType": "uint256[]"
+              }
+            ]
           }
         ]
       }
@@ -3161,6 +3392,11 @@ export const iTrustPokerAbi = [
             "internalType": "enum TableMode"
           },
           {
+            "name": "dynamicPenalty",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
             "name": "isPrivate",
             "type": "bool",
             "internalType": "bool"
@@ -3314,6 +3550,11 @@ export const iTrustPokerAbi = [
                 "name": "mode",
                 "type": "uint8",
                 "internalType": "enum TableMode"
+              },
+              {
+                "name": "dynamicPenalty",
+                "type": "uint8",
+                "internalType": "uint8"
               },
               {
                 "name": "timeouts",
@@ -3843,6 +4084,86 @@ export const iTrustPokerAbi = [
   },
   {
     "type": "event",
+    "name": "Frozen",
+    "inputs": [
+      {
+        "name": "tableId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "handId",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "seat",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "uint8"
+      },
+      {
+        "name": "fromBond",
+        "type": "uint128",
+        "indexed": false,
+        "internalType": "uint128"
+      },
+      {
+        "name": "fromStack",
+        "type": "uint128",
+        "indexed": false,
+        "internalType": "uint128"
+      },
+      {
+        "name": "withheld",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FrozenSettled",
+    "inputs": [
+      {
+        "name": "tableId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "handId",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "seat",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "uint8"
+      },
+      {
+        "name": "amount",
+        "type": "uint128",
+        "indexed": false,
+        "internalType": "uint128"
+      },
+      {
+        "name": "forfeited",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "GrantRevoked",
     "inputs": [
       {
@@ -4117,6 +4438,34 @@ export const iTrustPokerAbi = [
       },
       {
         "name": "pk",
+        "type": "tuple",
+        "indexed": false,
+        "internalType": "struct Point",
+        "components": [
+          {
+            "name": "xHi",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "xLo",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "yHi",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "yLo",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "bpk",
         "type": "tuple",
         "indexed": false,
         "internalType": "struct Point",
@@ -5007,6 +5356,11 @@ export const iTrustPokerAbi = [
             "name": "mode",
             "type": "uint8",
             "internalType": "enum TableMode"
+          },
+          {
+            "name": "dynamicPenalty",
+            "type": "uint8",
+            "internalType": "uint8"
           },
           {
             "name": "timeouts",

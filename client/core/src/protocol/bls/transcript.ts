@@ -14,7 +14,7 @@ export function tag(s: string): Uint8Array {
 
 export const TAG_KEY = tag('TrustPoker/v2/key');
 export const TAG_SHARES = tag('TrustPoker/v3/shares');
-export const TAG_SHUFFLE = tag('TrustPoker/v2/shuffle');
+export const TAG_SHUFFLE = tag('TrustPoker/v3/shuffle');
 export const TAG_REENCRYPT = tag('TrustPoker/v3/reencrypt');
 export const TAG_BLIND = tag('TrustPoker/v3/blind');
 export const TAG_COMPLAINT = tag('TrustPoker/v2/complaint');

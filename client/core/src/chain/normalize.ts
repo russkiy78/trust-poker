@@ -37,6 +37,7 @@ export function normalizeHandView(raw: Raw): HandView {
     resilient: Boolean(v.resilient),
     recoveredSeat: Number(v.recoveredSeat),
     designatedSeat: Number(v.designatedSeat),
+    designationFixed: Boolean(v.designationFixed),
     phaseBlock: BigInt(v.phaseBlock),
     redealStep: Number(v.redealStep) as HandView['redealStep'],
     redealRound: Number(v.redealRound),

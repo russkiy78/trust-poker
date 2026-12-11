@@ -28,6 +28,7 @@ export function defaultParams(over: Partial<TableParams> = {}): TableParams {
   const bigBlind = over.bigBlind ?? 2n;
   return {
     mode: TableMode.Strict,
+    dynamicPenalty: 0,
     maxSeats: 2,
     smallBlind: 1n,
     bigBlind,
@@ -125,9 +126,13 @@ export function idleHand(handId = 0n): HandView {
     players: [],
     runoutStep: 0,
     sharePhase: 0,
+    tier: 0,
+    openerSeat: NONE,
+    liability: 0n,
     deckGen: 0,
     designating: false,
     designatedSeat: NONE,
+    designationFixed: false,
     phaseBlock: 0n,
     redealStep: RedealStep.None,
     redealRound: 0,
@@ -143,6 +148,7 @@ export function handPlayer(seat: number, over: Partial<HandPlayerView> = {}): Ha
   return {
     seat,
     pk: ZERO_POINT,
+    bpk: ZERO_POINT,
     contribution: 0n,
     streetAmount: 0n,
     level: 0n,
@@ -154,6 +160,10 @@ export function handPlayer(seat: number, over: Partial<HandPlayerView> = {}): Ha
     holder: true,
     posted: false,
     penalized: false,
+    tier: 0,
+    cover: 0,
+    frozen: 0n,
+    frozenForfeit: false,
     escrowHash: ZERO_HASH,
     ...over,
   };

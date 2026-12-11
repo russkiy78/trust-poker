@@ -6,14 +6,16 @@ import { describe, expect, it } from 'vitest';
 import type { Address } from 'viem';
 import { holeIndices, indicesToMask, streetIndices } from '../protocol/cards';
 import { idleHand, mockHand, mockScenario, mockTable, ob, defaultParams } from '../chain/mock';
-import { HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, TableMode, type HandView, type Obligation, type TableView } from '../chain/types';
-import { exclusionTargetCount, holderIndices, shufflerIndices } from './guards';
+import { HandState, NONE, ObligationKind, RedealStep, SeatStatus, Street, TableMode, Tier, type HandView, type Obligation, type TableView } from '../chain/types';
+import { contenderHolderIndices, exclusionTargetCount, holderIndices } from './guards';
 import {
   DEFAULT_SWITCHES,
   MAX_BLIND_PAIRS_PER_TX,
   actionKey,
   blindChunk,
+  designateFor,
   designationPending,
+  lateSharesFor,
   openChunk,
   plan,
   planForObligation,
@@ -59,6 +61,13 @@ function input(
 }
 
 const heads = (state: HandState, over: Partial<HandView> = {}) => mockHand(state, [0, 1], { handId: 3n, ...over });
+/** `hand` with tier `tier` open and the seats `owed` owing in it (PROTOCOL §6.11, `HandPlayerView.tier`). */
+const inTier = (hand: HandView, tier: number, owed: readonly number[]): HandView => ({
+  ...hand,
+  sharePhase: tier === Tier.A ? 1 : 2,
+  tier,
+  players: hand.players.map((p) => ({ ...p, tier: owed.includes(p.seat) ? tier : 0 })),
+});
 
 describe('Offline and identity', () => {
   it('Offline sends nothing in any state, including Settle and Idle with auto start', () => {
@@ -272,15 +281,15 @@ describe('recovery (PROTOCOL §8.11)', () => {
   const flop = indicesToMask(streetIndices(4, Street.Flop));
   /** Seat 3 failed on the flop and is recovered; `folded` seats folded before. */
   const recovering = (over: Partial<HandView> = {}, folded: number[] = []) => {
-    const h = mockHand(HandState.Reveal, [0, 1, 2, 3], { handId: 3n, resilient: true, recoveredSeat: 3, sharePhase: 1, ...over });
+    const h = mockHand(HandState.Reveal, [0, 1, 2, 3], { handId: 3n, resilient: true, recoveredSeat: 3, ...over });
     return { ...h, players: h.players.map((p) => (p.seat === 3 ? { ...p, folded: true, penalized: true } : folded.includes(p.seat) ? { ...p, folded: true } : p)) };
   };
-  const rec = (seat: number) => ob(seat, ObligationKind.Recovery, { cardMask: flop });
+  const rec = (seat: number, fulfilled = false) => ob(seat, ObligationKind.Recovery, { cardMask: flop, fulfilled });
   const shares = { escrowSharesFor: new Set([3]) };
   const owner = [A, B, C];
 
   it('a helper sends its recovery shares for the recovered seat with a verified escrow share', () => {
-    const hand = recovering({ sharePhase: 2 });
+    const hand = inTier(recovering(), Tier.All, [0, 1, 2]);
     const r = plan(input(hand, [rec(0)], { table, local: shares }));
     expect(r.action).toMatchObject({ type: 'submitRecoveryShares', seat: 0, cards: streetIndices(4, Street.Flop), key: `t7/h3/recovery/3/${flop.toString(16)}` });
     expect(plan(input(hand, [rec(0)], { table })).waiting[0]).toMatch(/no verified escrow share of recovered seat 3/);
@@ -291,35 +300,53 @@ describe('recovery (PROTOCOL §8.11)', () => {
   });
 
   it('without a designated contender: folded helpers in phase A, contenders in phase B', () => {
-    const hand = recovering({}, [1]);
-    expect(recoveryPhaseGate(hand, 1)).toBeNull();
-    expect(recoveryPhaseGate(hand, 0)).toMatch(/phase A/);
-    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 0)).toBeNull();
-    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 1)).toMatch(/phase B/);
-    expect(plan(input(hand, [rec(1)], { table, owner: owner[1], local: shares })).action?.type).toBe('submitRecoveryShares');
-    expect(plan(input(hand, [rec(0)], { table, local: shares })).action).toBeNull();
+    const a = inTier(recovering({}, [1]), Tier.A, [1]);
+    expect(recoveryPhaseGate(a, 1)).toBeNull();
+    expect(recoveryPhaseGate(a, 0)).toMatch(/phase A/);
+    const b = inTier(recovering({}, [1]), Tier.All, [0, 2]);
+    expect(recoveryPhaseGate(b, 0)).toBeNull();
+    expect(recoveryPhaseGate(b, 1)).toMatch(/phase A is over/);
+    expect(plan(input(a, [rec(1)], { table, owner: owner[1], local: shares })).action?.type).toBe('submitRecoveryShares');
+    expect(plan(input(a, [rec(0)], { table, local: shares })).action).toBeNull();
   });
 
-  it('with a designated contender: every other helper in phase A, the designated one in phase B; contenders wait for its draw', () => {
-    const hand = recovering({ designating: true, designatedSeat: 0, phaseBlock: 40n }, [1]);
-    expect(recoveryPhaseGate(hand, 2)).toBeNull(); // a contender that is not designated
-    expect(recoveryPhaseGate(hand, 1)).toBeNull(); // folded
-    expect(recoveryPhaseGate(hand, 0)).toMatch(/designated contender/);
-    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 0)).toBeNull();
-    expect(recoveryPhaseGate({ ...hand, sharePhase: 2 }, 2)).toMatch(/phase B/);
-    const pending = { ...hand, designatedSeat: NONE };
+  it('with a designated contender: the other helpers first, the designated one in the last tier; contenders wait for the draw', () => {
+    const base = recovering({ designating: true, designatedSeat: 0, phaseBlock: 40n }, [1]);
+    const a = inTier(base, Tier.A, [1]);
+    expect(recoveryPhaseGate(a, 1)).toBeNull(); // folded
+    expect(recoveryPhaseGate(a, 2)).toMatch(/phase A/);
+    const first = inTier(base, Tier.All, [2]);
+    expect(recoveryPhaseGate(first, 2)).toBeNull(); // a contender that is not designated
+    expect(recoveryPhaseGate(first, 0)).toMatch(/designated contender/);
+    const last = inTier(base, Tier.Last, [0]);
+    expect(recoveryPhaseGate(last, 0)).toBeNull();
+    expect(recoveryPhaseGate(last, 2)).toMatch(/not the open tier/);
+    const pending = { ...first, designatedSeat: NONE };
     expect(recoveryPhaseGate(pending, 2)).toMatch(/not drawn yet/);
-    expect(recoveryPhaseGate(pending, 1)).toBeNull(); // a folded helper's shares do not need the draw
+    expect(recoveryPhaseGate({ ...a, designatedSeat: NONE }, 1)).toBeNull(); // a folded helper's shares do not need the draw
     expect(plan(input(pending, [rec(2)], { table, owner: owner[2], local: shares })).action).toBeNull();
   });
 
-  it('own shares first, then recovery shares; both in the same phase', () => {
-    const hand = recovering({ sharePhase: 2 });
+  it('own shares first, then recovery shares; both in the same tier', () => {
+    const hand = inTier(recovering(), Tier.All, [0, 1, 2]);
     const own = ob(0, ObligationKind.StreetShares, { cardMask: flop });
     const first = plan(input(hand, [own, rec(0)], { table, local: shares })).action!;
     expect(first.type).toBe('submitShares');
     const second = plan(input(hand, [own, rec(0)], { table, local: { ...shares, pending: new Set([first.key]) } })).action!;
     expect(second.type).toBe('submitRecoveryShares');
+  });
+
+  it('the recovered seat sends its own board-key shares late while the recovery runs (§8.11)', () => {
+    const hand = inTier(recovering({ street: Street.Turn, board: [17, 30, 44, 0, 0] }), Tier.All, [0, 1, 2]);
+    const rest = [13, 15]; // n = 4: turn and river
+    const late = plan(input(hand, [rec(0), rec(1)], { table, owner: D })).action;
+    expect(late).toMatchObject({ type: 'submitLateShares', seat: 3, cards: rest, key: 't7/h3/late/5/2/13+15' });
+    // Not once the recovery ended (no recovery obligation left), not for another seat.
+    expect(lateSharesFor(input(hand, [rec(0, true)], { table, owner: D }), 3)).toBeNull();
+    expect(lateSharesFor(input(hand, [rec(0)], { table }), 0)).toBeNull();
+    // Not on a new deck or in a strict hand.
+    expect(lateSharesFor(input({ ...hand, deckGen: 1 }, [rec(0)], { table, owner: D }), 3)).toBeNull();
+    expect(lateSharesFor(input({ ...hand, resilient: false }, [rec(0)], { table, owner: D }), 3)).toBeNull();
   });
 
   it('a folded helper stays online until the hand ends', () => {
@@ -425,16 +452,22 @@ describe('Reveal, Runout', () => {
       const h = heads(HandState.Reveal, over);
       return { ...h, players: h.players.map((p) => (p.seat === 0 ? { ...p, folded: true } : p)) };
     };
-    expect(plan(input(heads(HandState.Reveal, { sharePhase: 1 }), [street])).action).toBeNull();
-    expect(plan(input(folded({ sharePhase: 1 }), [release])).action?.type).toBe('submitShares');
-    expect(plan(input(heads(HandState.Reveal, { sharePhase: 2 }), [street])).action?.type).toBe('submitShares');
-    expect(plan(input(folded({ sharePhase: 2 }), [release])).waiting[0]).toMatch(/phase A/);
-    expect(plan(input(heads(HandState.Reveal), [street])).action?.type).toBe('submitShares'); // phase 0
-    expect(phaseGate(heads(HandState.Showdown, { sharePhase: 1 }), ObligationKind.ShowdownReveal)).toMatch(/phase A/);
+    expect(plan(input(inTier(heads(HandState.Reveal), Tier.A, []), [street])).action).toBeNull();
+    expect(plan(input(inTier(folded({}), Tier.A, [0]), [release])).action?.type).toBe('submitShares');
+    expect(plan(input(inTier(heads(HandState.Reveal), Tier.All, [0, 1]), [street])).action?.type).toBe('submitShares');
+    expect(plan(input(inTier(folded({}), Tier.All, [1]), [release])).waiting[0]).toMatch(/phase A is over/);
+    expect(plan(input(heads(HandState.Reveal), [street])).action?.type).toBe('submitShares'); // outside the phases
+    // A contender's obligation from a stale list while another tier is open.
+    expect(plan(input(inTier(heads(HandState.Reveal), 3, [1]), [street])).waiting[0]).toMatch(/not the open tier 3/);
+    // The showdown: the opener's step first, then the others (§6.8).
+    const sd = inTier(heads(HandState.Showdown, { openerSeat: 1 }), Tier.Opener, [1]);
+    expect(phaseGate(sd, ObligationKind.ShowdownReveal, 1)).toBeNull();
+    expect(phaseGate(sd, ObligationKind.ShowdownReveal, 0)).toMatch(/not the open tier/);
+    expect(phaseGate(inTier(sd, Tier.All, [0]), ObligationKind.ShowdownReveal, 0)).toBeNull();
   });
 
   it('all-in contenders owe street shares like active ones (§6.6)', () => {
-    const hand = heads(HandState.Reveal, { sharePhase: 2 });
+    const hand = inTier(heads(HandState.Reveal), Tier.All, [0, 1]);
     const allIn = { ...hand, players: hand.players.map((p) => (p.seat === 0 ? { ...p, allIn: true } : p)) };
     const r = plan(input(allIn, [ob(0, ObligationKind.StreetShares, { cardMask: indicesToMask([5, 6, 7]) })]));
     expect(r.action).toMatchObject({ type: 'submitShares', kind: ObligationKind.StreetShares, cards: [5, 6, 7] });
@@ -443,7 +476,7 @@ describe('Reveal, Runout', () => {
   it('releases only from a folded, unreleased holder of the current deck (§6.6)', () => {
     const release = ob(0, ObligationKind.Release, { cardMask: indicesToMask([5, 6, 7, 9, 11]) });
     const withMe = (p: Partial<HandView['players'][number]>) => {
-      const h = heads(HandState.Reveal, { sharePhase: 1 });
+      const h = heads(HandState.Reveal);
       return { ...h, players: h.players.map((x) => (x.seat === 0 ? { ...x, ...p } : x)) };
     };
     expect(plan(input(withMe({ folded: true }), [release])).action?.type).toBe('submitShares');
@@ -485,7 +518,7 @@ describe('Reveal, Runout', () => {
 describe('designated contender (PROTOCOL §6.11)', () => {
   const table = mockTable([A, B, C], {}, defaultParams({ maxSeats: 3 }));
   const three = (state: HandState, over: Partial<HandView> = {}) =>
-    mockHand(state, [0, 1, 2], { handId: 3n, street: Street.Flop, sharePhase: 1, designating: true, phaseBlock: 50n, ...over });
+    inTier(mockHand(state, [0, 1, 2], { handId: 3n, street: Street.Flop, designating: true, phaseBlock: 50n, ...over }), Tier.All, [0, 1, 2]);
   const flop = (seat: number) => ob(seat, ObligationKind.StreetShares, { cardMask: indicesToMask([7, 8, 9]) });
 
   it('no contender shares before the draw (DesignationPending in block phaseBlock)', () => {
@@ -500,21 +533,52 @@ describe('designated contender (PROTOCOL §6.11)', () => {
   });
 
   it('a folded holder releases while the draw is pending', () => {
-    const h = three(HandState.Reveal);
+    const h = inTier(three(HandState.Reveal), Tier.A, [0]);
     const hand = { ...h, players: h.players.map((p) => (p.seat === 0 ? { ...p, folded: true } : p)) };
     const r = plan(input(hand, [ob(0, ObligationKind.Release, { cardMask: indicesToMask([7, 8, 9, 11, 13]) })], { table }));
     expect(r.action).toMatchObject({ type: 'submitShares', kind: ObligationKind.Release });
   });
 
-  it('after the draw: the others share in phase A, the designated contender in phase B', () => {
+  it('after the draw: the others share first, the designated contender in the last tier', () => {
     const drawn = three(HandState.Reveal, { designatedSeat: 1 });
     expect(designationPending(drawn)).toBe(false);
     expect(plan(input(drawn, [flop(0)], { table, owner: A })).action).toMatchObject({ type: 'submitShares', seat: 0 });
-    // A stale list that still holds the designated seat's obligation in phase A.
-    expect(plan(input(drawn, [flop(1)], { table, owner: B })).waiting[0]).toMatch(/wait for phase B/);
-    const phaseB = three(HandState.Reveal, { designatedSeat: 1, sharePhase: 2 });
-    expect(plan(input(phaseB, [flop(1)], { table, owner: B })).action).toMatchObject({ type: 'submitShares', seat: 1 });
-    expect(plan(input(phaseB, [flop(0)], { table, owner: A })).waiting[0]).toMatch(/designated contender/);
+    // A stale list that still holds the designated seat's obligation in the first tier.
+    expect(plan(input(drawn, [flop(1)], { table, owner: B })).waiting[0]).toMatch(/last tier/);
+    const last = inTier(three(HandState.Reveal, { designatedSeat: 1 }), Tier.Last, [1]);
+    expect(plan(input(last, [flop(1)], { table, owner: B })).action).toMatchObject({ type: 'submitShares', seat: 1 });
+    expect(plan(input(last, [flop(0)], { table, owner: A })).waiting[0]).toMatch(/not the open tier/);
+  });
+
+  it('at a dynamic table the contenders share in tiers by cover, the highest last before the designated one', () => {
+    // Seat 0 covers 1, seat 2 covers 3 (tiers 2 and 4); seat 1 is designated.
+    const h = three(HandState.Reveal, { designatedSeat: 1 });
+    const tier2 = inTier(h, 2, [0]);
+    expect(plan(input(tier2, [flop(0)], { table, owner: A })).action).toMatchObject({ type: 'submitShares', seat: 0 });
+    expect(plan(input(tier2, [flop(2)], { table, owner: C })).waiting[0]).toMatch(/not the open tier 2/);
+    const tier4 = inTier(h, 4, [2]);
+    expect(plan(input(tier4, [flop(2)], { table, owner: C })).action).toMatchObject({ type: 'submitShares', seat: 2 });
+  });
+
+  it('designate: a contender with nothing to send fixes the draw once it is known, until it is fixed', () => {
+    // Phase A: only seat 0, folded, releases; contenders 1 and 2 owe nothing yet.
+    const h = inTier(three(HandState.Reveal, { designatedSeat: 2 }), Tier.A, [0]);
+    const hand = { ...h, players: h.players.map((p) => (p.seat === 0 ? { ...p, folded: true } : p)) };
+    const release = ob(0, ObligationKind.Release, { cardMask: indicesToMask([7, 8, 9, 11, 13]) });
+    const r = plan(input(hand, [release], { table, owner: B }));
+    expect(r.action).toMatchObject({ type: 'designate', key: 't7/h3/designate/0/5/1/50' });
+    expect(designateFor(input(hand, [release], { table, owner: C }), 2)?.type).toBe('designate'); // the designated seat too
+    // A folded seat does not; a contender with a share to send sends the share (it fixes the draw).
+    expect(plan(input(hand, [release], { table, owner: A })).action).toMatchObject({ type: 'submitShares', seat: 0 });
+    expect(designateFor(input(hand, [release], { table }), 0)).toBeNull();
+    const own = inTier(three(HandState.Reveal, { designatedSeat: 2 }), Tier.All, [0, 1]);
+    expect(designateFor(input(own, [flop(1)], { table, owner: B }), 1)).toBeNull();
+    // Not before block phaseBlock has passed, not once fixed, not without a designation.
+    expect(designateFor(input({ ...hand, designatedSeat: NONE }, [release], { table, owner: B }), 1)).toBeNull();
+    expect(designateFor(input({ ...hand, designationFixed: true }, [release], { table, owner: B }), 1)).toBeNull();
+    expect(designateFor(input({ ...hand, designating: false }, [release], { table, owner: B }), 1)).toBeNull();
+    // Pending: no repeat.
+    expect(plan(input(hand, [release], { table, owner: B, local: { pending: new Set([r.action!.key]) } })).action).toBeNull();
   });
 
   it('Runout step 1 alike; the hole cards of step 2 and the showdown have no designation', () => {
@@ -523,7 +587,7 @@ describe('designated contender (PROTOCOL §6.11)', () => {
     expect(plan(input(step1, [ob(0, ObligationKind.RunoutShares, { cardMask: board })], { table })).waiting[0]).toMatch(/not drawn yet/);
     const drawn = { ...step1, designatedSeat: 2 };
     expect(plan(input(drawn, [ob(0, ObligationKind.RunoutShares, { cardMask: board })], { table })).action).toMatchObject({ cards: [11, 13] });
-    expect(phaseGate({ ...drawn, runoutStep: 2, sharePhase: 2, designating: false, designatedSeat: NONE }, ObligationKind.RunoutShares, 0)).toBeNull();
+    expect(phaseGate({ ...drawn, runoutStep: 2, designating: false, designatedSeat: NONE }, ObligationKind.RunoutShares, 0)).toBeNull();
   });
 });
 
@@ -566,11 +630,13 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
     expect(plan(input(lone, [ob(0, ObligationKind.Reencrypt)], { table })).waiting[0]).toMatch(/refused.*two or more/);
   });
 
-  it('round r is the r-th shuffler\'s (the folded holder is skipped); round 0 starts from deck_0; no secret', () => {
+  it('round r is the r-th holder\'s, the folded one included (§9.2); round 0 starts from deck_0; no secret', () => {
     const r0 = plan(input(redeal(), [ob(0, ObligationKind.RedealShuffle)], { table, local: { previousDeck: 'loading', handKeyMatchesChain: null } }));
     expect(r0.action).toMatchObject({ type: 'submitRedeal', seat: 0, deckGen: 1, round: 0, key: 't7/h3/redeal/1/0' });
     const r1 = plan(input(redeal({ redealRound: 1 }), [ob(2, ObligationKind.RedealShuffle)], { table, owner: C }));
     expect(r1.action).toMatchObject({ type: 'submitRedeal', seat: 2, round: 1, key: 't7/h3/redeal/1/1' });
+    const r2 = plan(input(redeal({ redealRound: 2 }), [ob(3, ObligationKind.RedealShuffle)], { table, owner: D }));
+    expect(r2.action).toMatchObject({ type: 'submitRedeal', seat: 3, round: 2, key: 't7/h3/redeal/1/2' });
   });
 
   it('waits for the deck of the previous round', () => {
@@ -581,9 +647,9 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
     }
   });
 
-  it('refuses a round that is not the seat\'s, a folded holder\'s round, or a seat that holds no share of the new deck', () => {
-    expect(plan(input(redeal({ redealRound: 1 }), [ob(0, ObligationKind.RedealShuffle)], { table })).waiting[0]).toMatch(/refused.*another shuffler/);
-    expect(plan(input(redeal({ redealRound: 2 }), [ob(3, ObligationKind.RedealShuffle)], { table, owner: D })).waiting[0]).toMatch(/refused.*does not shuffle/);
+  it('refuses a round that is not the seat\'s or a seat that holds no share of the new deck', () => {
+    expect(plan(input(redeal({ redealRound: 1 }), [ob(0, ObligationKind.RedealShuffle)], { table })).waiting[0]).toMatch(/refused.*another holder/);
+    expect(plan(input(redeal({ redealRound: 1 }), [ob(3, ObligationKind.RedealShuffle)], { table, owner: D })).waiting[0]).toMatch(/refused.*another holder/);
     expect(plan(input(redeal(), [ob(1, ObligationKind.RedealShuffle)], { table, owner: B })).waiting[0]).toMatch(/refused.*holds no share/);
     expect(plan(input(redeal({ redealStep: RedealStep.Blind }), [ob(0, ObligationKind.RedealShuffle)], { table })).waiting[0]).toMatch(/refused/);
     expect(plan(input(reencrypt(), [ob(0, ObligationKind.RedealShuffle)], { table })).waiting[0]).toMatch(/refused/);
@@ -644,7 +710,7 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
     // A, C and D hold the deck, three cards on the board: 2 · 3 + 3 = 9 targets, so 3 candidates per blinds transaction.
     const hand = redeal({ redealStep: RedealStep.Blind, passStart: 0, passEnd: 2, board: [17, 30, 44, 0, 0] });
     expect(exclusionTargetCount(hand)).toBe(9);
-    expect(shufflerIndices(hand)).toEqual([0, 2]);
+    expect(contenderHolderIndices(hand)).toEqual([0, 2]);
     expect(holderIndices(hand)).toEqual([0, 2, 3]);
   });
 
@@ -655,7 +721,7 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
   });
 
   it('a folded holder that timed out owes the release of the new deck\'s cards', () => {
-    const h = mockHand(HandState.Reveal, [0, 1, 2], { handId: 3n, deckGen: 1, sharePhase: 1, street: Street.Turn, board: [17, 30, 44, 0, 0] });
+    const h = inTier(mockHand(HandState.Reveal, [0, 1, 2], { handId: 3n, deckGen: 1, street: Street.Turn, board: [17, 30, 44, 0, 0] }), Tier.A, [0]);
     const hand = { ...h, players: h.players.map((p) => (p.seat === 1 ? { ...p, holder: false, folded: true } : p.seat === 0 ? { ...p, folded: true } : p)) };
     const r = plan(input(hand, [ob(0, ObligationKind.Release, { cardMask: indicesToMask([11, 13]) })], { table }));
     expect(r.action).toMatchObject({ type: 'submitShares', kind: ObligationKind.Release, cards: [11, 13], key: 't7/h3/Release/0/2800/g1' });
@@ -664,7 +730,7 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
   it('a holder that folded before the failure releases the new deck\'s cards in phase A after the exclusion (§9.1)', () => {
     // n = 4: the new flop at community indices 9, 10, 11, the turn and river at 13, 15. D (seat 3)
     // released the first deck's cards when it folded; the new deck made it unreleased again.
-    const h = mockHand(HandState.Reveal, [0, 1, 2, 3], { handId: 3n, deckGen: 1, sharePhase: 1, street: Street.Flop, board: [0, 0, 0, 0, 0] });
+    const h = inTier(mockHand(HandState.Reveal, [0, 1, 2, 3], { handId: 3n, deckGen: 1, street: Street.Flop, board: [0, 0, 0, 0, 0] }), Tier.A, [3]);
     const hand = {
       ...h,
       players: h.players.map((p) => (p.seat === 1 ? { ...p, holder: false, folded: true } : p.seat === 3 ? { ...p, folded: true, released: false } : p)),
@@ -673,7 +739,7 @@ describe('new deck after a community failure (PROTOCOL §9)', () => {
     const r = plan(input(hand, [release], { table, owner: D }));
     expect(r.action).toMatchObject({ type: 'submitShares', seat: 3, kind: ObligationKind.Release, cards: [9, 10, 11, 13, 15], key: 't7/h3/Release/3/ae00/g1' });
     // Not in phase B.
-    expect(plan(input({ ...hand, sharePhase: 2 }, [release], { table, owner: D })).waiting[0]).toMatch(/phase B/);
+    expect(plan(input(inTier(hand, Tier.All, [0, 2]), [release], { table, owner: D })).waiting[0]).toMatch(/phase A is over/);
   });
 });
 

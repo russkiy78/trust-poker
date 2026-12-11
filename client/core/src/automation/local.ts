@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: UNLICENSED
 // Derives the planner's LocalSecrets facts from chain data and the tab's secrets: the input deck of
 // the next shuffle round (from the previous round's event, checked against the deck chain,
-// PROTOCOL §6.2; the shuffle rounds of a new deck alike, §9.2), the hand-key check, and the escrow
-// shares addressed to this seat with the recipient check of §6.13 (a wrong share becomes a
-// complaint).
+// PROTOCOL §6.2; the shuffle rounds of a new deck alike, §9.2), the keys of the seat and their check
+// against the chain, and the escrow shares of board keys addressed to this seat with the recipient
+// check of §6.13 (a wrong share becomes a complaint).
 import { decodeEventLog, type Log } from 'viem';
 import { iTrustPokerAbi } from '../chain/abi/ITrustPoker';
 import { HandState, RedealStep, isZeroPoint, samePoint, type ChainPoint, type HandView, type NextHandView, type TableView } from '../chain/types';
@@ -11,8 +11,15 @@ import type { Address, Hex } from 'viem';
 import { fromChainPoint, toChainPoint, type Crypto } from '../protocol/crypto';
 import { proofContext } from '../protocol/ctx';
 import { escrowHash, openEscrowShare, parseEscrow, type ChainKeyEscrow } from '../protocol/escrow';
-import type { Point } from '../protocol/constants';
-import { handKeyPair, participantsFingerprint, preparedHandKeyPair, type HandKeyParams, type KeyPair } from '../protocol/keys';
+import {
+  boardKeyPair,
+  handKeyPair,
+  participantsFingerprint,
+  preparedBoardKeyPair,
+  preparedHandKeyPair,
+  type HandKeyParams,
+  type HandKeySet,
+} from '../protocol/keys';
 import { deckHashOfChain } from '../protocol/shuffle';
 import type { PreviousDeckStatus } from './planner';
 
@@ -47,7 +54,7 @@ export function shuffleRoundEvents(logs: readonly Log[]): ShuffleRoundEvent[] {
 export interface RedealRoundEvent {
   handId: bigint;
   deckGen: number;
-  /** The round: the `round`-th shuffler (a holder that is not folded) in roster order. */
+  /** The round: the `round`-th holder (folded or not) in roster order. */
   round: number;
   /** The output deck, the next round's input (`Point[104]`). */
   deck: ChainPoint[];
@@ -76,8 +83,7 @@ export interface PreviousDeck {
  * DeckHash is the hand's deck chain (§6.2). The core verified that round's proof against exactly
  * this deck, so a mismatch means the event came from a lying endpoint: the round waits. In the
  * shuffle of a new deck (PROTOCOL §9.2 step 2) the same for its rounds, from the `RedealRound`
- * events of the current generation (`redealEvents`; one per shuffler, the folded holders do not
- * shuffle).
+ * events of the current generation (`redealEvents`; one per holder, folded or not).
  */
 export function previousDeck(hand: HandView, events: readonly ShuffleRoundEvent[], redealEvents: readonly RedealRoundEvent[] = []): PreviousDeck {
   if (hand.state === HandState.Redeal && hand.redealStep === RedealStep.Shuffle && hand.redealRound > 0) {
@@ -128,34 +134,45 @@ export function rosterFingerprint(hand: HandView, table: TableView): Hex {
 }
 
 /**
- * The key of this seat for the next hand, prepared for the current roster (§6.10, §11 prepared hand
- * key), with the fingerprint it was made for (`submitNextKey` names it, and the contract refuses it
- * for other participants). `p.handId` is the current hand; the key is for `p.handId + 1`.
+ * The keys of this seat for the next hand, prepared for the current roster (§6.10, §11 prepared hand
+ * key and prepared board key), with the fingerprint they were made for (`submitNextKey` names it, and
+ * the contract refuses them for other participants). `p.handId` is the current hand; the keys are for
+ * `p.handId + 1`. The board key is used only by a resilient preparation.
  */
-export function nextHandKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams, hand: HandView, table: TableView): KeyPair & { fingerprint: Hex } {
+export function nextHandKeys(c: Crypto, master: Uint8Array, p: HandKeyParams, hand: HandView, table: TableView): HandKeySet & { fingerprint: Hex } {
   const fingerprint = rosterFingerprint(hand, table);
-  return { ...preparedHandKeyPair(c, master, { ...p, handId: p.handId + 1n, fingerprint }), fingerprint };
+  const q = { ...p, handId: p.handId + 1n, fingerprint };
+  return { hand: preparedHandKeyPair(c, master, q), board: preparedBoardKeyPair(c, master, q), fingerprint };
 }
 
 /**
- * The hand key this seat holds in `hand` (§11): the hand key, or — when the hand adopted this seat's
- * prepared key (§6.10) — the prepared hand key for its participants, whichever the chain has.
- * While the seat has no key on chain yet, the hand key (what KeyGen submits).
+ * The keys this seat holds in `hand` (§6.1, §11): the hand key and, in a resilient hand, the board
+ * key; or — when the hand adopted this seat's prepared keys (§6.10) — the prepared ones for its
+ * participants, whichever the chain has. While the seat has no key on chain yet, the hand's own keys
+ * (what KeyGen submits).
  */
-export function currentHandKeyPair(c: Crypto, master: Uint8Array, p: HandKeyParams, hand: HandView, table: TableView): KeyPair {
-  const own = handKeyPair(c, master, p);
+export function currentHandKeys(c: Crypto, master: Uint8Array, p: HandKeyParams, hand: HandView, table: TableView): HandKeySet {
+  const own: HandKeySet = { hand: handKeyPair(c, master, p), board: hand.resilient ? boardKeyPair(c, master, p) : null };
   const onChain = hand.players.find((x) => x.seat === p.seat)?.pk;
-  if (!onChain || isZeroPoint(onChain) || samePoint(onChain, toChainPoint(own.pk))) return own;
-  const prepared = preparedHandKeyPair(c, master, { ...p, fingerprint: rosterFingerprint(hand, table) });
-  return samePoint(onChain, toChainPoint(prepared.pk)) ? prepared : own;
+  if (!onChain || isZeroPoint(onChain) || samePoint(onChain, toChainPoint(own.hand.pk))) return own;
+  const q = { ...p, fingerprint: rosterFingerprint(hand, table) };
+  const prepared = preparedHandKeyPair(c, master, q);
+  if (!samePoint(onChain, toChainPoint(prepared.pk))) return own;
+  return { hand: prepared, board: hand.resilient ? preparedBoardKeyPair(c, master, q) : null };
 }
 
-/** Compares the derived hand pk with the on-chain pk of our roster entry. */
-export function handKeyCheck(hand: HandView, rosterIndex: number | null, derivedPk: Point | null): boolean | null {
-  if (rosterIndex === null || !derivedPk) return null;
-  const onChain = hand.players[rosterIndex]?.pk;
-  if (!onChain || isZeroPoint(onChain)) return null;
-  return samePoint(onChain, toChainPoint(derivedPk));
+/**
+ * Compares the derived keys with the on-chain keys of our roster entry: the hand key, and in a
+ * resilient hand the board key (null: not yet comparable).
+ */
+export function handKeyCheck(hand: HandView, rosterIndex: number | null, keys: HandKeySet | null): boolean | null {
+  if (rosterIndex === null || !keys) return null;
+  const p = hand.players[rosterIndex];
+  if (!p || isZeroPoint(p.pk)) return null;
+  if (!samePoint(p.pk, toChainPoint(keys.hand.pk))) return false;
+  if (!hand.resilient) return true;
+  if (!p.bpk || isZeroPoint(p.bpk) || !keys.board) return false;
+  return samePoint(p.bpk, toChainPoint(keys.board.pk));
 }
 
 // ------------------------------------------------------------------ key escrow (§6.13)
@@ -181,8 +198,11 @@ export interface KeySubmittedEvent {
   /** Block of the event, when known (a log from the chain). */
   block?: bigint;
   seat: number;
+  /** The hand key. */
   pk: ChainPoint;
-  /** Empty in strict hands; slot order (n − 1 recipients). */
+  /** The board key (§6.1); O in a strict hand. */
+  bpk: ChainPoint;
+  /** The board key's escrow: empty in strict hands; slot order (n − 1 recipients). */
   escrow: ChainKeyEscrow;
 }
 
@@ -192,31 +212,32 @@ export function keySubmittedEvents(logs: readonly Log[]): KeySubmittedEvent[] {
   for (const log of logs) {
     const ev = decode(log);
     if (ev?.eventName !== 'KeySubmitted') continue;
-    const a = ev.args as { handId: bigint; seat: number; pk: ChainPoint; escrow: ChainKeyEscrow };
+    const a = ev.args as { handId: bigint; seat: number; pk: ChainPoint; bpk: ChainPoint; escrow: ChainKeyEscrow };
     out.push({
       handId: a.handId,
       ...(log.blockNumber != null ? { block: log.blockNumber } : {}),
       seat: Number(a.seat),
       pk: a.pk,
+      bpk: a.bpk,
       escrow: { A: [...a.escrow.A], ct: [...a.escrow.ct] },
     });
   }
   return out;
 }
 
-/** An escrow share this seat received from another seat of a hand. SECRET: `share`. */
+/** A share of another seat's board key that this seat received in a hand. SECRET: `share`. */
 export interface ReceivedEscrowShare {
   handId: bigint;
   /** Seat index of the escrowing player (the recovered seat, should it fail). */
   fromSeat: number;
   fromRosterIndex: number;
-  /** The dealer's key in the hand. */
-  pk: ChainPoint;
+  /** The dealer's board key in the hand (the escrowed key, §6.13). */
+  bpk: ChainPoint;
   /** s_ij, verified: s·G = P_ij (§6.13). */
   share: bigint;
   /** The dealer's escrow (re-supplied with recovery shares and complaints). */
   escrow: ChainKeyEscrow;
-  /** keccak256(abi.encode(pk, A, ct)), to compare with the core's escrow hash. */
+  /** keccak256(abi.encode(bpk, A, ct)), to compare with the core's escrow hash. */
   hash: Hex;
 }
 
@@ -227,8 +248,8 @@ export interface BadEscrow {
   prepared: boolean;
   dealerSeat: number;
   dealerRosterIndex: number;
-  /** The dealer's key in that hand or preparation: the base of the complaint (bound by `hash`). */
-  pk: ChainPoint;
+  /** The dealer's board key in that hand or preparation: the base of the complaint (bound by `hash`). */
+  bpk: ChainPoint;
   escrow: ChainKeyEscrow;
   hash: Hex;
   /** Block of the dealer's `KeySubmitted` event (a prepared escrow is confirmed by it, §6.10). */
@@ -288,22 +309,23 @@ export function receivedEscrowShares(
       const dealer = hand.players.findIndex((p) => p.seat === ev.seat);
       if (dealer < 0) continue;
       if (keys !== null && ((keys >> dealer) & 1) === 0) continue; // no prepared key of this dealer now
-      if (keys === null && !samePoint(hand.players[dealer]!.pk, ev.pk)) continue; // not the key on chain
-      const hash = escrowHash(ev.pk, ev.escrow);
+      if (keys === null && !samePoint(hand.players[dealer]!.bpk, ev.bpk)) continue; // not the key on chain
+      if (isZeroPoint(ev.bpk)) continue; // no escrow (a strict hand's key)
+      const hash = escrowHash(ev.bpk, ev.escrow);
       const owner = args.ctx.table.seats[ev.seat]?.owner;
       if (!owner) continue;
       let share: bigint | null;
       try {
         const parsed = parseEscrow(ev.escrow, hand.n);
         const ctxDealer = proofContext({ domain: 'escrow', chainId: args.ctx.chainId, core: args.ctx.core, tableId: args.ctx.tableId, handId, seat: ev.seat, owner });
-        share = openEscrowShare(c, { ctxDealer, pk: fromChainPoint(ev.pk), escrow: parsed, dealer, me, skEnc });
+        share = openEscrowShare(c, { ctxDealer, pk: fromChainPoint(ev.bpk), escrow: parsed, dealer, me, skEnc });
       } catch {
         continue; // malformed event data: the core accepts only well-formed escrows, so not on chain
       }
       if (share === null) {
-        bad.push({ handId, prepared, dealerSeat: ev.seat, dealerRosterIndex: dealer, pk: ev.pk, escrow: ev.escrow, hash, ...(ev.block !== undefined ? { block: ev.block } : {}) });
+        bad.push({ handId, prepared, dealerSeat: ev.seat, dealerRosterIndex: dealer, bpk: ev.bpk, escrow: ev.escrow, hash, ...(ev.block !== undefined ? { block: ev.block } : {}) });
       } else if (!prepared) {
-        shares.set(ev.seat, { handId, fromSeat: ev.seat, fromRosterIndex: dealer, pk: ev.pk, share, escrow: ev.escrow, hash });
+        shares.set(ev.seat, { handId, fromSeat: ev.seat, fromRosterIndex: dealer, bpk: ev.bpk, share, escrow: ev.escrow, hash });
       }
     }
   }

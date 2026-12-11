@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: UNLICENSED
 // Decryption shares, own-card recovery and share batches (PROTOCOL §1, §2.3, §6.4).
 //
-// A batch carries the shares d_k = sk·c1_k of up to MAX_BATCH cards with one batched
-// Chaum–Pedersen proof that sk·G = P (P = pk_i, the seat's hand key; transcript tag
-// TrustPoker/v3/shares).
+// A batch carries the shares d_k = w·c1_k of up to MAX_BATCH cards with one batched
+// Chaum–Pedersen proof that w·G = P (transcript tag TrustPoker/v3/shares). The key w is the one the
+// card's class takes (§1, §6.4): the full key q = sk + bk (P = Q_i) for hole cards and new-deck
+// cards, the hand key sk (P = pk_i) for a resilient hand's community parts in DealHole, the board
+// key bk (P = bpk_i) for its first-deck community cards after that.
 import { proveShares, verifyShares } from './bls/sigma';
 import { MAX_BATCH, R, type Point } from './constants';
 import { fromChainPoint, toChainPoint, type ChainPoint, type Crypto } from './crypto';
@@ -37,8 +39,8 @@ export function readyForOwner(mask: number, n: number, self: number): boolean {
 }
 
 /**
- * Owner-side card recovery (§6.4): M = c2 − acc − sk·c1, then the card-table lookup.
- * Returns cardId 0 if the point is not a card (wrong key or incomplete acc).
+ * Owner-side card recovery (§6.4): M = c2 − acc − q·c1 with the seat's full key q (`fullKey`), then
+ * the card-table lookup. Returns cardId 0 if the point is not a card (wrong key or incomplete acc).
  */
 export function recoverOwnCard(c: Crypto, table: CardTable, card: CardState, sk: bigint): { point: Point; cardId: CardId } {
   const point = c.sub(c.sub(card.c2, card.acc), c.mul(card.c1, sk));

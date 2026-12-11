@@ -18,10 +18,10 @@ import { Action, HandState, NO_GRANT, TableMode, enumName, type HandPlayerView, 
 import { actArgs, buildCall, buildFoldCall, buildJoinCall, isBenignRace, type ExecutorContext, type Prover } from '../automation/executor';
 import { ShufflePrecomputer, prepareRounds } from '../automation/precompute';
 import {
-  currentHandKeyPair,
+  currentHandKeys,
   handKeyCheck,
   keySubmittedEvents,
-  nextHandKeyPair,
+  nextHandKeys,
   preparationDiscarded,
   preparedDeck,
   previousDeck,
@@ -34,7 +34,7 @@ import {
 import { DEFAULT_SWITCHES, designationPending, mySeat, plan, planNext, preparationWindow, rosterIndexOf, type LocalSecrets, type PlannedAction, type Switches } from '../automation/planner';
 import { CardTable, holeIndices } from '../protocol/cards';
 import { fromChainPoint, type Crypto } from '../protocol/crypto';
-import { deriveMasterSecret, seatKeyPair, type KeyPair } from '../protocol/keys';
+import { deriveMasterSecret, fullKey, seatKeyPair, type HandKeySet, type KeyPair } from '../protocol/keys';
 import { readyForOwner, recoverOwnCard } from '../protocol/shares';
 
 export interface DriverPlayer {
@@ -139,6 +139,7 @@ export class Driver {
   async createTable(p: DriverPlayer, over: Partial<TableParams> = {}): Promise<bigint> {
     const params: TableParams = {
       mode: TableMode.Resilient,
+      dynamicPenalty: 0,
       maxSeats: 2,
       smallBlind: 5n,
       bigBlind: 10n,
@@ -229,11 +230,12 @@ export class Driver {
     });
   }
 
-  handKey(p: DriverPlayer, snap: Snapshot): KeyPair | null {
+  /** Keys of `p` in the current hand (§6.1, §11). */
+  handKeys(p: DriverPlayer, snap: Snapshot): HandKeySet | null {
     const seat = mySeat(snap.table, p.id.owner.address);
     if (seat === null || snap.hand.state === HandState.Idle || rosterIndexOf(snap.hand, seat) === null) return null;
     const params = { chainId: this.chainId, core: this.core, tableId: snap.tableId, handId: snap.hand.handId, seat, owner: p.id.owner.address };
-    return currentHandKeyPair(this.crypto, p.master, params, snap.hand, snap.table);
+    return currentHandKeys(this.crypto, p.master, params, snap.hand, snap.table);
   }
 
   /** Seat key of `p` at its seat of `snap`'s table (§4.2, §11). */
@@ -258,16 +260,16 @@ export class Driver {
     });
   }
 
-  /** Hand key of `p` for the next hand (§6.10), while the current one is in the preparation window. */
-  nextHandKey(p: DriverPlayer, snap: Snapshot): (KeyPair & { fingerprint: Hex }) | null {
+  /** Keys of `p` for the next hand (§6.10), while the current one is in the preparation window. */
+  nextHandKeys(p: DriverPlayer, snap: Snapshot): (HandKeySet & { fingerprint: Hex }) | null {
     const seat = mySeat(snap.table, p.id.owner.address);
     if (seat === null || !preparationWindow(snap.hand) || rosterIndexOf(snap.hand, seat) === null) return null;
     const params = { chainId: this.chainId, core: this.core, tableId: snap.tableId, handId: snap.hand.handId, seat, owner: p.id.owner.address };
-    return nextHandKeyPair(this.crypto, p.master, params, snap.hand, snap.table);
+    return nextHandKeys(this.crypto, p.master, params, snap.hand, snap.table);
   }
 
   private context(p: DriverPlayer, snap: Snapshot, logs: Log[]) {
-    const handKey = this.handKey(p, snap);
+    const handKeys = this.handKeys(p, snap);
     const seat = mySeat(snap.table, p.id.owner.address);
     const ri = seat === null ? null : rosterIndexOf(snap.hand, seat);
     const rounds = shuffleRoundEvents(logs);
@@ -276,7 +278,7 @@ export class Driver {
     const { shares: escrow, bad, complete } = this.escrowShares(p, snap, logs);
     const local: LocalSecrets = {
       masterReady: true,
-      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKey?.pk ?? null),
+      handKeyMatchesChain: handKeyCheck(snap.hand, ri, handKeys),
       previousDeck: prev.status,
       nextDeck: prepared.status,
       escrowSharesFor: new Set(escrow.keys()),
@@ -286,13 +288,13 @@ export class Driver {
       pending: new Set(),
       paused: new Set(),
     };
-    const nextHandKey = this.nextHandKey(p, snap);
+    const next = this.nextHandKeys(p, snap);
     const ctx: ExecutorContext = {
       crypto: this.crypto,
       prover: this.prover,
       hand: snap.hand,
       previousDeck: prev.deck,
-      handKey: handKey ?? undefined,
+      ...(handKeys ? { handKeys } : {}),
       seatKey: this.seatKey(p, snap) ?? undefined,
       table: { chainId: this.chainId, core: this.core, owner: p.id.owner.address },
       readC1: async (i) => fromChainPoint((await this.source.readCard(snap.tableId, i)).c1),
@@ -304,7 +306,7 @@ export class Driver {
       rounds: this.rounds,
       ...(snap.next ? { next: snap.next } : {}),
       ...(prepared.deck ? { nextDeck: prepared.deck } : {}),
-      ...(nextHandKey ? { nextHandKey } : {}),
+      ...(next ? { nextHandKeys: next } : {}),
     };
     return { local, ctx };
   }
@@ -432,10 +434,11 @@ export class Driver {
     this.note(`time +${wait} s`);
   }
 
-  /** Own hole cards from card() + the hand key (what a reloaded tab recomputes). */
+  /** Own hole cards from card() + the full key (what a reloaded tab recomputes). */
   async ownCards(p: DriverPlayer, snap: Snapshot): Promise<number[]> {
     this.table ??= new CardTable(this.crypto);
-    const key = this.handKey(p, snap);
+    const keys = this.handKeys(p, snap);
+    const key = keys ? fullKey(this.crypto, keys) : null;
     const seat = mySeat(snap.table, p.id.owner.address);
     const ri = seat === null ? null : rosterIndexOf(snap.hand, seat);
     if (!key || ri === null) return [];

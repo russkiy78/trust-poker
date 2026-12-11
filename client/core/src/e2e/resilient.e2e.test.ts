@@ -6,10 +6,10 @@
 //
 // Run with `npm run test:e2e` (scripts/e2e.sh) or E2E_DEPLOYMENT=<deployment.json> npx vitest run --project e2e
 import fs from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { parseDeployment } from '../chain/deployment';
 import type { Snapshot } from '../chain/source';
-import { Action, HandOutcome, HandState, NONE, Street, TableMode } from '../chain/types';
+import { Action, HandOutcome, HandState, NONE, ObligationKind, Street, TableMode } from '../chain/types';
 import { holeIndices, isCardId } from '../protocol/cards';
 import { R } from '../protocol/constants';
 import { fromChainPoint, getCrypto, toChainPoint } from '../protocol/crypto';
@@ -21,7 +21,7 @@ import { Driver, passive, type BetPolicy, type DecodedEvent, type DriverPlayer }
 
 const DEPLOYMENT = process.env.E2E_DEPLOYMENT;
 
-describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recovered (V1, V2, V11, E1), real proofs', () => {
+describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recovered (V1, V2, V11, V14, E1), real proofs', () => {
   let d: Driver;
   let prover: LocalProver;
   let A: DriverPlayer;
@@ -33,6 +33,11 @@ describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recove
     if (parsed.kind !== 'deployed') throw new Error(`${DEPLOYMENT}: not a deployed core`);
     prover = new LocalProver();
     d = new Driver(parsed.file, await getCrypto(), prover);
+  });
+
+  // A scenario that kept a client offline must not leave it offline for the next one.
+  afterEach(() => {
+    for (const p of [A, B, C]) if (p) p.switches.offline = false;
   });
 
   afterAll(() => {
@@ -73,14 +78,18 @@ describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recove
     for (const h of helpers) expect(d.escrowShares(h, snap, logs).shares.get(recovered)?.hash).toBe(onChain);
   }
 
-  /** `offline` stops; the others deliver what their phase allows; `caller` times the reveal out. */
-  async function failAtTimeout(t: bigint, offline: DriverPlayer, caller: DriverPlayer, bet: BetPolicy, state: HandState): Promise<Snapshot> {
+  /**
+   * `offline` stops; the others deliver what their phase allows; `caller` times the reveal out. The
+   * offline client stays away for the rest of the hand unless `back`: a client that comes back
+   * while its recovery runs sends its own shares late and ends the recovery (§8.11).
+   */
+  async function failAtTimeout(t: bigint, offline: DriverPlayer, caller: DriverPlayer, bet: BetPolicy, state: HandState, back = false): Promise<Snapshot> {
     offline.switches.offline = true;
     const stalled = await d.run(t, [A, B, C], { bet });
     expect(stalled.hand.state).toBe(state);
     await d.passDeadline(t);
     await d.send(caller, 'timeout', [t]);
-    offline.switches.offline = false; // its client comes back: it owes nothing more in the hand
+    offline.switches.offline = !back;
     return d.snapshot(t);
   }
 
@@ -161,6 +170,35 @@ describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recove
     expect(chips(done)).toBe(before);
   });
 
+  it('V14 (e2e): the recovered seat comes back while its recovery runs and sends its own shares late; the recovery ends', async () => {
+    const t = await freshTable();
+    const before = chips(await d.snapshot(t));
+    await d.send(A, 'startHand', [t]);
+    let s = await d.run(t, [A, B, C], { bet: passive, until: (x) => x.hand.state === HandState.Reveal });
+    expect(s.hand.street).toBe(Street.Flop);
+    s = await failAtTimeout(t, C, A, passive, HandState.Reveal, true);
+    expect([s.hand.recoveredSeat, s.hand.deckGen]).toEqual([2, 0]);
+    // C's client alone: its late shares end the recovery before any helper sends one.
+    s = await d.run(t, [C], { bet: passive, until: (x) => x.obligations.every((o) => o.kind !== ObligationKind.Recovery) });
+    expect(s.obligations.some((o) => o.kind === ObligationKind.Recovery)).toBe(false);
+    expect(s.hand.recoveredSeat).toBe(2); // kept for the rest of the hand
+    s = await d.run(t, [A, B, C], { bet: passive, until: (x) => x.hand.state === HandState.Settle });
+    expect(s.hand.board.every(isCardId)).toBe(true);
+    const done = await settle(t);
+    const evs = await handEvents(t, done);
+    expect(named(evs, 'OffenderPenalized').map((e) => [Number(e.args.seat), e.args.penalty, e.args.folded])).toEqual([[2, 50n, true]]);
+    expect(named(evs, 'RecoveryStarted').map((e) => Number(e.args.recoveredSeat))).toEqual([2]);
+    expect(named(evs, 'RecoverySharesSubmitted')).toEqual([]);
+    expect(named(evs, 'RedealStarted')).toEqual([]); // the first deck
+    // C's late shares: every community card of the first deck, after the failure.
+    const n = 3;
+    const community = [2 * n + 1, 2 * n + 2, 2 * n + 3, 2 * n + 5, 2 * n + 7];
+    const late = named(evs, 'SharesSubmitted').filter((e) => Number(e.args.seat) === 2 && e.block > named(evs, 'RecoveryStarted')[0]!.block);
+    expect(late.map((e) => (e.args.cards as number[]).map(Number).sort((x, y) => x - y))).toEqual([community]);
+    expect(named(evs, 'HandEnded')[0]?.args.outcome).toBe(HandOutcome.Settled);
+    expect(chips(done)).toBe(before);
+  });
+
   it('V11: Runout with three all-in players; one misses its board shares → recovered, the board completes, the hands are shown', async () => {
     const t = await freshTable([100n, 100n, 100n]);
     const before = chips(await d.snapshot(t));
@@ -200,14 +238,25 @@ describe.skipIf(!DEPLOYMENT)('resilient table, 3 players, one failed seat recove
     await d.send(A, 'startHand', [t]);
     let s = await d.snapshot(t);
     expect(s.hand.state).toBe(HandState.KeyGen);
-    // A (seat 0, roster 0) escrows its key with a wrong share for B (roster 1), as a cheating client would.
-    const key = d.handKey(A, s)!;
+    // A (seat 0, roster 0) escrows its board key with a wrong share for B (roster 1), as a cheating client would.
+    const keys = d.handKeys(A, s)!;
+    const board = keys.board!;
     const encPks = escrowRecipients(3, 0).map((r) => fromChainPoint(s.table.seats[s.hand.players[r.rosterIndex]!.seat]!.encPk));
-    const ctxDealer = proofContext({ domain: 'escrow', chainId: d.chainId, core: d.core, tableId: t, handId: s.hand.handId, seat: 0, owner: A.id.owner.address });
-    const w = buildKeyEscrow(d.crypto, { ctxDealer, sk: key.sk, n: 3, selfIndex: 0, encPks });
+    const at = { chainId: d.chainId, core: d.core, tableId: t, handId: s.hand.handId, seat: 0, owner: A.id.owner.address };
+    const ctxDealer = proofContext({ domain: 'escrow', ...at });
+    const w = buildKeyEscrow(d.crypto, { ctxDealer, sk: board.sk, n: 3, selfIndex: 0, encPks });
     const slot = rosterIndexToSlot(1, 0);
     const escrow = { ...w.escrow, ct: w.escrow.ct.map((x, k) => (k === slot ? (x + 1n) % R : x)) };
-    await d.send(A, 'submitKey', [t, toChainPoint(key.pk), escrow, keyProof(ctxDealer, key.sk)]);
+    await d.send(A, 'submitKey', [
+      t,
+      {
+        pk: toChainPoint(keys.hand.pk),
+        pkProof: keyProof(proofContext({ domain: 'hand', ...at }), keys.hand.sk),
+        bpk: toChainPoint(board.pk),
+        bpkProof: keyProof(ctxDealer, board.sk),
+        escrow,
+      },
+    ]);
     const bondA = s.table.seats[0]!.bond;
     // Everyone's automation from here: B checks A's escrow, finds its share wrong and complains
     // before anything else (C's share of the same escrow is fine).

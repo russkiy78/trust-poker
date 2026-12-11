@@ -43,11 +43,9 @@ export interface ShufflePrep {
     sx: bigint;
     a0: bigint[];
     r0: bigint;
-    b0: bigint;
-    s0: bigint;
     tau0: bigint;
   };
-  points: { cA: ChainPoint; cd: ChainPoint; cdelta: ChainPoint; cA0: ChainPoint; cb0: ChainPoint };
+  points: { cA: ChainPoint; cd: ChainPoint; cdelta: ChainPoint; cA0: ChainPoint };
 }
 
 function toPrep(o: ShuffleOffline): ShufflePrep {
@@ -56,8 +54,8 @@ function toPrep(o: ShuffleOffline): ShufflePrep {
     perm: [...o.perm],
     rho: [...o.rho],
     mask: o.mask.map((m) => ({ c1: toAbi(m.c1), c2: toAbi(m.c2) })),
-    scalars: { rA: o.rA, d: [...o.d], rd: o.rd, delta: [...o.delta], s1: o.s1, sx: o.sx, a0: [...o.a0], r0: o.r0, b0: o.b0, s0: o.s0, tau0: o.tau0 },
-    points: { cA: toAbi(o.cA), cd: toAbi(o.cd), cdelta: toAbi(o.cdelta), cA0: toAbi(o.cA0), cb0: toAbi(o.cb0) },
+    scalars: { rA: o.rA, d: [...o.d], rd: o.rd, delta: [...o.delta], s1: o.s1, sx: o.sx, a0: [...o.a0], r0: o.r0, tau0: o.tau0 },
+    points: { cA: toAbi(o.cA), cd: toAbi(o.cd), cdelta: toAbi(o.cdelta), cA0: toAbi(o.cA0) },
   };
 }
 
@@ -68,12 +66,19 @@ function fromPrep(p: ShufflePrep): ShuffleOffline {
     perm: p.perm,
     rho: p.rho,
     mask: p.mask.map((m) => ({ c1: t(m.c1), c2: t(m.c2) })),
-    ...p.scalars,
+    rA: p.scalars.rA,
+    d: p.scalars.d,
+    rd: p.scalars.rd,
+    delta: p.scalars.delta,
+    s1: p.scalars.s1,
+    sx: p.scalars.sx,
+    a0: p.scalars.a0,
+    r0: p.scalars.r0,
+    tau0: p.scalars.tau0,
     cA: t(p.points.cA),
     cd: t(p.points.cd),
     cdelta: t(p.points.cdelta),
     cA0: t(p.points.cA0),
-    cb0: t(p.points.cb0),
   };
 }
 
@@ -96,7 +101,7 @@ function deckPoints(deck: readonly ChainPoint[]): Ct[] {
 /**
  * The round: Y = π(X) + masks and the proof for (ctx, J, X, Y). `deckIn` is the input deck as the
  * chain has it (D0's deck or the previous round's output); the caller checked its DeckHash against
- * the chain. Returns the output deck (`Point[104]`) and the 6,272-byte proof.
+ * the chain. Returns the output deck (`Point[104]`) and the 6,080-byte proof.
  */
 export function proveShuffle(ctx: Hex, deckIn: readonly ChainPoint[], prep: ShufflePrep, rng: RandomSource = cryptoRandom): { deck: ChainPoint[]; proof: Hex } {
   const { deckOut, proof } = shuffleProve(hexToBytes(ctx), deckPoints(deckIn), fromPrep(prep), scalarRng(rng));

@@ -7,13 +7,15 @@
 // Rules:
 // - Offline: nothing is ever sent (also no manual action).
 // - Betting is always manual: `Action` obligations are never automated.
-// - Auto protocol: own non-betting obligations (key, shuffle, hole shares, street shares,
-//   release, runout shares, recovery shares; showdown reveal only with Auto reveal), the steps of a
-//   new deck after a community failure (PROTOCOL §9: the hole re-encryption of every holder, folded
-//   or not; the shuffle rounds of the players left in the pot; blinds and openings of every holder),
-//   and an escrow complaint (§6.13) as soon as an escrow share to this seat fails the recipient
-//   check: before anything else, because the seat's own DealHole shares end its window. A
-//   contender's community shares wait while the designated contender is not drawn yet (§6.11).
+// - Auto protocol: own non-betting obligations (key, shuffle, hole shares with the community parts,
+//   street shares, release, runout shares, recovery shares; showdown reveal only with Auto reveal),
+//   the steps of a new deck after a community failure (PROTOCOL §9: the hole re-encryption, the
+//   shuffle rounds, blinds and openings of every holder, folded or not), and an escrow complaint
+//   (§6.13) as soon as an escrow share to this seat fails the recipient check: before anything else,
+//   because the seat's own DealHole shares end its window. A contender's community shares wait while
+//   the designated contender is not drawn yet (§6.11); once it can be drawn, a contender with nothing
+//   to send in the open tier fixes the draw (`designate`). A recovered seat that is back sends its
+//   own board-key shares late (§8.11), which ends the recovery.
 // - Auto settle: `settle()` in `Settle`. Auto start: `startHand()` in `Idle` with ≥ 2
 //   ready seats, the tab's own among them: a seat sitting out does not start hands for the
 //   others. Both are permissionless races between tabs; the executor treats a `WrongState`
@@ -22,7 +24,17 @@
 //   paused until "Do it now" (planForObligation) is used.
 import { holeIndices, maskToIndices } from '../protocol/cards';
 import { MAX_EXCLUSION_PAIRS } from '../protocol/redeal';
-import { exclusionGuard, exclusionTargetCount, keyGuard, recoveryGuard, redealGuard, reencryptGuard, shareGuard } from './guards';
+import {
+  exclusionGuard,
+  exclusionTargetCount,
+  keyGuard,
+  lateSharesGuard,
+  recoveryGuard,
+  redealGuard,
+  reencryptGuard,
+  shareGuard,
+  unrevealedCommunity,
+} from './guards';
 import {
   HandState,
   NONE,
@@ -30,9 +42,11 @@ import {
   RedealStep,
   SeatStatus,
   TableMode,
+  Tier,
   enumName,
   sameAddress,
   type Address,
+  type HandPlayerView,
   type HandView,
   type NextHandView,
   type Obligation,
@@ -141,6 +155,10 @@ export type PlannedAction = ActionBase &
       }
     // PROTOCOL §8.11: recovery shares of `cards` (ascending) for the hand's recovered seat.
     | { type: 'submitRecoveryShares'; seat: number; cards: number[] }
+    // PROTOCOL §8.11: the recovered seat's own board-key shares of `cards`, the unrevealed community cards.
+    | { type: 'submitLateShares'; seat: number; cards: number[] }
+    // PROTOCOL §6.11: fixes the pending draw of the designated contender.
+    | { type: 'designate' }
     // PROTOCOL §6.13: a complaint about dealer `dealerSeat`'s escrow share to `seat`, in hand
     // `complaintHandId` (the current hand, or the prepared one with `prepared`).
     | { type: 'complainEscrow'; seat: number; dealerSeat: number; complaintHandId: bigint; prepared: boolean }
@@ -383,7 +401,7 @@ function actionFor(input: PlannerInput, o: Obligation, manual: boolean): Candida
     }
 
     case ObligationKind.RedealShuffle: {
-      // PROTOCOL §9.2 step 2: the seat's shuffle round of the new deck (players left in the pot).
+      // PROTOCOL §9.2 step 2: the seat's shuffle round of the new deck (every holder, folded or not).
       const bad = redealGuard(hand, o.seat);
       if (bad) return { wait: `RedealShuffle refused (inconsistent chain data): ${bad}` };
       const r = hand.redealRound;
@@ -448,64 +466,102 @@ function actionFor(input: PlannerInput, o: Obligation, manual: boolean): Candida
 }
 
 /**
- * Two phases in Reveal, Runout and Showdown (PROTOCOL §6, §6.11, `HandView.sharePhase`).
- * Without a designated contender phase A holds the folded holders' releases and phase B the
- * contenders' shares. With one (community cards, three or more contenders) phase A holds every
- * other obligation and phase B the designated contender's shares; until it is drawn (the block
- * after `phaseBlock`) no contender shares, since its share would revert `DesignationPending` and
- * the designated one does not belong to phase A. `obligations()` lists only the current phase, so
- * this is also a guard against mixing a snapshot with a stale obligation list. `seat`: the seat that
- * owes (without it the designated contender cannot be told apart). Returns why an obligation must
- * wait, or null.
+ * Why the obligation of `me` is not one of the open phase or tier (PROTOCOL §6.11, `HandView.tier`),
+ * or null: phase A holds the folded holders; phase B the contenders, each in its tier
+ * (`HandPlayerView.tier` is set for the seats that owe in the open tier), the designated contender
+ * alone in the last. `obligations()` lists only the open phase or tier, so such an obligation comes
+ * from a stale snapshot and waits.
+ */
+function tierWait(hand: HandView, me: HandPlayerView): string | null {
+  const open = hand.tier ?? Tier.A;
+  if (open === Tier.A) return me.folded ? null : 'phase A first (the folded holders, §6.11): a contender waits';
+  if (me.folded) return `phase A is over (open: tier ${open}): nothing more from a folded seat`;
+  if (hand.designatedSeat === me.seat && open !== Tier.Last) return 'the designated contender shares in the last tier (§6.11)';
+  if ((me.tier ?? Tier.A) !== open) return `tier ${me.tier ?? Tier.A} is not the open tier ${open} (§6.11)`;
+  return null;
+}
+
+/**
+ * The phases and tiers of `Reveal`, `Runout` and `Showdown` (PROTOCOL §6, §6.8, §6.11,
+ * `HandView.tier`; `tierWait`); at the showdown the opener's step comes first. While the designated
+ * contender is not drawn yet (block `phaseBlock` itself) a contender's community share reverts
+ * `DesignationPending`: it waits for a later block; a folded holder's release goes out at once.
+ * `seat`: the seat that owes. Returns why an obligation must wait, or null.
  */
 export function phaseGate(hand: HandView, kind: ObligationKind, seat?: number): string | null {
-  const phase = hand.sharePhase ?? 0;
-  if (phase === 0) return null;
-  if (kind === ObligationKind.Release) return phase === 2 ? 'phase B: releases belong to phase A' : null;
-  const community = kind === ObligationKind.StreetShares || (kind === ObligationKind.RunoutShares && hand.runoutStep === 1);
-  if (community && hand.designating) {
-    if (designationPending(hand)) {
-      return `designated contender not drawn yet: contender shares wait for a block after ${hand.phaseBlock} (§6.11)`;
-    }
-    if (seat === undefined) return null;
-    const designated = seat === hand.designatedSeat;
-    if (phase === 1 && designated) return 'designated contender: own shares wait for phase B (§6.11)';
-    if (phase === 2 && !designated) return 'phase B belongs to the designated contender (§6.11)';
-    return null;
+  if ((hand.sharePhase ?? 0) === 0) return null;
+  const me = seat === undefined ? undefined : hand.players.find((p) => p.seat === seat);
+  if (me) {
+    const wait = tierWait(hand, me);
+    if (wait) return wait;
   }
-  if (
-    phase === 1 &&
-    (kind === ObligationKind.StreetShares || kind === ObligationKind.RunoutShares || kind === ObligationKind.ShowdownReveal)
-  ) {
-    return 'phase A: own shares wait for phase B (releases first)';
+  if (kind === ObligationKind.Release) return null;
+  const community = kind === ObligationKind.StreetShares || (kind === ObligationKind.RunoutShares && hand.runoutStep === 1);
+  if (community && designationPending(hand)) {
+    return `designated contender not drawn yet: contender shares wait for a block after ${hand.phaseBlock} (§6.11)`;
   }
   return null;
 }
 
 /**
- * The phase of a helper's recovery obligation (PROTOCOL §8.11, §6.11): with a designated contender,
- * phase A holds every helper but it and phase B the designated one; without, phase A holds the
- * folded helpers and phase B the contenders. A contender's recovery shares in block `phaseBlock`
- * revert `DesignationPending` (the contract fixes the designation first), so they wait for a later
- * block. Returns why the obligation must wait, or null.
+ * The phase or tier of a helper's recovery obligation (PROTOCOL §8.11, §6.11), as `phaseGate`: a
+ * contender's recovery shares in block `phaseBlock` revert `DesignationPending` (the contract fixes
+ * the designation first), so they wait for a later block. Returns why the obligation must wait, or
+ * null.
  */
 export function recoveryPhaseGate(hand: HandView, seat: number): string | null {
-  const phase = hand.sharePhase ?? 0;
   const me = hand.players.find((p) => p.seat === seat);
   if (!me) return `seat ${seat} is not in the hand`;
-  if (phase === 0) return null;
-  if (hand.designating) {
-    if (designationPending(hand)) {
-      return me.folded ? null : `designated contender not drawn yet: recovery shares wait for a block after ${hand.phaseBlock} (§6.11)`;
-    }
-    const designated = seat === hand.designatedSeat;
-    if (phase === 1 && designated) return 'designated contender: recovery shares wait for phase B (§6.11)';
-    if (phase === 2 && !designated) return 'phase B belongs to the designated contender (§6.11)';
-    return null;
+  if ((hand.sharePhase ?? 0) === 0) return null;
+  const wait = tierWait(hand, me);
+  if (wait) return wait;
+  if (!me.folded && designationPending(hand)) {
+    return `designated contender not drawn yet: recovery shares wait for a block after ${hand.phaseBlock} (§6.11)`;
   }
-  if (phase === 1 && !me.folded) return 'phase A: a contender\'s recovery shares wait for phase B';
-  if (phase === 2 && me.folded) return 'phase B: a folded helper\'s recovery shares belong to phase A';
   return null;
+}
+
+/**
+ * The recovered seat's late shares (PROTOCOL §8.11) this client should send now: its seat is the
+ * recovered one, the recovery runs (helpers owe recovery shares) and its own board-key shares of the
+ * unrevealed community cards would end it. Null otherwise.
+ */
+export function lateSharesFor(input: PlannerInput, seat: number): PlannedAction | null {
+  const { hand, tableId, obligations } = input;
+  if (hand.recoveredSeat !== seat) return null;
+  if (!obligations.some((o) => o.kind === ObligationKind.Recovery && !o.fulfilled)) return null;
+  const cards = unrevealedCommunity(hand);
+  if (cards.length === 0 || lateSharesGuard(hand, seat, cards)) return null;
+  return {
+    type: 'submitLateShares',
+    tableId,
+    handId: hand.handId,
+    seat,
+    cards,
+    key: actionKey(tableId, hand.handId, 'late', hand.state, hand.street, cards.join('+')),
+    reason: `recovered seat: own shares of ${cards.length} community card(s) late (§8.11)`,
+  };
+}
+
+/**
+ * The `designate` call this client should send now (PROTOCOL §6.11): the draw can be fixed (block
+ * `phaseBlock` has a successor, so the view shows it) and is not fixed yet (`designationFixed`), the
+ * seat is a contender with nothing to send in the open tier (its own share would fix the draw). A
+ * long phase A would otherwise let the opening block's hash expire (256 blocks) and the draw change.
+ */
+export function designateFor(input: PlannerInput, seat: number): PlannedAction | null {
+  const { hand, tableId, obligations } = input;
+  if (!hand.designating || hand.designatedSeat === NONE || hand.designationFixed) return null;
+  const me = hand.players.find((p) => p.seat === seat);
+  if (!me || me.folded) return null;
+  if (obligations.some((o) => o.seat === seat && !o.fulfilled)) return null;
+  return {
+    type: 'designate',
+    tableId,
+    handId: hand.handId,
+    key: actionKey(tableId, hand.handId, 'designate', hand.deckGen, hand.state, hand.street, hand.phaseBlock),
+    reason: 'fix the draw of the designated contender (§6.11)',
+  };
 }
 
 /**
@@ -583,6 +639,12 @@ export function plan(input: PlannerInput): PlanResult {
         continue;
       }
       return { action: c.action, waiting };
+    }
+    for (const a of [lateSharesFor(input, seat), designateFor(input, seat)]) {
+      if (!a) continue;
+      const blocked = gate(local, a, true);
+      if (!blocked) return { action: a, waiting };
+      waiting.push(blocked);
     }
   } else if (!switches.autoProtocol && seat !== null) {
     const own = obligations.filter((o) => o.seat === seat && !o.fulfilled && o.kind !== ObligationKind.Action);
@@ -787,7 +849,7 @@ export function planNext(input: PlannerInput & { next: NextHandView | undefined 
       // §6.10: a resilient preparation escrows the prepared keys (a resilient table, three or more).
       resilient: open ? next.resilient : table.params.mode === TableMode.Resilient && roster.length >= 3,
       key: actionKey(tableId, nextHandId, 'nextKey', seat),
-      reason: `next hand ${nextHandId}: prepare the hand key`,
+      reason: `next hand ${nextHandId}: prepare the keys`,
     });
   }
   const n = roster.length;

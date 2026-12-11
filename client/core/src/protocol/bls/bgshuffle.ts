@@ -25,9 +25,9 @@ import {
 import { TAG_SHUFFLE, Transcript, keccak } from './transcript';
 
 export const N = 52;
-export const PROOF_POINTS = 9;
-export const PROOF_SCALARS = 160;
-export const PROOF_BYTES = PROOF_POINTS * 128 + PROOF_SCALARS * 32; // 6,272
+export const PROOF_POINTS = 8;
+export const PROOF_SCALARS = 158;
+export const PROOF_BYTES = PROOF_POINTS * 128 + PROOF_SCALARS * 32; // 6,080
 
 export const DST_COMMITMENT_KEY = 'TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_';
 
@@ -98,11 +98,8 @@ export interface ShuffleOffline {
   cdelta: G1;
   a0: bigint[];
   r0: bigint;
-  b0: bigint;
-  s0: bigint;
   tau0: bigint;
   cA0: G1;
-  cb0: G1;
 }
 
 /** Uniform permutation (Fisher–Yates on CSPRNG scalars; bias < 52/r). */
@@ -140,12 +137,9 @@ export function shuffleOffline(J: G1, rnd: Rng = randomScalar, perm?: number[], 
   );
   const a0 = vec();
   const r0 = rnd();
-  const b0 = rnd();
-  const s0 = rnd();
   const tau0 = rnd();
   const cA0 = com(a0, r0);
-  const cb0 = com([b0], s0);
-  return { J, perm, rho, mask, rA, cA, d, rd, delta, s1, sx, cd, cdelta, a0, r0, b0, s0, tau0, cA0, cb0 };
+  return { J, perm, rho, mask, rA, cA, d, rd, delta, s1, sx, cd, cdelta, a0, r0, tau0, cA0 };
 }
 
 export interface ShuffleResult {
@@ -205,17 +199,9 @@ export function shuffleProve(
   for (let l = 0; l < N; l++) rhoStar = modR(rhoStar - rho[l]! * b[l]!);
   const E0 = {
     c1: msm([G, ...deckOut.map((c) => c.c1)], [off.tau0, ...off.a0]),
-    c2: msm([G, J, ...deckOut.map((c) => c.c2)], [off.b0, off.tau0, ...off.a0]),
+    c2: msm([J, ...deckOut.map((c) => c.c2)], [off.tau0, ...off.a0]),
   };
-  T.absorb(
-    encode(off.cd),
-    encode(off.cdelta),
-    encode(cDelta),
-    encode(off.cA0),
-    encode(off.cb0),
-    encode(E0.c1),
-    encode(E0.c2),
-  );
+  T.absorb(encode(off.cd), encode(off.cdelta), encode(cDelta), encode(off.cA0), encode(E0.c1), encode(E0.c2));
   const e = T.challenge(0);
 
   const at = f.map((v, l) => modR(e * v + d[l]!));
@@ -227,11 +213,9 @@ export function shuffleProve(
     modR(e * off.sx + off.s1),
     ...off.a0.map((v, l) => modR(v + e * b[l]!)),
     modR(off.r0 + e * rB),
-    off.b0,
-    off.s0,
     modR(off.tau0 + e * rhoStar),
   ];
-  const points = [off.cA, cB, off.cd, off.cdelta, cDelta, off.cA0, off.cb0, E0.c1, E0.c2];
+  const points = [off.cA, cB, off.cd, off.cdelta, cDelta, off.cA0, E0.c1, E0.c2];
   const proof = new Uint8Array(PROOF_BYTES);
   points.forEach((p, i) => proof.set(encode(p), 128 * i));
   scalars.forEach((s, i) => proof.set(encodeScalar(s), PROOF_POINTS * 128 + 32 * i));
@@ -241,7 +225,7 @@ export function shuffleProve(
 // ------------------------------------------------------------------ verifier (reference)
 
 /**
- * The terms of ShuffleVerifier.verify (one MSM with β^0..β^5). Throws on a malformed proof or an
+ * The terms of ShuffleVerifier.verify (one MSM with β^0..β^4). Throws on a malformed proof or an
  * invalid point; returns whether the proof is valid.
  */
 export function shuffleVerify(ctx: Uint8Array, J: G1, X: readonly Ct[], Y: readonly Ct[], proof: Uint8Array): boolean {
@@ -249,7 +233,7 @@ export function shuffleVerify(ctx: Uint8Array, J: G1, X: readonly Ct[], Y: reado
   const pts = Array.from({ length: PROOF_POINTS }, (_, i) => decodePoint(proof.subarray(128 * i, 128 * (i + 1))));
   const sc = Array.from({ length: PROOF_SCALARS }, (_, i) => readScalar(proof, PROOF_POINTS * 128 + 32 * i));
   if (sc.some((s) => s >= R)) return false;
-  const [cA, cB, cd, cdelta, cDelta, cA0, cb0, E0c1, E0c2] = pts as G1[];
+  const [cA, cB, cd, cdelta, cDelta, cA0, E0c1, E0c2] = pts as G1[];
   const T = new Transcript(TAG_SHUFFLE, ctx, encode(J), deckHash(X), deckHash(Y));
   T.absorb(encode(cA!));
   const x = T.challenge(0);
@@ -262,11 +246,11 @@ export function shuffleVerify(ctx: Uint8Array, J: G1, X: readonly Ct[], Y: reado
   const beta = T.challenge(0);
   if ([x, y, z, e, beta].some((c) => c === 0n)) return false;
   const w = [1n];
-  for (let k = 1; k < 6; k++) w.push(modR(w[k - 1]! * beta));
+  for (let k = 1; k < 5; k++) w.push(modR(w[k - 1]! * beta));
 
   const at = (l: number) => sc[l - 1]!; // 1-based
   const ah = (l: number) => sc[104 + l - 1]!;
-  const [rt, st, rh, bh, sh, th] = [sc[102]!, sc[103]!, sc[156]!, sc[157]!, sc[158]!, sc[159]!];
+  const [rt, st, rh, th] = [sc[102]!, sc[103]!, sc[156]!, sc[157]!];
   const xp = [1n];
   for (let i = 1; i <= N; i++) xp.push(modR(xp[i - 1]! * x));
   let target = 1n;
@@ -284,28 +268,26 @@ export function shuffleVerify(ctx: Uint8Array, J: G1, X: readonly Ct[], Y: reado
   for (let l = 1; l <= N; l++) {
     let s = sg - w[0]! * at(l) - w[2]! * ah(l);
     if (l < N) s -= w[1]! * (e * bt(l + 1) - bt(l) * at(l + 1));
-    if (l === 1) s -= w[3]! * bh;
     add(ck[l - 1]!, s);
   }
-  add(ck[N]!, -(w[0]! * rt + w[1]! * st + w[2]! * rh + w[3]! * sh));
-  add(G, -(w[4]! * th + w[5]! * bh));
-  add(J, -(w[5]! * th));
+  add(ck[N]!, -(w[0]! * rt + w[1]! * st + w[2]! * rh));
+  add(G, -(w[3]! * th));
+  add(J, -(w[4]! * th));
   add(cA!, w[0]! * e * y);
   add(cB!, w[0]! * e + w[2]! * e);
   add(cd!, w[0]!);
   add(cdelta!, w[1]!);
   add(cDelta!, w[1]! * e);
   add(cA0!, w[2]!);
-  add(cb0!, w[3]!);
-  add(E0c1!, w[4]!);
-  add(E0c2!, w[5]!);
+  add(E0c1!, w[3]!);
+  add(E0c2!, w[4]!);
   for (let i = 1; i <= N; i++) {
-    add(X[i - 1]!.c1, w[4]! * e * xp[i]!);
-    add(X[i - 1]!.c2, w[5]! * e * xp[i]!);
+    add(X[i - 1]!.c1, w[3]! * e * xp[i]!);
+    add(X[i - 1]!.c2, w[4]! * e * xp[i]!);
   }
   for (let l = 1; l <= N; l++) {
-    add(Y[l - 1]!.c1, -w[4]! * ah(l));
-    add(Y[l - 1]!.c2, -w[5]! * ah(l));
+    add(Y[l - 1]!.c1, -w[3]! * ah(l));
+    add(Y[l - 1]!.c2, -w[4]! * ah(l));
   }
   return msm(P, S).is0();
 }

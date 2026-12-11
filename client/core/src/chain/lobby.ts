@@ -15,6 +15,8 @@ export interface TableInfo {
   maxSeats: number;
   /** §4.1: `Resilient` (escrow and recovery) or `Strict`; never changes. */
   mode: TableMode;
+  /** §4.1, §8.12: dynamic penalties, 0 = off, else 50, 75 or 100; never changes. */
+  dynamicPenalty: number;
   /** `inviteSigner ≠ 0`; never changes (§4.3). */
   isPrivate: boolean;
   /** Seconds (§4.4). */
@@ -107,6 +109,7 @@ export function normalizeTableInfo(raw: Record<string, unknown>): TableInfo {
     createdBlock: raw.createdBlock as bigint,
     maxSeats: Number(raw.maxSeats),
     mode: Number(raw.mode) as TableMode,
+    dynamicPenalty: Number(raw.dynamicPenalty ?? 0),
     isPrivate: raw.isPrivate as boolean,
     actionTimeout: Number(raw.actionTimeout),
     smallBlind: raw.smallBlind as bigint,

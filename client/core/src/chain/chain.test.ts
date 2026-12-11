@@ -57,7 +57,7 @@ describe('ABI ↔ TypeScript mirror (contracts/src/interfaces)', () => {
       'submitOpenings', 'act', 'muck', 'timeout', 'settle', 'tableView', 'handView', 'obligations', 'card',
       'redealView', 'bank', 'nextTableId', 'setOperator', 'revokeGrant', 'grantId', 'grantSpent',
       'grantRevoked', 'nextHand', 'submitNextKey', 'submitNextShuffle', 'submitNextShuffleLast', 'sigmaVerifier', 'shuffleVerifier',
-      'submitRecoveryShares', 'complainEscrow',
+      'submitRecoveryShares', 'complainEscrow', 'designate',
     ]) {
       expect(fn(name), name).toBeDefined();
     }
@@ -66,9 +66,14 @@ describe('ABI ↔ TypeScript mirror (contracts/src/interfaces)', () => {
   it('calls: decks as Point[104], keys with escrows, the seat key, recovery and complaints, a new deck\'s re-encryption, round and exclusion (PROTOCOL §4.2, §6.1, §6.2, §6.13, §8.11, §9)', () => {
     expect(fn('submitShuffle')!.inputs.map((i) => i.type)).toEqual(['uint256', 'tuple[104]', 'tuple[104]', 'bytes']);
     expect(fn('join')!.inputs.map((i) => i.name)).toEqual(['tableId', 'seat', 'buyIn', 'botKind', 'encPk', 'keyProof', 'inviteSig', 'grant', 'grantSig']);
-    expect(fn('submitKey')!.inputs.map((i) => i.name)).toEqual(['tableId', 'pk', 'escrow', 'proof']);
-    expect(fn('submitKey')!.inputs[2]!.components!.map((c) => `${c.name}:${c.type}`)).toEqual(['A:tuple[]', 'ct:uint256[]']);
-    expect(fn('submitNextKey')!.inputs.map((i) => i.name)).toEqual(['tableId', 'handId', 'participants', 'pk', 'escrow', 'proof']);
+    // PROTOCOL §6.1: the hand key and the board key with their proofs, the board key's escrow.
+    expect(fn('submitKey')!.inputs.map((i) => i.name)).toEqual(['tableId', 'keys']);
+    const keys = fn('submitKey')!.inputs[1]!.components!;
+    expect(keys.map((c) => c.name)).toEqual(['pk', 'pkProof', 'bpk', 'bpkProof', 'escrow']);
+    expect(keys[4]!.components!.map((c) => `${c.name}:${c.type}`)).toEqual(['A:tuple[]', 'ct:uint256[]']);
+    expect(fn('submitNextKey')!.inputs.map((i) => i.name)).toEqual(['tableId', 'handId', 'participants', 'keys']);
+    expect(fn('submitNextKey')!.inputs[3]!.components!.map((c) => c.name)).toEqual(keys.map((c) => c.name));
+    expect(fn('designate')!.inputs.map((i) => i.name)).toEqual(['tableId']);
     expect(fn('submitRecoveryShares')!.inputs.map((i) => i.name)).toEqual(['tableId', 'escrow', 'batches']);
     expect(fn('complainEscrow')!.inputs.map((i) => i.name)).toEqual(['tableId', 'handId', 'dealerSeat', 'escrow', 'K', 'proof']);
     expect(fn('submitReencrypt')!.inputs.map((i) => i.name)).toEqual(['tableId', 'holeH1', 'holeH2', 'holeProof']);
@@ -100,7 +105,7 @@ describe('ABI ↔ TypeScript mirror (contracts/src/interfaces)', () => {
       (iTrustPokerAbi.find((x) => x.type === 'event' && x.name === name) as unknown as { inputs: (AbiParam & { indexed: boolean })[] } | undefined)?.inputs.map(
         (i) => `${i.name}${i.indexed ? '*' : ''}`,
       );
-    expect(ev('KeySubmitted')).toEqual(['tableId*', 'handId*', 'seat*', 'pk', 'escrow']);
+    expect(ev('KeySubmitted')).toEqual(['tableId*', 'handId*', 'seat*', 'pk', 'bpk', 'escrow']);
     expect(ev('EscrowComplaint')).toEqual(['tableId*', 'handId*', 'dealerSeat*', 'complainerSeat', 'prepared']);
     expect(ev('RecoveryStarted')).toEqual(['tableId*', 'handId*', 'recoveredSeat*', 'cardMask']);
     expect(ev('RecoverySharesSubmitted')).toEqual(['tableId*', 'handId*', 'seat*', 'recoveredSeat', 'cards', 'd']);

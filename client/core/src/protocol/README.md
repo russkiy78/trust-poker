@@ -122,7 +122,7 @@ checks the contract's vector). Note the different separators: HKDF salts use `/`
 * **Key proof** `{ R: Point, z }`; **key escrow** `{ A: Point[n − 2], ct: uint256[n − 1] }` (`ct` in
   recipient slot order: the roster indices other than the dealer's), empty in a strict hand;
   **complaint proof** `{ T0, T1, z }` with `K`; **share batch** `{ cards: uint8[], d: Point[], proof: { T0, T1, z } }`;
-  **shuffle proof** 9 points and 160 scalars, 6,272 bytes.
+  **shuffle proof** 8 points and 158 scalars, 6,080 bytes.
 * **Hole re-encryption** (`submitReencrypt`, PROTOCOL §9.2 step 1): `holeH1`, `holeH2` (`Point[2]` each, deck
   indices i and i + n) and `ReencProof { T0, T1[2], T2[2], z, zr[2] }`; **blinds** (`submitBlinds`): `b1`, `b2`
   (`Point[]`, candidate-major) and `BlindProof { U1[], U2[], z[] }`; **openings**

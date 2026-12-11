@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: UNLICENSED
 // Local guards before a secret-dependent computation (docs/THREAT_MODEL.md section 4.5).
 //
-// A decryption share sk·c1 for a c1 an attacker chose decrypts that card, recovery shares for a
-// player's hole card would let the helpers together open it, escrow shares encrypted to attacker keys
-// rebuild the hand key, and a hole card re-encrypted under a key an attacker knows shows it. The
+// A decryption share q·c1 for a c1 an attacker chose decrypts that card, a hand-key part sk·c1 of an
+// own hole card would let the holders of the board key open it (docs/BOARD_KEY.md L1), recovery
+// shares for a player's hole card would let the helpers together open it, escrow shares encrypted to
+// attacker keys rebuild the board key, and a hole card re-encrypted under a key an attacker knows
+// shows it. The
 // client reads obligations, card ciphertexts and keys from RPC endpoints, which may lie. These checks need no second source: they
 // only refuse requests that an honest chain can never make, whatever an endpoint says. The quorum
 // check (chain/quorum.ts) then confirms the data the request uses against independent endpoints.
@@ -42,9 +44,13 @@ export function shareGuard(hand: HandView, seat: number, kind: ObligationKind, c
   const open = unrevealedCommunity(hand);
   const p = hand.players[me]!;
   switch (kind) {
-    case ObligationKind.HoleShares:
+    case ObligationKind.HoleShares: {
       if (hand.state !== HandState.DealHole) return 'hole shares outside DealHole';
-      return subset(cards, others) ? null : 'hole shares may cover only the other players\' hole cards';
+      // PROTOCOL §6.4: a resilient hand's DealHole also carries the hand-key parts of the five
+      // community cards of the final deck, and nothing else.
+      const parts = hand.resilient && hand.deckGen === 0 ? communityIndices(n) : [];
+      return subset(cards, [...others, ...parts]) ? null : 'DealHole covers only the other players\' hole cards and the community parts';
+    }
     case ObligationKind.StreetShares: {
       if (hand.state !== HandState.Reveal) return 'street shares outside Reveal';
       // PROTOCOL §6.6: every non-folded player owes them, all-in or not.
@@ -123,6 +129,23 @@ export function recoveryGuard(hand: HandView, seat: number, cards: readonly numb
   return subset(cards, unrevealedCommunity(hand)) ? null : 'recovery covers only unrevealed community cards';
 }
 
+/**
+ * Why the recovered seat's late shares (PROTOCOL §8.11: its own board-key shares) must not be computed
+ * now, or null: only in a resilient hand, on its first deck, in `Reveal` or `Runout` step 1, by the
+ * recovered seat itself, for exactly the unrevealed community cards.
+ */
+export function lateSharesGuard(hand: HandView, seat: number, cards: readonly number[]): string | null {
+  if (!hand.resilient) return 'late shares in a strict hand';
+  if (hand.state !== HandState.Reveal && !(hand.state === HandState.Runout && hand.runoutStep === 1)) {
+    return 'late shares outside Reveal and Runout step 1';
+  }
+  if (hand.deckGen !== 0) return 'late shares on a new deck';
+  if (hand.recoveredSeat !== seat) return 'not the recovered seat';
+  const open = unrevealedCommunity(hand);
+  if (cards.length !== open.length || !subset(cards, open)) return 'late shares cover exactly the unrevealed community cards';
+  return null;
+}
+
 /** Why a key (with an escrow in a resilient hand) must not be computed now, or null. */
 export function keyGuard(hand: HandView, seat: number): string | null {
   if (hand.state !== HandState.KeyGen) return 'key outside KeyGen';
@@ -143,8 +166,8 @@ export function holderIndices(hand: HandView): number[] {
   return out;
 }
 
-/** Roster indices of the shufflers of a new deck (§9.1): the holders that are not folded. */
-export function shufflerIndices(hand: HandView): number[] {
+/** Roster indices of the players of a new deck still in the pot (§9): the holders that are not folded. */
+export function contenderHolderIndices(hand: HandView): number[] {
   return holderIndices(hand).filter((i) => !hand.players[i]!.folded);
 }
 
@@ -156,32 +179,31 @@ export function exclusionTargetCount(hand: HandView): number {
 /**
  * Why the hole re-encryption of `seat` for a new deck (§9.2 step 1) must not be computed now, or
  * null: in `Redeal` step `Reencrypt`, by a holder of the new deck (folded or not), with two or more
- * shufflers. The caller also checks `J` against the holders' keys (THREAT_MODEL §4.5: under a key
+ * players left in the pot. The caller also checks `J` against the holders' keys (THREAT_MODEL §4.5: under a key
  * someone else knows, the re-encrypted cards would show).
  */
 export function reencryptGuard(hand: HandView, seat: number): string | null {
   const me = rosterOf(hand, seat);
   if (me === null) return `seat ${seat} is not in the hand`;
   if (hand.state !== HandState.Redeal || hand.redealStep !== RedealStep.Reencrypt) return 're-encryption outside the Redeal re-encryption step';
-  if (shufflerIndices(hand).length < 2) return 'a new deck needs two or more players left in the pot';
+  if (contenderHolderIndices(hand).length < 2) return 'a new deck needs two or more players left in the pot';
   if (!holderIndices(hand).includes(me)) return 'the seat holds no share of the new deck';
   return null;
 }
 
 /**
  * Why the shuffle round of a new deck (§9.2 step 2) of `seat` must not be computed now, or null: in
- * `Redeal` step `Shuffle`, by the `redealRound`-th shuffler (a holder that is not folded) in roster
- * order. A round uses no secret of the seat: wrong chain data only makes the transaction fail.
+ * `Redeal` step `Shuffle`, by the `redealRound`-th holder (folded or not) in roster order. A round
+ * uses no secret of the seat: wrong chain data only makes the transaction fail.
  */
 export function redealGuard(hand: HandView, seat: number): string | null {
   const me = rosterOf(hand, seat);
   if (me === null) return `seat ${seat} is not in the hand`;
   if (hand.state !== HandState.Redeal || hand.redealStep !== RedealStep.Shuffle) return 'redeal round outside the Redeal shuffle';
-  const shufflers = shufflerIndices(hand);
-  if (shufflers.length < 2) return 'a new deck needs two or more players left in the pot';
-  if (!holderIndices(hand).includes(me)) return 'the seat holds no share of the new deck';
-  if (hand.players[me]!.folded) return 'a folded holder does not shuffle the new deck';
-  if (shufflers[hand.redealRound] !== me) return `round ${hand.redealRound} belongs to another shuffler`;
+  if (contenderHolderIndices(hand).length < 2) return 'a new deck needs two or more players left in the pot';
+  const holders = holderIndices(hand);
+  if (!holders.includes(me)) return 'the seat holds no share of the new deck';
+  if (holders[hand.redealRound] !== me) return `round ${hand.redealRound} belongs to another holder`;
   return null;
 }
 
