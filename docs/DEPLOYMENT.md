@@ -148,6 +148,14 @@ The workflow checks, before building, that the tag equals the app version and th
 
 `Actions → Release → Run workflow` builds any branch as a test (the site check only warns then); its artifacts can be published only under a tag that points at the same commit (`--run <id>`). Without CI, `make desktop-release` builds the Linux and cross-compiled Windows installers locally into `desktop/dist-release/`, and `publish-release.sh vX.Y.Z --dir desktop/dist-release` publishes them.
 
+## A10. Treasury report
+
+```bash
+node scripts/treasury-status.mjs [network-id] [record.json ...] [--json] [--no-logs] [--no-price]
+```
+
+Read-only. For the network's current record (the beta network by default) and any further records of the same network named, such as retired deployments, it reads from each bank `treasury()` (checked against the record), `totalForfeited()`, the treasury's free balance, `totalLocked()` and `totalChips()`; it pages the banks' `Forfeited` and `Swept` events and the treasury's own `Deposited` and `Withdrawn` from the earliest start block with the profile's `rpc.logsBlockRange` (the sum of `Forfeited` must equal `totalForfeited()`, otherwise it warns). For the treasury's wallet it reports the gas token, the transactions sent, the dollar token, the gas its own bank transactions paid, and for each bank where it has a free balance the estimated gas and cost of withdrawing it, at the latest base fee plus the profile's priority fee. Forfeits and sweeps are what the treasury received (PROTOCOL §10.4); its free balance also holds whatever the address deposited or won as an ordinary player. `--no-logs` skips the event scan, `--no-price` the gas token's dollar price from the profile's `gasUsdFeeds`. RPC: `RPC_URL` first, then the profile's endpoints; a page an endpoint refuses goes to the next one.
+
 ---
 
 # Part B — networks
