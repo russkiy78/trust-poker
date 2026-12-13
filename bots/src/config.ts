@@ -74,6 +74,21 @@ export function parseEnvFile(text: string): Map<string, string> {
   return out;
 }
 
+/**
+ * The operator's own addresses: every `<NAME>_ADDRESS` of the env files under ~/.config/trust-poker
+ * (deployer, treasury, test players), lower-case. Only those lines are used; keys are not read.
+ */
+export function ownAddresses(dir: string = ENV_DIR): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out = new Set<string>();
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.env'))) {
+    for (const [k, v] of parseEnvFile(fs.readFileSync(path.join(dir, f), 'utf8'))) {
+      if (k.endsWith('_ADDRESS') && /^0x[0-9a-fA-F]{40}$/.test(v)) out.add(v.toLowerCase());
+    }
+  }
+  return [...out];
+}
+
 function readEnv(name: string): Map<string, string> {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`bad key file name '${name}'`);
   const file = path.join(ENV_DIR, `${name}.env`);
