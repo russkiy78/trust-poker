@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One job at a time, obligations first (PROTOCOL §6.10, docs/CLIENT.md §5b). Optional work — the
 // preparation of the next hand — asks with `priority: 'low'`: such a job starts only while no
 // normal job is waiting, so it delays an obligation's job by at most the one low job already

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // viem clients with an RPC list (docs/CLIENT.md §5): one transport per endpoint, each retrying the
 // network profile's "backend lag" codes (rpc.retryCodes, e.g. -32014 "backend has not imported
 // that block yet"), combined with viem's `fallback` so a failing endpoint hands over to the next

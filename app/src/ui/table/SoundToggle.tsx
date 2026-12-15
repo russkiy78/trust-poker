@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Speaker button in the table header (CLIENT.md §4 "Sounds"): turns the table's sounds on and off
 // without leaving the table. The same per-device preference as Settings → "Sound effects", so the
 // change applies in every app window.

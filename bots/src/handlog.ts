@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The current hand as a HandRecord (policy/history.ts) from the core's view and events, for the
 // strong strategy: participants (owner addresses as ids), positions, blinds, and every betting
 // action in order with its street (ActionTaken, the street of the last StateChanged before it).

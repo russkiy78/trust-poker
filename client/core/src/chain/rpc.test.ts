@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // RPC list behaviour (docs/CLIENT.md §5): -32014 retry, failover to the next endpoint, paged logs.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';

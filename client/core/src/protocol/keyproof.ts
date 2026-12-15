@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Key proof (PROTOCOL §2.2): Schnorr proof of knowledge of `sk` with `pk = sk·G`, bound to a
 // context (§1). Used for seat keys (`join`, seat domain), hand keys (`submitKey`) and prepared keys
 // (`submitNextKey`): hand domain in strict hands, escrow domain in resilient hands.

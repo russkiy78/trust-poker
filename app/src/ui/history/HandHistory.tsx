@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One hand of the history (CLIENT.md §4 "Hand history"): its row in a list and its details, shown in
 // the table's History tab (one table, in the narrow side panel: `compact`).
 import { evaluate } from '../../model/handEval';

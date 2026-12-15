@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Backup bookkeeping (backup.ts). Regression (2026-12-02, desktop 0.4.164 on Linux): the wizard
 // recorded the built-in wallet's backup although the shell had saved no file.
 import { describe, expect, it } from 'vitest';

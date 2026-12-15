@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Deployment records: the bots play only a record of the core they are written for. The operator's
 // own addresses come from the env files' *_ADDRESS lines only.
 import fs from 'node:fs';

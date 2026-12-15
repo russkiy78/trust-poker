@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // ClientPort on @trust-poker/core: the playable beta client (docs/CLIENT.md). One instance per tab.
 //
 // Start-up: config.json → RPC list (config + the user's custom endpoints) → refuse to run when the

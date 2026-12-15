@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Publishes the Trust Poker beta to the public build-only repository (docs/CLIENT.md §8).
 #
 #   bash scripts/publish-beta.sh [--dry-run] [--placeholder] [--network <id>]

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table screen (TEST_UI.md §4.2, §5): header, automation switches, seats, board,
 // own hand, controls, obligations, showdown, log, developer panel.
 import { useEffect, useState } from 'react';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table chat (docs/CLIENT.md §4.4): messages and quick reactions of the players seated at this
 // table, from the TableChat contract's events (public and permanent). Shown in the side panel of a
 // table whose chat is on, opened by default, to seated players and watchers; only seated players

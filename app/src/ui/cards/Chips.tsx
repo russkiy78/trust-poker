@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Casino chips drawn in-house as SVG, and stacks that represent an amount.
 
 export const DENOMS: readonly { value: bigint; color: string; edge: string }[] = [

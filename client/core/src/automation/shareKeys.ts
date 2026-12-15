@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Which of a seat's keys a regular share of a card is made with (PROTOCOL §1, §6.4, §6.6, §9.1).
 import { HandState, type HandView } from '../chain/types';
 

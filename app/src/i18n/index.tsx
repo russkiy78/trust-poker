@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Minimal i18n: one dictionary per language, `{name}` interpolation, locale-aware number formatting.
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { dollarsInput } from '@trust-poker/core';

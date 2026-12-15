@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Key derivation (PROTOCOL.md §11), master secret from the EIP-712 MasterKey
 // signature, the participants' fingerprint (§6.10) and the proof context (ARCHITECTURE.md §5.2). Golden vectors freeze the
 // encoding documented in src/protocol/README.md; changing them is a protocol change.

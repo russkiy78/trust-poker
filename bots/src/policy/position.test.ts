@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Positions follow the order of action of PROTOCOL §5.
 import { describe, expect, it } from 'vitest';
 import { NONE } from '@trust-poker/core';

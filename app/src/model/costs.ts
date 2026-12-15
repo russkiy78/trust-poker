@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // What things cost, for any network: the gas of each action, measured
 // on chain, times the network's current gas price (base fee + the profile's tip, NetworkInfo.gasPrice),
 // shown in dollars: directly where the gas token is the dollar token, else at the gas

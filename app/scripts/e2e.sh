@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # End-to-end test of the BUILT beta client (scripts/e2e.mjs drives it):
 #   1. snapshots contracts/ at the committed HEAD into a temporary directory (work in progress in
 #      the tree cannot interfere; CONTRACTS_DIR overrides with a directory as it is),

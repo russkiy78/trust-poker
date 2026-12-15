@@ -13,7 +13,8 @@ that lets anyone move another player's chips.
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).
-- License: not chosen yet; all rights reserved until a license file is added ([`NOTICE`](NOTICE)).
+- License: MIT or Apache-2.0, at your option ([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE));
+  third-party code in [`NOTICE`](NOTICE).
 
 ## How a hand works
 

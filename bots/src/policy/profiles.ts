@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Equity-based strategies with a playing profile: `medium-tight` (tight-aggressive, few bluffs),
 // `medium-loose` (wider ranges, more bluffs and semi-bluffs) and `medium-aggro` (loose-aggressive:
 // the widest ranges, frequent light re-raises and bluffs). Both see only what a player sees (own hole

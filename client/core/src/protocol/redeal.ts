@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A new deck after a community failure (PROTOCOL §2.5, §2.8, §9), in the chain's struct form:
 // the holder's hole re-encryption (§9.2 step 1), the targets and differences of the exclusion,
 // the blinded differences of step 1 and the openings of step 2 (§9.3). The Σ-provers and verifiers

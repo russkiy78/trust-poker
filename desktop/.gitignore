@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 node_modules/
 # Copied from app/dist by scripts/prepare-frontend.mjs
 build/

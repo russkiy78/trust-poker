@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // An RPC endpoint the player types (Settings → Network, the start-up error screen; CLIENT §5).
 
 /** An http(s) URL without spaces that the browser can parse. */

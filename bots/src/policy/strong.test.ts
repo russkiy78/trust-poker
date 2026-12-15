@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The strong strategy's parts: hand replay (./history.ts), the opponent model (./model.ts), range
 // narrowing and weighted equity (./ranges.ts), and the strategy's behaviour (./strong.ts):
 // legal, adapts to a player who never folds (no bluffs) and to one who folds a lot (more bluffs).

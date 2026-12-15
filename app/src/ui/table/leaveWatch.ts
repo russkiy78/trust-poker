@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // When has the player left the table? (A table window closes itself then and the web app goes back
 // to the lobby, CLIENT §4.) The seat the player asked to leave — Leave clicked in this window, or
 // `leaveRequested` seen turning on at chain while this window watched — is gone from the table, or,

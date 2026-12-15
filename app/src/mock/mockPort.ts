@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // `ClientPort` over scripted scenarios and static data. Commands change local mock state and
 // show what the real client would do; nothing is sent anywhere.
 import { Action } from '../model/types';

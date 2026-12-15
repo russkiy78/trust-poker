@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pragma solidity ^0.8.39;
 
 /// @notice The tables with at least one seat taken (docs/PROTOCOL.md section 4.6).

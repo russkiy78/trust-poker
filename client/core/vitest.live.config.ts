@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Live runs on a public testnet (src/live/*.live.ts), kept out of `npm test`: they send real
 // transactions and need keys in the environment. Run them through scripts/live.sh only.
 import { defineConfig } from 'vitest/config';

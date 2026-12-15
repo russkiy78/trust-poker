@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // When a table window may close itself and the web app goes back to the lobby (CLIENT §4): the seat
 // the player asked to leave is gone, or its leave is requested on chain during a hand.
 import { describe, expect, it } from 'vitest';

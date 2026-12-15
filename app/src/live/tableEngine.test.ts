@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // TableEngine with the real planner and crypto of client/core against a stubbed snapshot source.
 import { describe, expect, it, vi } from 'vitest';
 import { TxRevertedError, getCrypto, type Snapshot } from '@trust-poker/core';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Monte Carlo equity and the preflop strength order against well-known values (tolerances cover
 // the sampling error).
 import { describe, expect, it } from 'vitest';

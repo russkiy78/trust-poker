@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Built-in wallet storage (docs/CLIENT.md section 3.1). The app encrypts the
 //! wallet in JS (WebCrypto, password-derived key) and hands over opaque bytes;
 //! this module only stores them: `<app data dir>/wallet/<slot>.bin`, directory

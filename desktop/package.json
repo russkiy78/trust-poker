@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Trust Poker desktop shell (Tauri 2): wallet storage, close guard, allow-listed links (docs/CLIENT.md section 7).",
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },

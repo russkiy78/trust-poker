@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nicknames (docs/CLIENT.md §4.2): NameRegistry maps a wallet (the seat OWNER, never the session
 // key) to a unique name. The client resolves the owners it shows with one `namesOf(address[])`
 // call and keeps the answers for the session: no log reads, so the lobby's requests do not grow

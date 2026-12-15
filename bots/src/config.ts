@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Network, deployment and identity configuration of the bots.
 //
 // Keys: bot owners come only from the env files under ~/.config/trust-poker (or anvil's public dev

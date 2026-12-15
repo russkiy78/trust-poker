@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Randomness for permutations, re-encryption randomness, proof nonces and blinding scalars
 // (PROTOCOL.md §11: from a CSPRNG, never stored). Rejection sampling on bitlen(n) bits and
 // Fisher-Yates from the top, so a seeded test source reproduces decks.

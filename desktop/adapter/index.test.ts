@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Unit tests of the adapter's pure parts (node --test adapter/index.test.ts; Node strips the types).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

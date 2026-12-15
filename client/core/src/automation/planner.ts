@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Automation planner (TEST_UI.md §5, §7): a pure function of the chain snapshot,
 // the tab identity, the switches and the tab's local facts → the next transaction
 // to send, or null. It performs no I/O and no cryptography; the executor builds the

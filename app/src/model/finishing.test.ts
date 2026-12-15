@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Leaving during a hand (CLIENT §4 "Finishing hands"): which tables the lobby lists, when a row
 // stays after the hand, and when the app folds for a seat that asked to leave.
 import { describe, expect, it } from 'vitest';

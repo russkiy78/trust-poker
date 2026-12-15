@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Types of ./vite.mjs (the Vite integration of @trust-poker/core).
 import type { Plugin } from 'vite';
 

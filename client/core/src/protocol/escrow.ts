@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Key escrow of resilient hands (PROTOCOL §6.13), recovery shares (§8.11) and escrow complaints
 // (§2.9).
 //

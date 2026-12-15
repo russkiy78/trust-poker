@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // English dictionary: the source of message keys. `{name}` placeholders are filled by `t()`.
 
 export const en = {

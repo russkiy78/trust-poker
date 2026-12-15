@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // PROTOCOL §11 fallback for wallets whose MasterKey signature is not deterministic (some contract
 // wallets): a random master secret S with an encrypted backup. Such an S cannot be re-derived from
 // the wallet, so losing every copy loses the player's own past cards and the session keys of this

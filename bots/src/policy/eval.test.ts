@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The fast evaluator orders hands as PROTOCOL §10.3 does: fixed cases, and agreement with the
 // readable reference evaluator of ./hands.ts on random hands.
 import { describe, expect, it } from 'vitest';

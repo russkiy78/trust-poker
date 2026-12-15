@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Trust Poker bot players for test networks and a local anvil: a Node CLI on @trust-poker/core that joins public tables next to human players, plays honest hands with an equity-based or opponent-modelling strategy, and runs off-chain strategy tournaments.",
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },

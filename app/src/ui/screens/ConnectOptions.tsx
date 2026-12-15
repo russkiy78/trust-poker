@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Step 1 of the connection wizard (docs/CLIENT.md §3.1, §4.1): connect a browser wallet, or unlock /
 // create / import / restore the built-in wallet.
 import { useState } from 'react';

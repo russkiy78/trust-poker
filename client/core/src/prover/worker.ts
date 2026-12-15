@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Prover Web Worker (one per tab): runs the jobs of ./types.ts off the main thread, one at a time.
 import { runJob } from './jobs';
 import type { WorkerRequest, WorkerResponse } from './worker-prover';

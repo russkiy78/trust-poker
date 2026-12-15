@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Trust Poker client core (docs/CLIENT.md §2): protocol library, prover, chain module, automation, wallet and session. Framework-free TypeScript, consumed as source by Vite apps (web/, app/).",
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },

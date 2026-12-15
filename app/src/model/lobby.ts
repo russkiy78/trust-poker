@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The lobby model (docs/CLIENT.md §4). PROTOCOL §4.6: the lobby lists the tables where someone
 // sits, from the core's compact records. A public table nobody sits at is listed while it has been
 // empty for less than an age the player sets, one hour by default: it still exists afterwards

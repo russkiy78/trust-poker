@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The v3 test vectors for the Solidity verifiers (fixtures.ts): deterministic, equal to the files in
 // contracts/test/fixtures/sigma/v3/, each valid as flagged; the transcript recomputed literally from
 // the vectors' bytes as docs/PROTOCOL.md §2.1 states it, and every equation of a valid vector holds

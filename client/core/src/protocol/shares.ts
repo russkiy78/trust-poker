@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Decryption shares, own-card recovery and share batches (PROTOCOL §1, §2.3, §6.4).
 //
 // A batch carries the shares d_k = w·c1_k of up to MAX_BATCH cards with one batched

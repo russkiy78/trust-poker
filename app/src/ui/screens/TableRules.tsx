@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table rules (PROTOCOL §4.1–§4.3, CLIENT §4): the table's name, bot limits per kind and chat
 // switch, shown where a player chooses a table (lobby row, preview, table header) and set in the
 // create form; the host of a private table changes the bots and the chat later (TableRulesDialog).

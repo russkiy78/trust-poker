@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Account menu on the header's avatar / nickname: wallet, nickname,
 // revoke the session on chain, disconnect this device, forget the built-in wallet.
 import { useRef, useState } from 'react';

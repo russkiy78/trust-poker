@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A small Markdown renderer for the article in Help (CLIENT.md §4): headings, paragraphs, bold, links,
 // tables, ordered and unordered lists, and display formulas between `$$` lines, in which `_x` / `_{…}`
 // and `^x` / `^{…}` mark subscripts and superscripts. It builds React elements (no HTML strings) and

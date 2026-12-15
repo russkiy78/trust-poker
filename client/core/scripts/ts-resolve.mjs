@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lets plain Node run a script that imports src/ modules: src/ imports omit the `.ts` extension
 // (resolved by Vite and tsc), so a relative import that does not resolve is retried with `.ts`.
 // Usage: node --import ./scripts/ts-resolve.mjs scripts/<script>.ts

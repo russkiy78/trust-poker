@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Static mock data for the lobby, account, onboarding, settings and hand history.
 import { cards, type CardId } from '../model/cards';
 import { buildHistory, type HandRecord, type PokerEvent } from '../model/events';

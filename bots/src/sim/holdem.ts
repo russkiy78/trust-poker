@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Off-chain No-Limit Hold'em for strategy tournaments (./match.ts): one hand with the rules the
 // core enforces — blinds and order of action (PROTOCOL §5), betting (§7: currentBet,
 // raiseIncrement, raising open, round completion, betting closed), pots (§10.2: levels, side

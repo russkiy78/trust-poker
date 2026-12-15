@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby (TEST_UI.md §4.1): table list (2 s refresh) and the create-table form.
 import { useEffect, useState } from 'react';
 import { decodeEventLog, type Hex } from 'viem';

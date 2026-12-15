@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Trust Poker test UI, one command (docs/TEST_UI.md §2):
 #   1. starts a local anvil (chain id 31337, Prague: the BLS12-381 precompiles of EIP-2537 that
 #      the core's verifiers use),

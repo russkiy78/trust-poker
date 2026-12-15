@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The repository's network profiles (networks/<id>.json) as the client sees them, for tests, and a
 // synthetic profile for policies no committed profile has.
 import fs from 'node:fs';

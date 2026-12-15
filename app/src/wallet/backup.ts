@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bookkeeping of the built-in wallet's backup (docs/CLIENT.md §3.1): the client records when the
 // encrypted backup file was saved, so it can remind the player while a key exists only on this device.
 

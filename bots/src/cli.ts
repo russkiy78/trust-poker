@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Trust Poker bots: command line (README.md). Run through ../cli.mjs.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';

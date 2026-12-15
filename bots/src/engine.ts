@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The bot process: one shared RPC client, prover (LocalProver: Σ-protocol and shuffle proofs on
 // BLS12-381 in this thread, PROTOCOL §2) and crypto; the bot identities (owner key from
 // the env file → master secret → session key k = 0 → SessionGrant for any table → session gas,

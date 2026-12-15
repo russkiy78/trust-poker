@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A seat's position in a hand from the order of action of PROTOCOL §5 ("clockwise" = ascending
 // seat index, wrapping): preflop from the first participant after `bbSeat`, postflop from the
 // first participant after `buttonSeat` (the button seat may hold no participant). Heads-up the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby source (docs/CLIENT.md §4, PROTOCOL §4.6). Every refresh is one eth_call: `openTables`
 // (the compact records of the tables where someone sits, 25 bytes plus 20 per seated player) and
 // `nextTableId`, at one block through Multicall3. A table's summary (`tableInfos`: name, blinds,

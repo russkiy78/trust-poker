@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The ten standard anvil dev accounts (mnemonic "test test test test test test test
 // test test test test junk"). PUBLIC TEST KEYS — never use them with real value
 // (TEST_UI.md §2). Player k (1..10) is account k-1.

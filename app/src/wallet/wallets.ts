@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Owner wallets (docs/CLIENT.md §3.1): a browser wallet over EIP-1193 (discovered with EIP-6963,
 // falling back to window.ethereum) or the built-in wallet (key encrypted with a password, kept in
 // IndexedDB or, in the desktop shell, in the app data directory).

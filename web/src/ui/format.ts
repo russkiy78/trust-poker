@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { cardText, isCardId, type ChainPoint } from '@trust-poker/core';
 
 export const shortAddr = (a: string): string => `${a.slice(0, 6)}…${a.slice(-4)}`;

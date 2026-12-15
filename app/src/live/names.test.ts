@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nicknames (docs/CLIENT.md §4.2): the client's syntax check mirrors NameRegistry (same vectors as
 // contracts/test/names/NameRegistry.t.sol), and the cache resolves owners with namesOf once.
 import { describe, expect, it } from 'vitest';

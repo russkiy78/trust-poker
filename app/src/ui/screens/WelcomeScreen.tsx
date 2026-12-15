@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Welcome: what Trust Poker is, and the connection wizard's overview (docs/CLIENT.md §4.1): all
 // seven steps, confirmations, download size; "Start" opens step 1 (Connect wallet).
 import { cards } from '../../model/cards';

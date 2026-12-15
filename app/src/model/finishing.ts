@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Leaving during a hand (CLIENT §4, "Finishing hands"): Leave sends `leaveTable`,
 // which takes effect when the hand ends (PROTOCOL §4.2), and the player goes back to the lobby at
 // once. The app keeps meeting the seat's obligations in the background until the hand ends, folds

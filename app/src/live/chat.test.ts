@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby chat of the app (docs/CLIENT.md §4.3) against fake relay sockets: receiving, the owner's
 // binding, sending and its outcome, rate limit, connecting only while a lobby is shown.
 import { chatKeyTypedData, deriveChatKey, localOwner, makeChatEvent, type ChatBinding, type SocketLike } from '@trust-poker/core';

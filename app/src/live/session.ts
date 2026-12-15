@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Session flow of the beta client (docs/CLIENT.md §3.2, PROTOCOL §4.5, §11), in the order of the
 // tester guide (§3): master key → session grant → gas transfer → play chips.
 //   1. Master secret S: MasterKey signed twice and compared (masterSecretOrRandom); kept on this

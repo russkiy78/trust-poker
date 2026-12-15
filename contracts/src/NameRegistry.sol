@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pragma solidity ^0.8.39;
 
 /// @title NameRegistry: unique player nicknames for Trust Poker clients

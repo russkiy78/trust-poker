@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Trust Poker manual-testing web UI (docs/TEST_UI.md), built on @trust-poker/core. TEST ONLY: embedded anvil keys, local anvil only.",
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },

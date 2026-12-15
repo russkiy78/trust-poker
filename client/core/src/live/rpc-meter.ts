@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Counts JSON-RPC traffic of the live runner by wrapping globalThis.fetch (viem's http transport
 // uses it): requests per method and endpoint, JSON-RPC errors by code (-32014 = "retry", a
 // lagging backend), HTTP and network failures, and the time between eth_sendRawTransaction

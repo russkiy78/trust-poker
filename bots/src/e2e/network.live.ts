@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // LIVE smoke on a test network of networks/ (LIVE_NETWORK, default the beta network;
 // scripts/live-smoke.sh only: real testnet transactions from the keys of your env files). A
 // scripted human (core's LiveDriver: real deadlines, RPC failover, stale-read handling) with

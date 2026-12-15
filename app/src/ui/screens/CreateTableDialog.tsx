@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Create a table with every TableParams field (PROTOCOL.md §4.1, §4.4: name, bots and chat included);
 // private → invite link.
 import { openTable } from '../tableWindow';

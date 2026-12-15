@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Runtime size of every contract and library compiled from src/ (EIP-170: 24,576 bytes).
 # `forge build --sizes` skips contracts that need library linking (the core) and the linked
 # libraries themselves, so this reads the artifacts directly. Run `forge build` first.

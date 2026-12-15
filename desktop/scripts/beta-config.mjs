@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // config.json of the published beta for the desktop bundle (docs/CLIENT.md §1, §8). The desktop
 // app ships its own copy of the web build, so it needs the same config.json that
 // scripts/publish-beta.sh writes next to the published site; both build it with

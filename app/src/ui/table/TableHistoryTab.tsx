@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The table's History tab (CLIENT.md §4): every finished hand at this table, newest
 // first, and the details of one hand, in the side panel next to the hand log. Earlier hands load
 // page by page; hands that end while the tab is open are added.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The seam between screens and the protocol client. Screens read an immutable `AppState` and call
 // `Commands`; they never touch the chain, the prover or keys. `LivePort` (src/live/livePort.ts)
 // implements it with @trust-poker/core (docs/CLIENT.md §2); `MockPort` (src/mock/mockPort.ts)

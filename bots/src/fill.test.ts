@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fill logic over lobby snapshots (pure).
 import { describe, expect, it } from 'vitest';
 import { BotKind as SeatKind, SeatStatus, TableMode, ZERO_ADDRESS, ZERO_HASH, ZERO_POINT, type Address, type SeatView, type TableView } from '@trust-poker/core';

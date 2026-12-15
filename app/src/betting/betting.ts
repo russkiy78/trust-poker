@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Betting UI logic, PROTOCOL.md §7. Pure functions over the values the contract exposes in
 // `handView()` (currentBet, raiseIncrement, pot, the player's streetAmount and raiseOpen) and the
 // seat stack from `tableView()`. The contract stays the judge: these functions only decide what

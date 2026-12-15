@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Gas amounts for people (costs.ts): in dollars at the gas token's price once it is known.
 import { describe, expect, it } from 'vitest';
 import type { NetworkInfo } from '../port/port';

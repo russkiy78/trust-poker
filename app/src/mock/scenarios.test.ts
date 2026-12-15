@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The mock scenarios must look like real contract state, or the review is misleading.
 import { describe, expect, it } from 'vitest';
 import { legalActions } from '../betting/betting';

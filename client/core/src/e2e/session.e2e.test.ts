@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Session keys end to end (docs/CLIENT.md §3.2, PROTOCOL §4.5, TEST_UI §10 row 15a) with the
 // wallet module: master key → session key → SessionGrant (grantId checked against the core) →
 // gas-funding proposal → join through the session key → a full hand signed only by the session

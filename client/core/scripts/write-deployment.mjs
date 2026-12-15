@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Writes the deployment file of a client (web/public/deployment.json for the test UI).
 //
 //   node scripts/write-deployment.mjs --rpc <url> --chain-id 31337 --local <contracts/deployments/local.json> [--out <file>]

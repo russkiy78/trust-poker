@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Smoke test: every screen and every scenario frame renders (server-side) in every language
 // without throwing and without untranslated placeholders.
 import { renderToString } from 'react-dom/server';

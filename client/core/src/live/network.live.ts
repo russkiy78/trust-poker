@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Live heads-up hands on a test network of networks/ (LIVE_NETWORK, default the beta network of
 // networks/index.json) against its committed deployment (contracts/deployments/<id>.json), with real
 // proofs computed in this process (LocalProver).

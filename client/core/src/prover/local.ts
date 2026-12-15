@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // `LocalProver`: runs the prover jobs in the calling thread (Node: bots, tests, the e2e driver).
 import { runJob } from './jobs';
 import type { JobResult, ProofTimings, ProveOptions, Prover, ProverJob } from './types';

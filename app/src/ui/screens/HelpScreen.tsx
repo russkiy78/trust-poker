@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Help (CLIENT.md §4): beta disclaimer, a link to the article on how it works (ArticleScreen), what
 // things cost, rules, fairness, what is public on-chain, shortcuts.
 import { Fragment } from 'react';

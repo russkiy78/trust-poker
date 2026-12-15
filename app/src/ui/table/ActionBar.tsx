@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fold / check-call / bet-raise with slider and presets (CLIENT.md §4), keyboard shortcuts F C R A
 // (A twice within 2 s for an all-in). No Fold button while checking is free (F then checks). While
 // another player is to act: pre-action boxes in the same places (Check/Fold or Fold, Check or

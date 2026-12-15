@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One table, live, for every bot of this process seated there. Each tick (≥ the poll interval):
 // one snapshot (Multicall3), then per bot the core planner with Auto protocol always on (own
 // obligations: keys with their escrows, shuffles, shares, releases, recovery shares for a seat that

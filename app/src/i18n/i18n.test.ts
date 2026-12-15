@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The dictionaries are complete and keep the English placeholders; the language defaults to the
 // browser's; money reads in dollars with "$" in every language.
 import { describe, expect, it } from 'vitest';

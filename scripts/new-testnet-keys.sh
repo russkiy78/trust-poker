@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Generates fresh TESTNET-ONLY keys (deployer, treasury, test players) for a network of networks/
 # into a private env file outside the repository. Prints addresses only, never private keys.
 #

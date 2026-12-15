@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Minimal key-value store on IndexedDB (docs/CLIENT.md §3.1: the built-in wallet lives in
 // IndexedDB on the web). Values use structured clone, so CryptoKey objects (non-extractable
 // device key) and bigints can be stored as they are. Without IndexedDB (tests, private modes

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Wallet and session flow (docs/CLIENT.md §3.2; PROTOCOL.md §4.5, §11):
 //   1. master secret S: the owner signs MasterKey twice, the signatures are compared, S = keccak(sig)
 //   2. session key number k derived from S (secp256k1); the client shows its address

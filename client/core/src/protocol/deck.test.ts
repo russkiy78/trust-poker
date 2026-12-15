@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Deck encoding, D0, shuffle rounds and key proofs (PROTOCOL §1, §2.2, §2.4, §6.2).
 import { describe, expect, it } from 'vitest';
 import { D0, N_CARDS, R } from './constants';

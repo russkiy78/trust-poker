@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Proves that a deployment's code was compiled from the commit its record names, and publishes
 # the sources on Sourcify and the network's explorer. See docs/DEPLOYMENT.md A8.
 #

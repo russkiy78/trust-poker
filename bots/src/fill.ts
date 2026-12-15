@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fill logic (pure): which free bots join which public tables, from a lobby snapshot.
 // A table is filled when it is public (inviteSigner = 0), at least one human (a seat owner that is
 // neither a bot of this roster nor a seat that declared itself a bot) is seated, ready and not

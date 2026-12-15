@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // config.json (docs/CLIENT.md §1): the network profile (chain, RPC list, gas token, dollar token,
 // fee policy, gas budgets, faucets; built from networks/<id>.json by scripts/lib/networks.mjs) and
 // the deployment record (core, bank, Σ and shuffle verifiers, the table chat; nothing to download).

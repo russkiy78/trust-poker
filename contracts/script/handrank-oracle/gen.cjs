@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Test-only oracle for src/lib/HandRank.sol. Deals random Hold'em situations (a shared
 // five-card board and two private pairs), ranks the two hands with pokersolver, an
 // independent third-party evaluator, and writes test/fixtures/handrank/pokersolver.json.

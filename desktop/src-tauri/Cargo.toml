@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Trust Poker desktop shell (docs/CLIENT.md section 7, desktop/README.md).
 # Every dependency is pinned exactly (latest stable on crates.io, checked 2026-11-30);
 # Cargo.lock pins the rest.
@@ -7,7 +7,7 @@ name = "trust-poker-desktop"
 version = "0.5.29"
 description = "Trust Poker desktop app: Tauri shell, wallet storage, close guard"
 authors = ["Trust Poker contributors"]
-license = "UNLICENSED"
+license = "MIT OR Apache-2.0"
 publish = false
 edition = "2024"
 rust-version = "1.100"

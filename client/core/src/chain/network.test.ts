@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Network profiles (docs/ARCHITECTURE.md §13): every profile in networks/ parses as a config.json
 // `network` block, and the policies derived from it are what the protocol needs.
 import { parseGwei, parseUnits } from 'viem';

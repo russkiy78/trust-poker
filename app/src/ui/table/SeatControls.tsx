@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Sit out / sit in, top up, leave (PROTOCOL.md §4.2) and the join and top-up dialogs.
 import { setupHref } from '../app/router';
 import { useState } from 'react';

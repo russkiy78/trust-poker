@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Starting hands: the 169 classes (pairs, suited, offsuit), their strength order and the ranges
 // built from it ("the top 12 % of hands").
 //

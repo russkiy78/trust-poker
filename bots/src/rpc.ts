@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One shared RPC client per process (public endpoints answer HTTP 429 / JSON-RPC -32005 above
 // their request rate per IP).
 //   - RateLimiter: a token bucket over every HTTP request of the process (viem's http transport

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Saving a file the app made (docs/CLIENT.md sections 3.1 and 7): an encrypted backup of the
 //! built-in wallet or of a random master secret. The webview cannot download in the shell (the
 //! navigation guard admits only the app's own pages, so a `blob:` link with `download` does

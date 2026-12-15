@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // What the screens render. Everything here is either a contract view (TableView, HandView,
 // Obligation[]), derived from contract events, or local client state (decrypted hole cards, prover
 // progress). The A1 mock layer produces these shapes; `client/core` will produce the same ones.

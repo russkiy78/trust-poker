@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Playing cards drawn in-house as SVG: large-index faces readable at small sizes, and a back.
 import { useId } from 'react';
 import { cardRank, cardSuit, isCardId, rankLabel, type CardId } from '../../model/cards';

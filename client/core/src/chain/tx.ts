@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Sending transactions: simulate first (decoded revert reason, no wasted tx),
 // `pending` nonce, one retry on a nonce conflict (TEST_UI.md §3), receipt with gas.
 // A transaction signed by a local key (session keys) is re-broadcast while it waits and its fees

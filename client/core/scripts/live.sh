@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Live heads-up hands on a TEST network of networks/ with its committed deployment and real proofs
 # (computed in this process; src/live/network.live.ts):
 # funding → hand A (owners sign, showdown) → hand B (session keys, preflop fold with release

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Writes a config.json (docs/CLIENT.md §1 schema) for a LOCAL anvil deployment: the anvil network
 // profile (networks/anvil.json) with the deployed TestDollar, built by the same makeConfig as the
 // published config (scripts/lib/networks.mjs). The deployment record is checked against the chain

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { cardRank, cardSuit, isCardId, rankLabel, type CardId } from '../../model/cards';
 import type { HandValue } from '../../model/handEval';
 import { Action, ObligationKind, SeatStatus } from '../../model/types';

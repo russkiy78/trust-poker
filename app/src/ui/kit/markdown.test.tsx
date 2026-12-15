@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The article renderer (Help → article): the Markdown subset the article uses, scripts in formulas,
 // https-only links, and the article file itself.
 import { renderToString } from 'react-dom/server';

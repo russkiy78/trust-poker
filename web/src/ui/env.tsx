@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Application environment: deployment, viem clients, snapshot source (chain or mock),
 // prover worker, tab identity (sessionStorage) and transaction sending.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';

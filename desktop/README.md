@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: UNLICENSED -->
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Trust Poker — desktop shell
 
 Tauri 2 shell around the beta client (`docs/CLIENT.md` §1, §7). The window runs the same React app as the web build (`app/dist/` plus a `config.json`), which computes its Σ-protocol proofs itself (`client/core`, in a Web Worker): the shell has no prover and downloads nothing. It adds storage for the encrypted built-in wallet, saving a file the app made (an encrypted backup) where the user chooses in a native dialog, a close guard for hands in progress and allow-listed external links. No server, no updater, no telemetry.

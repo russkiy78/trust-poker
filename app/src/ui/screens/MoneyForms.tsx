@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Adding money to the game balance and withdrawing it (TokenBank, PROTOCOL §3.1: one chip = one
 // cent of the network's dollar token). Used by the Wallet panel and the wizard's "Add money" step.
 // Amounts are typed in dollars.

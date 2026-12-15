@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fast hand evaluation for the bots' Monte Carlo equity (./equity.ts): the best five-card hand of
 // 5..7 cards as one integer whose order is the order of PROTOCOL §10.3 (straight flush > quads >
 // full house > flush > straight > trips > two pair > pair > high card; A-2-3-4-5 is the lowest

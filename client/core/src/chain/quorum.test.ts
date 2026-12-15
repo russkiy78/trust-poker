@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Quorum check (THREAT_MODEL §4.5): endpoints that agree with the inputs count, a lying or lagging
 // endpoint does not, and fewer confirmations than the quorum stop the computation.
 import { describe, expect, it } from 'vitest';

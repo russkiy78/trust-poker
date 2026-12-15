@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Pot levels for display, per PROTOCOL.md §10.2 and §10.4. The contract only exposes the total
 // (`HandView.pot`); the client derives main and side pots from the per-player contributions.
 

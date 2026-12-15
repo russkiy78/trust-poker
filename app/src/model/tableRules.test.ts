@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table profile in the client (PROTOCOL §4.1, CLIENT §4): the create form's name and bot
 // limits, the lobby's rule filters and the table title.
 import { describe, expect, it } from 'vitest';

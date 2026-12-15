@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The table on every window (CLIENT.md §6): the tall table of a phone held upright, and the stage
 // sizes that pick the table's shape and density.
 import { describe, expect, it } from 'vitest';

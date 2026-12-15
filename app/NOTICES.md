@@ -18,13 +18,13 @@ Bundled into `app/dist/`:
 |---|---|---|---|
 | react, react-dom, scheduler | 19.3.1 / 19.3.1 / 0.28.0 | MIT | main bundle |
 | viem, with the parts of its dependencies the build uses (ox, abitype, @noble/*, @scure/*) | 2.58.10 | MIT | main bundle |
-| @trust-poker/core (`client/core`) | — | UNLICENSED (this repository) | main bundle, prover worker |
+| @trust-poker/core (`client/core`) | — | MIT OR Apache-2.0 (this repository) | main bundle, prover worker |
 | @noble/curves (BLS12-381, secp256k1, hash-to-curve), @noble/hashes | 2.4.0 / 2.4.0 | MIT | main bundle and prover worker (via the core) |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | desktop adapter chunk (loaded only in the shell) |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | fonts (see above) |
 
 Every bundled package is under MIT, Apache-2.0 OR MIT, or (the font) OFL-1.1; the build contains
-no copyleft code. The project licence is not chosen yet (`NOTICE`).
+no copyleft code. The project itself is under MIT OR Apache-2.0 (`NOTICE`).
 
 Development-only packages (Vite, @vitejs/plugin-react, vitest, TypeScript, playwright-core, type
 definitions) are not part of the build output.

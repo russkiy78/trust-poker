@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nickname input (docs/CLIENT.md §4.2): the registry's syntax rules checked while typing, then a
 // debounced NameRegistry.isAvailable call. Used by the wizard's step 3 and Settings → Nickname.
 import { useEffect, useState } from 'react';

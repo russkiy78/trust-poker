@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Master secret on this device (PROTOCOL §11): a wallet that signs
 // MasterKey non-deterministically gets a random S, which needs its encrypted backup before any
 // deposit, is never replaced by signing again, never deleted without a backup, and restores on

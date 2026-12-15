@@ -39,7 +39,7 @@ Details: `Makefile`, `client/core/README.md`.
 - **Versions:** use the latest stable releases; re-check online before changing a dependency or the toolchain and record in `docs/ARCHITECTURE.md` §11. Never use pre-releases.
 - **External facts:** never rely on memory for external services or resources (RPC endpoints, chain parameters, faucets, explorers, APIs, library versions, docs URLs). Always verify them online from the official source first and cite it.
 - **Third-party code** enters only as a declared dependency (git submodule or pinned npm package) listed in `NOTICE`. Never copy code from other projects into the source tree.
-- **New files:** `SPDX-License-Identifier: UNLICENSED` until the project license is chosen.
+- **License:** MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`). New files carry `SPDX-License-Identifier: MIT OR Apache-2.0`. Dependencies must be compatible with it: no GPL/AGPL.
 - **Docs describe the current state.** No version history, "owner request" notes or stage logs in docs or in new code comments; the changelog lives only in `docs/PROTOCOL.md` §16.
 - **Networks:** never deploy, send transactions, or use funds on any public network without the user's explicit permission. Local `anvil` is fine.
 - **Public repository.** Only the owner changes its visibility. Write everything as if it were public: never commit private keys, RPC or API keys, personal data or private infrastructure details (server addresses, whose test accounts are whose). Keys live in `~/.config/trust-poker/<id>.env`, outside the repo. `old/` (gitignored) holds material moved out of the repository; never commit it.

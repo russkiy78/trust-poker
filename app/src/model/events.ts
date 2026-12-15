@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Contract events the client shows (ITrustPoker.sol), and the hand history built from them
 // (CLIENT.md §4 "Hand history": actions, board, shown hands, pots won).
 import type { CardId } from './cards';

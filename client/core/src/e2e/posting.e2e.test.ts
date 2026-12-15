@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Posting to enter end to end (PROTOCOL §5 rule 5a, scenarios P13 and P10 of §15.1) with real
 // proofs: a heads-up table, a third player joins and turns on `postToEnter`; the next hand deals it
 // in with the big blind live and the small blind dead, the client automation plays the hand of

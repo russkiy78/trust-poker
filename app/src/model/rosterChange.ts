@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Why a hand starts with the full key generation and shuffle (CLIENT.md §5b): the next hand is
 // prepared during the current one only for the same participants, so a player who joined, left
 // the table or sits this hand out makes the next hand start from scratch, which takes longer.

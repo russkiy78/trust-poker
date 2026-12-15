@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Device-bound storage for the master secret S (PROTOCOL §11). The owner signs MasterKey once per
 // device (CLIENT §3.2); S is then kept encrypted with a non-extractable AES-GCM key that lives in
 // IndexedDB as a CryptoKey object, so its raw bytes cannot be read out through the Web Crypto API.

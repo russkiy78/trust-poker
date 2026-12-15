@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Network profiles (docs/ARCHITECTURE.md §13, docs/CLIENT.md §1): everything chain-specific the
 // client needs arrives in config.json's `network` block (built from networks/<id>.json by
 // scripts/lib/networks.mjs). `registerNetwork` makes it the policy for its chain id: fees

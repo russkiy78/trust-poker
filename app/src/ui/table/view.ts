@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table view model: what each seat shows, derived from the snapshot (views + events + local state).
 import { legalActions, type BettingContext, type LegalActions } from '../../betting/betting';
 import type { Waiting } from '../../betting/preAction';

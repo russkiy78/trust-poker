@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One protocol engine per table across app windows (Web Locks), with an in-memory LockManager that
 // follows the spec's behaviour for queueing, AbortSignal and steal.
 import { describe, expect, it } from 'vitest';

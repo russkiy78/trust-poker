@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Opponent ranges as weights over the 1326 two-card combinations, narrowed action by action with
 // the opponent's estimated style (./model.ts): a likelihood per combination of the action seen,
 // multiplied in (Bayes). Preflop the likelihood follows the combination's percentile among

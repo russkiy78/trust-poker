@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Preparing the next hand end to end (PROTOCOL §6.10, scenarios N1 and N2 of §15.8) with
 // real proofs: while hand 1 is in `Bet`, the players prepare the keys and the shuffle of hand 2
 // through the client's planner and executor (planNext, buildNextKeyCall, buildNextShuffleCall,

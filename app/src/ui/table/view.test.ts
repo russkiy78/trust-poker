@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table view model: posting to enter (PROTOCOL §5 rule 5a, §10.2); penalty sharing (§10.4).
 import { describe, expect, it } from 'vitest';
 import { hand, mkAddr, params, player, snap, table } from '../../mock/build';

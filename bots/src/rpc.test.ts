@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { custom } from 'viem';
 import { BLOCK_NUMBER_TTL_MS, RateLimiter, broadcastRaw, isFinal, isRateLimited, memoReads, rpcMethods } from './rpc';

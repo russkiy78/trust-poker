@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A table's own window shows only that table (CLIENT §4).
 import { describe, expect, it, vi } from 'vitest';
 import { parseRoute } from './app/router';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Chain reads of the bots: table snapshots (one Multicall3 eth_call where the chain has it, else
 // core's ChainSource), the lobby (PROTOCOL §4.6 `openTables`, plus tableView of the tables the
 // bots may act on), balances.

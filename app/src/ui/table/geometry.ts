@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Seat layout on the oval table for 2..9 seats. Seat indices run clockwise (PROTOCOL.md §5:
 // "clockwise means ascending seat index"); the player's own seat (or seat 0 when watching) sits at
 // the bottom centre. Positions are percentages of the table stage.

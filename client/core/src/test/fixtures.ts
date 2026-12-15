@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // TEST ONLY. The repository root and facts the tests read from the docs.
 import fs from 'node:fs';
 import path from 'node:path';

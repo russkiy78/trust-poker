@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Chat bubbles at the seats (CLIENT §4.4): a new table chat message or
 // reaction pops up next to the seat that sent it for a few seconds. Lines that were already there
 // when the table opened (the backlog) do not pop up. Watchers get no chat, hence no bubbles.

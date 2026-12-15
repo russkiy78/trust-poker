@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Settings (CLIENT.md §4, §3.2, §5): RPC endpoints, wallet backup, sessions, prefs.
 import { useEffect, useState } from 'react';
 import type { RpcEndpoint } from '../../model/snapshot';

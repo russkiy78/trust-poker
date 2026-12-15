@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Quorum check of the chain data behind a secret-dependent computation (docs/THREAT_MODEL.md
 // section 4.5, residual risk 13).
 //

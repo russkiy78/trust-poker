@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Vite integration of @trust-poker/core (plain JS so any Vite config can import it).
 //
 //   import { trustPokerCore } from '@trust-poker/core/vite';

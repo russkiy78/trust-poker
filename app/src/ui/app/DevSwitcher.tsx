@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Developer-only scenario switcher (milestone A1): steps through the scripted mock frames.
 // Shown in `vite dev` or with `?dev` in the URL; never in screenshot mode.
 import { useState } from 'react';

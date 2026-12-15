@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Σ-protocols of docs/PROTOCOL.md: Schnorr key proof (§2.2), batched Chaum–Pedersen share
 // proof (§2.3), hole re-encryption proof (§2.5), blinded-difference proof (§2.8) and escrow
 // complaint proof (§2.9), with the plaintext-equality helpers of the exclusion (§9.3) and the

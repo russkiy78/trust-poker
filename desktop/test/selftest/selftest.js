@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Runs inside the desktop webview (scripts/selftest.mjs builds a debug app with this page as
 // its frontend). Exercises every shell command through the real adapter and IPC, the opener scope,
 // the close guard, the capability ACL and the CSP, and posts the results to the local test server

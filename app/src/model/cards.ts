@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Card ids (PROTOCOL.md §1): card k ∈ 1..52; suit (k-1)/13 (clubs, diamonds, hearts, spades),
 // rank (k-1)%13 + 2 (14 = ace). 0 = not revealed.
 

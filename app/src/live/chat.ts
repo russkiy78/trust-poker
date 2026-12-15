@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby chat (docs/CLIENT.md §4.3): a RelayPool on the channel of config.json, the messages of the
 // last minutes (nothing is stored: relays drop them, this page keeps them only while it is open),
 // sending with the owner's chat key. Connected while a lobby is shown, plus a minute.

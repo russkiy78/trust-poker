@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // State of a network's treasury (PROTOCOL §10.4, docs/DEPLOYMENT.md A10): what each bank forfeited
 // or swept to it, what it holds in each bank and in its wallet, and the gas it has for withdrawing.
 //

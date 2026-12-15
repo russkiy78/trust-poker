@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Opponent model: per player (owner address on chain, id in the simulator) counts of public
 // betting habits over the hands seen, and a style estimate shrunk toward population averages
 // while the sample is small. Only actions everyone at the table sees go in (./history.ts); forced

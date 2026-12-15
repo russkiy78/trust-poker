@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The strong strategy: an opponent model across hands (./model.ts), Bayesian ranges within the
 // hand (./ranges.ts) and decisions by expected value.
 //

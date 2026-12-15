@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Self-test of script/check-scenarios.sh on fixture matrices and test trees: covered, missing,
 # duplicated and removed scenarios, and regression tests outside the scenario namespace.
 set -euo pipefail

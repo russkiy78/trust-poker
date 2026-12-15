@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Legal betting actions per docs/PROTOCOL.md §7 (No-Limit Hold'em), written against the core's
 // HandView / HandPlayerView types. Independent of the app's betting helpers.
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppState, ClientPort } from '../../port/port';
 import { NamesProvider } from '../names';

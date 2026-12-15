@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Tests of the bots (vitest). Projects:
 //   unit   strategy, §7 legality, hand reading, fill logic, invite links, RPC limiter (fast)
 //   e2e    2 bots + a scripted human on a throwaway anvil (scripts/local-e2e.sh sets E2E_DEPLOYMENT)

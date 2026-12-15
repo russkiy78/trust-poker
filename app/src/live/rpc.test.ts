@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // RPC hygiene on public endpoints (docs/CLIENT.md §5): rate-limit backoff, stale logs.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The lobby chat's message format (docs/CLIENT.md §4.3): ephemeral Nostr events of one kind on one
 // channel tag, signed by a chat key derived from the owner's master secret and bound to the owner
 // wallet by an EIP-712 signature, so other clients show the owner's nickname. Client-only

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser implementation of the Prover interface: the jobs run in a Web Worker (./worker.ts), so a
 // shuffle round (about 0.2–1 s) never blocks the page.
 import type { JobResult, ProofTimings, ProveOptions, Prover, ProverJob } from './types';

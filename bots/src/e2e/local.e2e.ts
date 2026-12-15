@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bots on a throwaway anvil (scripts/local-e2e.sh): a scripted human (core's headless Driver,
 // anvil account 0) creates a public 3-seat resilient table and sits down; the fill daemon (two
 // bots, anvil accounts 5 and 6, session keys, nicknames) fills it; 10 hands are played, every hand

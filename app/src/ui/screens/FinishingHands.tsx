@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby section "Finishing hands" (CLIENT §4): tables the player left during a hand
 // that the app still finishes in the background (model/finishing.ts), with the hand's state, what
 // the seat is doing and the time to the current deadline; "Open" shows the table. A row whose hand

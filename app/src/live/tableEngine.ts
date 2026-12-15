@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // One table, live: polls the snapshot (tableView, handView, obligations at one block), reads the
 // current hand's events incrementally, rebuilds the private state from the master secret (hand and
 // seat keys, own hole cards, escrow shares), and runs the automation of client/core with Auto

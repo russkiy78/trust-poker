@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: UNLICENSED */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* Minimal plain layout for the test UI (TEST_UI.md §4: text, tables, buttons). */
 :root {
   --fg: #1d1d1f;

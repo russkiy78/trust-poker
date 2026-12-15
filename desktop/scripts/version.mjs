@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The desktop app version: one number for the installer names, the release tag v<version> in the
 // public build repository and the Rust crate (docs/CLIENT.md §8). It is written in five places that
 // must agree: src-tauri/tauri.conf.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock (the

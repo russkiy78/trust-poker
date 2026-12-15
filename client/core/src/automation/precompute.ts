@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Shuffle rounds prepared ahead of the turn (PROTOCOL §2.4, CLIENT §5a). As soon as a hand's J
 // is known, every seat of the roster draws its permutation and re-encryption factors and computes
 // the deck-independent part of its round (`prepareShuffle`, about two thirds of the work) in the

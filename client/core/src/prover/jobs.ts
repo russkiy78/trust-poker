@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Executes one prover job in the current thread (the Web Worker or, for `LocalProver`, the caller's).
 // Every point of a job's input is decoded with the checks of PROTOCOL §2.7 before it meets a secret.
 import { commitmentKey } from '../protocol/bls/bgshuffle';

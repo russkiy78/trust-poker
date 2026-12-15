@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { huEvents } from '../mock/scenarios';
 import { HandOutcome, HandState, NONE, ObligationKind, RedealStep, Street, TableMode } from './types';

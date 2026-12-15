@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The network's name and the app's version (top bar; on a phone, the account menu).
 import { useApp } from './store';
 

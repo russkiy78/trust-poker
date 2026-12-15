@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The equity-based profiles: tight opens fewer hands, later positions open more, strong hands
 // re-raise and bet for value, weak hands fold to big bets, the middle profile bluffs more than the
 // tight one, and both stay legal (§7) and reproducible with a seed.

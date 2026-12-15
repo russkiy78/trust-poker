@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Layout rules that tests of rendered markup cannot see (renderToString applies no CSS).
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';

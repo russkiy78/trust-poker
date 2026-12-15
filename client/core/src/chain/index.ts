@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Chain module: viem clients, contract types and ABIs, snapshots, transactions, EIP-712.
 export * from './types';
 export * from './chains';

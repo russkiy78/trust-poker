@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Small shared components.
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Address } from '../../model/types';

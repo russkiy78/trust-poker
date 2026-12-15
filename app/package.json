@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Trust Poker beta client (docs/CLIENT.md): React app on @trust-poker/core.",
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },

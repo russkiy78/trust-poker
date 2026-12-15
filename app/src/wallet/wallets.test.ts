@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser wallet requests (wallets.ts): reconnecting once when the wallet answers 4100.
 import { describe, expect, it } from 'vitest';
 import type { EIP1193Provider } from 'viem';

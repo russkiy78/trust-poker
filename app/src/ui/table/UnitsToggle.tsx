@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Amounts in dollars (default) or big blinds, everywhere at the table, in the hand log and history;
 // a per-device preference (localStorage through prefs.tsx). A switch like "Sit out next hand"
 // next to it in the table footer; in Settings the row title carries the label instead.

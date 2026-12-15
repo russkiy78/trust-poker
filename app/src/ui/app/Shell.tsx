@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Top bar: logo, navigation, network, balances, account, language.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { LANG_INFO, LANGS, useI18n, type Lang } from '../../i18n';

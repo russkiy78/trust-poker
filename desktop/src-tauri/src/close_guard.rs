@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Close guard (docs/CLIENT.md section 4, "stay-online warning"): while the app says a hand is in
 //! progress (`set_close_guard(true, ...)`), closing the window or quitting asks for confirmation in
 //! a native dialog instead. The dialog is shown by the shell, so it works even if the page hangs;

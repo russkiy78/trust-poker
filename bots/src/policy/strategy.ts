@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bot betting strategies. A strategy sees only what the protocol shows a player: its own hole
 // cards, the revealed board, its position, stacks, bets and the pot. It returns an Intent;
 // legalize() (§7) makes it a legal action. A strategy's name starts with its bot kind, the kind a bot

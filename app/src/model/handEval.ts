@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hand strength for display: best five of up to seven cards (PROTOCOL.md §10.3 uses the same
 // ranking on-chain; the client only labels hands, it never decides the winner).
 import { cardRank, cardSuit, type CardId } from './cards';

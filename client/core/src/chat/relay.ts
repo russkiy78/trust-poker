@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A pool of Nostr relays (NIP-01 wire protocol over WebSocket) for the lobby chat (docs/CLIENT.md
 // §4.3): one subscription per relay, events checked (id, signature) and de-duplicated across
 // relays, publishing to every open relay, reconnects with backoff. No relay is trusted: any of

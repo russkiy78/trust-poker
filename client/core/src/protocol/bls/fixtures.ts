@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Deterministic test vectors of the Σ-proofs with v3 tags (docs/PROTOCOL.md §2.3, §2.5, §2.8), so the
 // Solidity verifiers are tested against proofs of this independent implementation. Files in
 // contracts/test/fixtures/sigma/v3/:

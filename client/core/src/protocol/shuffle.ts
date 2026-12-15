@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Shuffle rounds (PROTOCOL §2.4, §6.2): Y_l = X_{π(l)} + (ρ_l·G, ρ_l·J) with a Bayer–Groth
 // argument (./bls/bgshuffle.ts), bound to the round's shuffle-domain context.
 //

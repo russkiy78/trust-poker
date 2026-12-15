@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Contract view types and enums: the mirror of contracts/src/interfaces/ITrustPokerTypes.sol kept
 // by @trust-poker/core (client/core/src/chain/types.ts). Re-exported so the UI and the client core
 // can never diverge.

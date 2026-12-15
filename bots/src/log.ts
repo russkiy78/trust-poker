@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Concise logging: one line per event per bot ("bot_ace t#7 h#3 call 20"), never keys. With
 // --json-log every event and every transaction also goes to a JSON-lines file (gas, fee, proving,
 // send and inclusion times) for cost reports.

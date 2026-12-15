@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hand reading for the bot strategy: card ids 1..52 (PROTOCOL §1; rank 2..14, suit 0..3 via
 // core's cardRank / cardSuit), best-hand category of 3..7 cards (PROTOCOL §10.3 order), the
 // preflop starting-hand group and the postflop made-hand strength seen from the visible board.

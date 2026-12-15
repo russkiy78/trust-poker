@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby chat panel (docs/CLIENT.md §4.3): the messages of the last minutes from public Nostr
 // relays, newest at the bottom; names of verified senders from the nickname registry. Text is
 // shown as plain text (no links, no markup). Writing needs the master secret on this device.

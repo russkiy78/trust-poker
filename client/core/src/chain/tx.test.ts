@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // sendContractTx on a chain with a fee floor (a synthetic profile): explicit fees with a 1 gwei
 // tip, and no `eth_fillTransaction` (not every endpoint serves it) or `eth_maxPriorityFeePerGas`.
 import { createPublicClient, createWalletClient, custom, keccak256, numberToHex, parseGwei, parseTransaction, type Hex } from 'viem';

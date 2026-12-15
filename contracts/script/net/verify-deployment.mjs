@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Source verification of a deployment (docs/DEPLOYMENT.md A8). Run by scripts/verify-deployment.sh,
 // which checks out the record's commit into a temporary worktree and builds it there.
 //

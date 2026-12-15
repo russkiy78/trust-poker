@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Connection wizard step state (docs/CLIENT.md §4.1): completion from chain and device state,
 // resume at the first unfinished step.
 import { describe, expect, it } from 'vitest';

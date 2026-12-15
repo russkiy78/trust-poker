@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Dev mode of the beta client on a local anvil (chain 31337):
 #   1. starts anvil, builds and deploys contracts/script/Deploy.s.sol (CREATE_TABLE=true: one
 #      public heads-up table, SB 5 / BB 10) and the nickname registry,

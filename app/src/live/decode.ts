@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Contract logs (decoded by viem's getContractEvents) → the UI's event model (model/events.ts),
 // and the result of a finished hand from its events.
 import type { Log } from 'viem';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A hand as the table shows it — participants, blinds, every betting action, the hole cards shown
 // at the showdown — and its replay: the table state just before each action (pot, currentBet,
 // raises so far, bet size). Used by the strong strategy (./strong.ts) to track opponents' ranges

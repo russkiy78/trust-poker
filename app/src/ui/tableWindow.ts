@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Tables open in their own browser window or tab (for multi-tabling): window name
 // `tp-table-<id>`, reused and focused when already open. The table window leads its table's
 // protocol (live/locks.ts); this window keeps running and takes over if that one closes. The

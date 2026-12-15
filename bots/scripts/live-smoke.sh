@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # LIVE smoke of the bots on a TEST network of networks/ (src/e2e/network.live.ts): sends real
 # testnet transactions from the keys of your own env files (gas and test dollars from the
 # network's faucets). A scripted human (<id>.env PLAYER2, core's LiveDriver) creates a public

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Developer panel (TEST_UI.md §6): time travel, raw state, own secrets (escrow shares included),
 // prover job timings, a shuffle benchmark, private-state reload.
 import { useEffect, useState } from 'react';

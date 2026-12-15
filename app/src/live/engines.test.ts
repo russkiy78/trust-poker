@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Which tables keep an engine (docs/CLIENT.md §4: obligations never pause because the player looks
 // at another screen).
 import { describe, expect, it } from 'vitest';

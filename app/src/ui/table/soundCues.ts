@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Which sounds a table update calls for (CLIENT.md §4 "Sounds"). Pure: compares consecutive
 // snapshots of the table on screen. The first snapshot of a table only sets the baseline, so
 // opening a table never replays what already happened.

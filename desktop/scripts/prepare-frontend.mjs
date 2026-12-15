@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Copies the built web app (app/dist/) into desktop/build/frontend/, the folder Tauri embeds
 // (tauri.conf.json build.frontendDist), and puts a config.json next to it (docs/CLIENT.md
 // sections 1 and 7).

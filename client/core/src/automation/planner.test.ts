@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Planner tests on synthetic snapshots: every hand state, every switch, pending /
 // paused bookkeeping, key mismatch, the designated contender and a new deck (PROTOCOL §6.11, §9),
 // "Do it now".

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Per-tab log: contract events of the current hand and own transactions (TEST_UI.md §4.2).
 import { useSyncExternalStore } from 'react';
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Synthetic snapshots: used by the planner tests and by the test UI's mock mode. Values are
 // plausible, not produced by the contracts.
 import type { Address, Log } from 'viem';

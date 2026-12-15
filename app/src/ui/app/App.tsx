@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { I18nProvider, localeOf, useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';

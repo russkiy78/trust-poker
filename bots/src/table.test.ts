@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // When the table runner reads the hand's events: for the input deck of a shuffle round r ≥ 1 a
 // bot owes, of the hand's deck or of a new deck (PROTOCOL §9.2), for recovery shares a bot owes
 // (§8.11), or for a prepared round of the next hand (§6.10); and which escrows to the bots still

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // RPC hygiene for public endpoints (docs/CLIENT.md §5):
 // - rate limits (HTTP 429, JSON-RPC -32005): every poll loop
 //   backs off exponentially with jitter and polls modestly; views read together are batched into

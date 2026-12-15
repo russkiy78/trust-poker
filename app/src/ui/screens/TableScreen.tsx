@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { useEffect, useRef, useState } from 'react';
 import { protocolStatus } from '../../model/status';
 import { HandState, SeatStatus, Street, isZeroAddress } from '../../model/types';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { trustPokerCore } from '@trust-poker/core/vite';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Private-table invites (docs/CLIENT.md §4, client decisions): the host derives a per-table
 // invite key from its master secret (deriveInviteKey, `n` = rotation counter), sets its address as
 // `inviteSigner`, and shares `…/#/join/<tableId>/<inviteKey>`. The key stays in the URL fragment

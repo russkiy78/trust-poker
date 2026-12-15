@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Which run of the Release workflow (.github/workflows/release.yml) a desktop release takes its
 // installers from (scripts/publish-release.sh, docs/DEPLOYMENT.md A9).
 //

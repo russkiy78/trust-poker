@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby (CLIENT.md §4): the tables where someone sits (PROTOCOL §4.6, live/lobby.ts), public
 // tables nobody has sat at for less than the age the player sets (one hour by default), plus
 // tables created on this device and tables with an invite. Beta default: private (invite-only)

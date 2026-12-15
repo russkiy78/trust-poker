@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Proof context (PROTOCOL §1, ARCHITECTURE §5.2), as `contracts/src/core/Ctx.sol`:
 //   ctx = keccak256(abi.encode(DOMAIN, block.chainid, address(this), tableId, handId, seat, owner))
 // a bytes32 (no reduction). `owner` is the seat owner (§4.5), not the operator / session address.

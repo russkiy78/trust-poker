@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Result banner regressions (live beta): sitting down at an empty
 // table showed "You win …" from a hand other people had played there long before.
 import { renderToString } from 'react-dom/server';

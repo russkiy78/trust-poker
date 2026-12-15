@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table chat (docs/CLIENT.md §4.4; PROTOCOL §4.1 `chat`): messages and quick reactions of the
 // players seated at a table, as events of the TableChat contract. Only seated players can write and
 // only while the table's chat switch is on; the contract checks that and the length, nothing else.

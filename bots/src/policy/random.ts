@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Randomness for the strategies: `Rng` returns a number in [0, 1). The fill daemon uses the
 // system's cryptographic generator; tests, the simulator (../sim) and `--seed` use a seeded one.
 // Monte Carlo loops draw from a fast generator seeded by one draw of the caller's `Rng`, so a

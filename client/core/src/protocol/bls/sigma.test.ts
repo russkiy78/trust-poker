@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The Σ-proofs: share proof (§2.3), hole re-encryption (§2.5), blinded differences (§2.8), the
 // escrow complaint proof (§2.9) with the escrow pad (§6.13), and the plaintext-equality test of the
 // exclusion (§9.3).

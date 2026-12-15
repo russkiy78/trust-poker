@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Several app windows of one player (a table in its own window, the lobby in another) share one
 // origin, one IndexedDB and one session key. Web Locks (navigator.locks, MDN) keep them apart:
 // - exactly one window runs the protocol of a table: it holds `tp-table:<scope>:<tableId>`; a

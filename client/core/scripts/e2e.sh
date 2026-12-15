@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # End-to-end hands (docs/TEST_UI.md §10 rows 1–9, sessions, a new deck after a community failure,
 # prepared hands) with real proofs (Σ-protocols and Bayer–Groth shuffles on BLS12-381) on a throwaway anvil
 # (Prague, EIP-2537):

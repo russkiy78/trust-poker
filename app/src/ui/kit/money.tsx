@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Money and gas for people (docs/CLIENT.md §4): the gas token in its own unit (or dollars where it
 // is the dollar), and the faucets of the network profile for either asset.
 import { formatGas, type GasFmt } from '../../model/costs';

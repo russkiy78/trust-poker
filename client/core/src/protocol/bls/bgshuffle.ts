@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bayer–Groth shuffle argument, m·n = 1·52 (docs/PROTOCOL.md §2.4; S. Bayer, PhD thesis, UCL 2013,
 // §5.3.3 and §8.2–8.3, docs/references/). Byte for byte as contracts/src/verifiers/ShuffleVerifier.sol.
 // Own implementation from the thesis.

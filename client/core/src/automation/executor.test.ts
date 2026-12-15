@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Executor argument building with the in-thread prover (real Σ proofs and shuffle rounds): the call
 // layouts of PROTOCOL §6, the deck-chain guard, the shuffle rounds prepared ahead, the local
 // guards of THREAT_MODEL §4.5, and the steps of a new deck after a community failure (§9).

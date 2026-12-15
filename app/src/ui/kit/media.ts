@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Window classes of the responsive layout (CLIENT.md §6). The same widths are written out in the
 // style sheets (`@media`), which cannot read these constants: change both together.
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';

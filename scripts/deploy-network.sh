@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Deploys Trust Poker to a network described by networks/<id>.json. See docs/DEPLOYMENT.md.
 #
 #   bash scripts/deploy-network.sh <id>             dry run: checks, fees, balance, simulation only

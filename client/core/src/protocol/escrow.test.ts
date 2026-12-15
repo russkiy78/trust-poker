@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Key escrow (PROTOCOL §6.13), recovery shares (§8.11) and complaints (§2.9). The contract side of
 // the same encodings is exercised end to end by src/e2e/resilient.e2e.test.ts.
 import { describe, expect, it } from 'vitest';

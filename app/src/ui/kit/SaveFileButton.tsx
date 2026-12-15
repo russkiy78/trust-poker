@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Saving an encrypted backup file (docs/CLIENT.md §3.1): a native "Save as" dialog in the desktop
 // app, the browser's download on the web. `onSaved` (recording the backup) runs only once the
 // file was saved, never when the player cancelled or saving failed.

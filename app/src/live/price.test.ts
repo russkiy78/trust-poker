@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The gas token's dollar price (price.ts): parsing the feeds' answers and falling back in order.
 import { describe, expect, it } from 'vitest';
 import { fetchUsdPrice, priceAt } from './price';

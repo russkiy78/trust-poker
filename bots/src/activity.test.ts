@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // activity.ts: the report built from logs (seats across the window's start, people, own accounts and
 // bots apart, new people, hands with people and bots only, results of closed and open seats checked
 // against the treasury, several cores, gas by owner and session key, days), its text, the window

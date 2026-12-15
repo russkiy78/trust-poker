@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hand history of one table (docs/CLIENT.md §4, the table's History tab): every hand played at the
 // table, newest first, for any viewer. Every table event indexes `tableId` as topic 1, so the
 // table's logs are read with one eth_getLogs filter (topic 0 = the events the history uses, topic 1

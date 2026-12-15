@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Publishes the desktop release v<X.Y.Z> in the public build repository (docs/CLIENT.md §8,
 # docs/DEPLOYMENT.md A9): the installers for Windows and Linux (macOS when built) with
 # SHA256SUMS, release notes with direct download links and install steps, marked as the latest

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Derives the planner's LocalSecrets facts from chain data and the tab's secrets: the input deck of
 // the next shuffle round (from the previous round's event, checked against the deck chain,
 // PROTOCOL §6.2; the shuffle rounds of a new deck alike, §9.2), the keys of the seat and their check

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // "Where is my money?": the game balance with Add money / Withdraw, money at
 // tables (with Leave), the owner wallet's dollars and (where gas is a separate token) its gas for
 // network fees, and the session key's money for move fees (with "Return to wallet"). TokenBank

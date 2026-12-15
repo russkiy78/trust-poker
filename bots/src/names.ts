@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nicknames (docs/CLIENT.md §4.2): NameRegistry (contracts/src/NameRegistry.sol) maps an owner
 // address to one unique name; setName is sent by the owner. Bots use names starting with "bot_".
 // Syntax (checked here before any transaction, as the contract does): 3–16 characters from

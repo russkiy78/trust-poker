@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Private-table invite links (docs/CLIENT.md §4, decisions table): the host shares
 // `…/#/join/<tableId>/<inviteKey>`; the key stays in the URL fragment. Any holder signs
 // `Invite(tableId, owner)` with it for their own owner address (core's signInvite). The link's key

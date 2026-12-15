@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // docs/TEST_UI.md §10, rows 1–9, automated against a real local deployment with real proofs
 // (Σ-protocols and Bayer–Groth shuffles on BLS12-381): two identities
 // (Player 1 = seat 0, Player 2 = seat 1), the planner/executor/chain code of the UI, LocalProver

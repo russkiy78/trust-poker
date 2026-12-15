@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Strategy tournaments on the off-chain simulator (./holdem.ts), for comparing the bots' playing
 // strength (`node bots/cli.mjs sim`). Duplicate format to cut the luck of the cards: every deal is
 // played n times with the line-up rotated one seat each time, so every strategy plays every seat's

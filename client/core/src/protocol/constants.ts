@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Protocol constants (docs/PROTOCOL.md §1): the group is BLS12-381 G1 (EIP-2537).
 import type { Hex } from 'viem';
 import { G as G1_GENERATOR, O as G1_IDENTITY, R as G1_ORDER, type G1 } from './bls/group';

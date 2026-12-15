@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A new deck in the chain's struct form (PROTOCOL §2.5, §2.8, §9): the hole re-encryption, the
 // exclusion's targets, pair layout, blinds and openings, each accepted for its statement only.
 import { describe, expect, it } from 'vitest';

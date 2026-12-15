@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Preparing the next hand on the client (PROTOCOL §6.10, docs/CLIENT.md §5b): the planner
 // (planNext, predictNextRoster), the preparation's deck check, the next hand's prepared rounds, the
 // low-priority prover queue and the executor's submitNextKey / submitNextShuffle calls.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nicknames in the UI (docs/CLIENT.md §4.2): every place that showed an address shows the owner's
 // nickname, with the short address in a tooltip; without a name, the short address.
 import { createContext, useContext, type ReactNode } from 'react';

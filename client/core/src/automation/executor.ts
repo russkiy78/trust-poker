@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Turns a PlannedAction into a core transaction (function name + args), computing shares and proofs
 // where needed (PROTOCOL §2, §6, §9):
 //   startHand, settle, timeout, evict   no cryptography

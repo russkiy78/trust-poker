@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // `activity`: what happened on a network over a window of time (the last 24 hours by default; any
 // number of hours or days, a calendar week, or two given times), read from the chain alone, without
 // keys: tables played and created, hands and how they ended, the people who came, sat down and

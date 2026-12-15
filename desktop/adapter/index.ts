@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Desktop adapter: typed wrappers over the Tauri shell's commands (desktop/src-tauri/src/lib.rs)
 // for the shared React app (docs/CLIENT.md sections 1, 3.1, 7): wallet storage, saving a file the
 // app made (an encrypted backup) through a native dialog, the close guard and allow-listed external

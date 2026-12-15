@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Builders for synthetic contract views. Values are plausible and follow PROTOCOL.md, but are
 // written by hand: nothing here comes from the contracts.
 import { crypto, toChainPoint } from '@trust-poker/core';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Connection wizard state (docs/CLIENT.md §4.1): seven numbered steps whose completion is read
 // from chain and device state, so a reload or a second visit resumes at the first unfinished one.
 import type { AccountState } from './snapshot';

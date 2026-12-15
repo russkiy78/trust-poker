@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Network profiles (networks/<id>.json, docs/ARCHITECTURE.md §13): loading, validation, the
 // files that belong to a network, and the config.json the client reads (docs/CLIENT.md §1).
 // Every script that touches a network goes through this module, so moving the service to

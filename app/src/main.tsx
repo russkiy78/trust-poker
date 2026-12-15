@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Trust Poker beta client (docs/CLIENT.md). The live client runs on config.json + @trust-poker/core;
 // `?mock` serves the scripted scenarios instead (development and screenshots).
 import '@fontsource-variable/inter/wght.css';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hand log (from the current hand's events), the table's hand history, and table information.
 import { Fragment, useState } from 'react';
 import type { CardId } from '../../model/cards';

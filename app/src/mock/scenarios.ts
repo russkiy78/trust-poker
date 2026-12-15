@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Scripted table scenarios for review (milestone A1). Each frame is a full snapshot as the real
 // client would assemble it from `tableView`, `handView`, `obligations`, events and local state.
 // Deadlines are relative to the moment a frame is shown, so countdowns run.

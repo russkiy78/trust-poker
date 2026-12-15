@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Headless driver for end-to-end hands on a local anvil deployment. It uses exactly the
 // client code of the UI: chain/ (ChainSource, sendContractTx), automation/ (plan, buildCall,
 // local facts) and protocol/ (keys, shares), with LocalProver in place of the Web Worker.

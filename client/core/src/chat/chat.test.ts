@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Lobby chat (docs/CLIENT.md §4.3): Nostr events (NIP-01, BIP-340), the relay pool against fake
 // sockets, the chat key, its wallet binding and the message format.
 import { createHash } from 'node:crypto';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Builds a deployment record (contracts/deployments/<network>.json, docs/DEPLOYMENT.md)
 // from forge's broadcast log of script/DeployNetwork.s.sol.
 //

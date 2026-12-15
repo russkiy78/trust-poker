@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // BLS12-381 protocol primitives: RFC 9380 vectors, D0, key and share proofs, the Bayer–Groth
 // shuffle (honest and cheating provers). The share, re-encryption and blinding proofs (§2.3, §2.5,
 // §2.8): sigma.test.ts.

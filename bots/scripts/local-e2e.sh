@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Bots end to end on a throwaway anvil (local only, no testnet):
 #   1. starts anvil on a free local port (chain 31337, Prague: the BLS12-381 precompiles of
 #      EIP-2537 that the core's verifiers use),

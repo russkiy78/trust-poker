@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Collects the built installers into one folder with versioned names and a SHA256SUMS file
 // (CI: one platform per job; locally: the input of scripts/publish-release.sh --dir <dir>).
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The connection wizard (docs/CLIENT.md §4.1): an overview, then seven numbered steps with a
 // persistent "Step N of 7" header and progress bar, each explaining BEFORE its button what the
 // wallet will show, why it is needed, what it cannot do and which warnings are expected on this

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Webview self-test of the desktop shell (desktop/README.md, "Tests"). Builds a debug app whose
 // frontend is test/selftest/ plus the adapter (adapter/index.ts, types stripped), launches it once,
 // and checks what the page reports: every command through the real IPC (raw-byte payloads and

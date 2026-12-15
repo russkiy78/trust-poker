@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Chips and dollars (docs/PROTOCOL.md §3.1): the core counts chips; `TokenBank` sells one chip for
 // 0.01 of the network's dollar token, so a chip amount is a cent amount. The token's decimals come
 // from the network profile (USDC and USDT0: 6, so one chip is 10^4 units).

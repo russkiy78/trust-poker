@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // PROTOCOL §11 fallback: a wallet with a non-deterministic MasterKey
 // signature gets a random S; the encrypted backup opens only with its password and scope.
 import type { Hex } from 'viem';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table hooks: 1 s snapshot polling, hand events, private state, automation loop.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { decodeEventLog, type Log } from 'viem';

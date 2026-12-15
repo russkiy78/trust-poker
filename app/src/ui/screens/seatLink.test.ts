@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Regression (live lobby run on Plasma Testnet, 2026-12-02): a table window opened by a free seat
 // in the lobby loaded the table before the wallet's balances, saw a zero game balance and sent a
 // player with chips to the connection wizard instead of the buy-in dialog.

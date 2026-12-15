@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Client log and "Copy diagnostics" (docs/TESTER_GUIDE.md §8): versions, config without secrets,
 // environment, prover mode, RPC state, the last ~50 log lines and recent transaction hashes.
 // Built only from fields that cannot hold secrets: never private keys, the master secret, grant

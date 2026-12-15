@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Client key derivation, PROTOCOL.md §11 (interoperability norm). The exact
 // byte encoding is restated in ./README.md and frozen by golden vectors in keys.test.ts.
 import { hkdf } from '@noble/hashes/hkdf.js';

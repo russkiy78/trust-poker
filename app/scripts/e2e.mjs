@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // End-to-end test of the BUILT app (vite preview) in two headless Chrome contexts against a local
 // anvil deployment (scripts/e2e.sh prepares chain, config.json and the build). Two players with
 // built-in wallets go through the connection wizard (incl. the wallet backup file) → (A) create a

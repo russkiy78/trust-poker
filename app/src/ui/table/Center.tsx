@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import type { CardId } from '../../model/cards';
 import { evaluate, type HandValue } from '../../model/handEval';
 import type { TableSnapshot } from '../../model/snapshot';

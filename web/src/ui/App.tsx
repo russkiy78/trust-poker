@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Test UI shell (TEST_UI.md §4): header with identity switcher and chain status,
 // hash routes `#/` (lobby) and `#/table/<id>?invite=<key>` (table).
 import { useEffect, useState } from 'react';

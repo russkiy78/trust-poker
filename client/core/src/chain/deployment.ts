@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // /deployment.json, written by web/scripts/dev.sh (scripts/write-deployment.mjs)
 // after `forge script contracts/script/Deploy.s.sol` on the local anvil.
 import type { Address } from 'viem';

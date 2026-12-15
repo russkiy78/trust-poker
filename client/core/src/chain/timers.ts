@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Timers that keep running in a hidden browser tab.
 //
 // Browsers throttle chained main-thread timers of hidden pages (Chrome: to once per minute after

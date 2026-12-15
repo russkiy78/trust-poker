@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Builds the app, serves app/dist/ with `vite preview`, and captures PNG screenshots of the mock
 // review states (`?mock`) with headless Chrome (playwright-core; the browser itself is not
 // downloaded). Screenshots of the real flow come from the end-to-end test (scripts/e2e.mjs).

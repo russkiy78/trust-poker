@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Built-in wallet key encryption (docs/CLIENT.md §3.1) with WebCrypto only.
 //
 // KDF: PBKDF2-HMAC-SHA-256 — the only password-based KDF WebCrypto implements (scrypt and

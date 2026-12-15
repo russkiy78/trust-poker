@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fiat–Shamir transcript (docs/PROTOCOL.md §2.1), byte for byte as contracts/src/verifiers:
 //   st = keccak256(tag ‖ statement); absorb: st = keccak256(st ‖ msg);
 //   Ch(st, k) = (keccak256(st ‖ uint8(2k)) ‖ keccak256(st ‖ uint8(2k+1))) mod r.

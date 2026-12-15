@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { mergeTableChat, tableChatChars, tableChatFits, TABLE_CHAT_REACTIONS, type TableChatEvent } from './table';
 import { tableChatAbi } from '../chain/abi/TableChat';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Command-line options of the bots: bots per table, strategies, pauses.
 import { describe, expect, it } from 'vitest';
 import { botsPerTable, joinCount, parseArgs, thinkMs } from './cli';

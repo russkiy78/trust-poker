@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   CardTable,

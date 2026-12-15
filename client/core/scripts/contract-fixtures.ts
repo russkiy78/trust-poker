@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Writes contracts/test/fixtures/sigma/*.json from the client library (deterministic), so the
 // Solidity verifiers are tested against proofs made by the independent TypeScript implementation:
 //   shuffle.json  commitment key, J, ctx, a chain of three rounds from deck_0, cheating provers

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Builds the desktop installers of a release on native runners (docs/CLIENT.md §7–8,
 # desktop/README.md "Releases"): Linux AppImage + deb, Windows NSIS installer. macOS dmg builds
 # (Apple Silicon and Intel) are paused (see the build matrix).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Decks, deck_0, DeckHash and the on-chain deck encoding (PROTOCOL §1, §6.2).
 //
 // A deck is 52 ElGamal ciphertexts (c1, c2) = (r·G, M + r·J). On the chain it is `Point[104]`, card

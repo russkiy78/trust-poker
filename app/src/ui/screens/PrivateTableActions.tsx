@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // CLIENT §3 "Closing a private table": the host's "Close table" (every invite link stops working)
 // and an invited player's "Remove from list" (this device only), in the lobby's table preview and
 // in the table's Table tab. An account seated at the table is asked to leave first.

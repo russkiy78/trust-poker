@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Live lobby run on a test network of networks/ (LOBBY_NETWORK, default the beta network of
 // networks/index.json) with the BUILT app (vite preview) and the deployed contracts:
 // three built-in wallets go through the connection wizard; A creates a public heads-up table, B

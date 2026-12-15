@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Converts viem-decoded view results into the mirror types of ./types.ts.
 import type { HandView, NextHandView, Obligation, RedealView, SeatView, TableView } from './types';
 

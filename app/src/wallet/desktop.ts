@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Desktop shell adapter (desktop/adapter/index.ts, docs/CLIENT.md §1, §7; desktop/README.md "Using
 // the adapter from app/"). Loaded lazily through a glob, so the web build works without it and a
 // browser never downloads more than a small chunk; it is used only when `isDesktop()` is true.

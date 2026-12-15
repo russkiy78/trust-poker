@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Plays the table's sounds (CLIENT.md §4 "Sounds") while the table is on screen and the
 // "Sound effects" preference is on.
 import { useEffect, useRef } from 'react';

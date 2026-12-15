@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The oval table: felt, seats, bets, dealer button, board, pots, status and result banner.
 import { useRef, type CSSProperties } from 'react';
 import type { TableSnapshot } from '../../model/snapshot';

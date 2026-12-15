@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Buying chips (docs/PROTOCOL.md §3.1, docs/CLIENT.md §3.3): the owner moves the network's dollar
 // token into TokenBank. With an EIP-2612 token whose domain matches the profile, one signature
 // and one transaction (`depositWithPermit`); otherwise `approve` (if the allowance is short) and

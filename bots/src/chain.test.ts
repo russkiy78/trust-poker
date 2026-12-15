@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The bots' lobby (PROTOCOL §4.6): which open tables are read in full.
 import { describe, expect, it } from 'vitest';
 import { HandState, SeatStatus, Street, type OpenTable } from '@trust-poker/core';

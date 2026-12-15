@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table creation parameters: defaults and validation per PROTOCOL.md §4.1 and §4.4.
 import { TableMode, ZERO_ADDRESS, type TableParams, type Timeouts } from './types';
 

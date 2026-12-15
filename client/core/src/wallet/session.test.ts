@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Session flow (docs/CLIENT.md §3.2) with the anvil dev key as the owner wallet. The grant id is
 // checked against the core's grantId() in the session e2e scenario.
 import { hashTypedData, recoverTypedDataAddress, type EIP1193Provider, type Hex } from 'viem';

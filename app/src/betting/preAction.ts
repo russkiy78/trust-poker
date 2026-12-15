@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Pre-actions (CLIENT.md §4 "Pre-actions"): while another player is to act, the waiting player
 // ticks what to do when the turn comes, as at every online poker table. Pure functions; the action
 // bar keeps the one ticked box and sends it through the same `act` as a click.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The table's History tab loader (CLIENT §4): one eth_getLogs filter per window (topic 0 = the
 // history's events, topic 1 = tableId), newest hands first, older pages on request, new hands on
 // refresh, owners and posted blinds from the state before each hand.

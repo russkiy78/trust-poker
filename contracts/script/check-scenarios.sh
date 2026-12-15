@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: UNLICENSED
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Lists the scenario IDs of docs/PROTOCOL.md section 15 that have no test named
 # `test_<ID>_...` under contracts/test, and IDs with more than one such test
 # (docs/ARCHITECTURE.md section 9: exactly one test per scenario). A row whose stage is

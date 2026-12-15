@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Error type of every command. Serialized as `{ kind, message }` so the JS
 //! adapter can branch on `kind` (desktop/adapter/index.ts `DesktopError`).
 //! Messages never contain wallet bytes or keys.

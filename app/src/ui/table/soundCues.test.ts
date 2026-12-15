@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { describe, expect, it } from 'vitest';
 import type { PokerEvent } from '../../model/events';
 import type { HandResult, TableSnapshot } from '../../model/snapshot';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A table window after the player left the table (CLIENT §4): once nothing in this
 // window is needed any more (`canCloseWindow`: no transaction, proof or prompt in progress, other
 // tables taken over by other windows) it counts down and closes itself. "Keep open" stays.

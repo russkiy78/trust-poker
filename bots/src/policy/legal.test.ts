@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // §7 legality: legalActions / isLegal / legalize against PROTOCOL §7.2–§7.3 examples.
 import { describe, expect, it } from 'vitest';
 import { Action } from '@trust-poker/core';

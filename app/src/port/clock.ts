@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Clock in seconds for countdowns. Deadlines are chain time (block.timestamp); the live port sets
 // the offset between the latest block timestamp and the wall clock, so countdowns follow the chain
 // (anvil time travel included). Screenshot mode freezes the clock so countdowns are reproducible.

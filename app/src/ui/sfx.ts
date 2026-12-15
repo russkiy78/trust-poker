@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Table sound effects (CLIENT.md §4 "Sounds"), synthesized with the Web Audio API: no audio files,
 // nothing third-party. Which sound an update calls for is decided in `table/soundCues.ts`.
 //

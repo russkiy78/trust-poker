@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pragma solidity ^0.8.39;
 
 /// @title RFC 9380 hash_to_curve for BLS12-381 `G1`, suite BLS12381G1_XMD:SHA-256_SSWU_RO_

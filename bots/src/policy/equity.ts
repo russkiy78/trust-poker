@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Monte Carlo equity: the bot's expected share of the pot at showdown against opponents whose
 // hole cards are drawn from ranges, with the rest of the board dealt at random. Uses only what the
 // bot sees (its own hole cards and the revealed board, PROTOCOL §6); dead cards are excluded.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Prover used by the app (docs/CLIENT.md §1, §5a): the core's Web Worker runs the shuffle
 // rounds, share batches, key escrows, a new deck's re-encryptions, blinds and openings with @noble/curves on
 // BLS12-381, in the browser and in the desktop shell alike; nothing is downloaded and there is no

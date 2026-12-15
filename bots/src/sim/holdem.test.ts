@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The off-chain simulator follows the core's rules: blinds and order of action (§5), betting (§7),
 // pots and side pots (§10.2), hand strength (§10.3); chips are conserved; and the duplicate
 // tournament ranks the strategies as expected against weak opponents.

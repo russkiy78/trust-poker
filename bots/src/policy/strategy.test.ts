@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Strategies: legal actions only (§7), and the behaviour the bots promise (simple: premium raises,
 // trash folds except a free check, no all-in with a medium hand at a deep stack; calling station
 // never folds or raises).

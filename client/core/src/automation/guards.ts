@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Local guards before a secret-dependent computation (docs/THREAT_MODEL.md section 4.5).
 //
 // A decryption share q·c1 for a c1 an attacker chose decrypts that card, a hand-key part sk·c1 of an

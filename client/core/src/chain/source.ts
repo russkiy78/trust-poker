@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Snapshot sources. The UI has no local source of truth (TEST_UI.md §7): it polls a
 // snapshot (tableView, handView, obligations) every second. `ChainSource` reads the
 // deployed core; `MockSource` (./mock.ts) serves synthetic data.

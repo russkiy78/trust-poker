@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The gas token's price in dollars (docs/CLIENT.md §3.3): read once
 // when the app loads from the network profile's public price feeds (`gasUsdFeeds`, tried in order
 // until one answers), so network fees can be shown in dollars. Display only: no amount that is sent

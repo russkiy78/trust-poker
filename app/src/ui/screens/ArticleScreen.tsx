@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Help → the article on how the protocol works (CLIENT.md §4): the English text of help/article.en.md in
 // one readable column, opened from Help at `#/help/article`. Links open in a new tab on the web; the
 // desktop shell opens allow-listed hosts only, so there they read as text with their URL.

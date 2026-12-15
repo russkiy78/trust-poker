@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Nostr events (NIP-01) for the lobby chat (docs/CLIENT.md §4.3): serialization, id, BIP-340
 // Schnorr signatures over secp256k1. Own implementation on @noble/curves and @noble/hashes;
 // relays and the wire protocol are in ./relay.ts, the chat's message format in ./lobby.ts.

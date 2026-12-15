@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // docs/TEST_UI.md §10 rows 1–9 through the real UI: two headless Chrome tabs (A = seat 0,
 // B = seat 1) click the same buttons a human would (switches, Join, Start hand, betting,
 // developer-panel time travel, Call timeout(), Muck, Top up bond, Sit in) and check the

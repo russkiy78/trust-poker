@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Trust Poker desktop shell (docs/CLIENT.md section 7, desktop/README.md).
 //!
 //! The window runs the web app (app/dist) unchanged; it proves in the webview (client/core,

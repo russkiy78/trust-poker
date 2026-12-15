@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // PROTOCOL §4.6: the lobby views. `openTables` serves the tables where someone sits as
 // compact records (25 bytes plus 20 per occupied seat); `tableInfos` serves a table's summary,
 // which a client reads once per table. A lobby needs no logs: what it reads depends only on the

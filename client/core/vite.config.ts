@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Test configuration of @trust-poker/core (vitest). Projects:
 //   unit    fast tests (real Σ proofs and shuffle rounds included: they take milliseconds)
 //   e2e     full hands on a local anvil deployment (scripts/e2e.sh sets E2E_DEPLOYMENT)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Resilient tables end to end (PROTOCOL §6.13, §8.10, §8.11; scenarios V1, V2, V11 and E1 of §15)
 // with real proofs: three identities on a 3-seat resilient table, escrows at KeyGen, one failed
 // seat whose shares the two others supply (share proofs for P = λ_j·P_ij), the hand completes on its

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hash routes of the connection wizard and the lobby's "take this seat" links.
 import { describe, expect, it } from 'vitest';
 import { href, parseRoute, setupHref } from './router';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Launcher of the Trust Poker bots (README.md). @trust-poker/core ships TypeScript source that
 // Vite consumes (client/core/README.md), so the CLI runs src/cli.ts through Vite's SSR module
 // runner with the core's plugin (one viem copy). No build step: the bots always run the current

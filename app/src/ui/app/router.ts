@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Hash routes, so `app/dist/` works from any static host and sub-path (CLIENT.md §1).
 import { useEffect, useState } from 'react';
 import { SETUP_STEP_COUNT } from '../../model/setup';

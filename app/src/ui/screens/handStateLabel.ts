@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Short label of a table's hand state for lobby lists (the table list and "Finishing hands").
 import type { MsgKey } from '../../i18n/en';
 import type { LobbyTable } from '../../model/snapshot';

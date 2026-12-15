@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { mkAddr, params, table } from '../mock/build';
 import { MAX_HIDE_EMPTY_HOURS, firstFreeSeat, isStaleTable, lobbyTableFromView, parseHideEmptyHours, playersNow, seatedCount, seatsOwner, tableInfoFromView } from './lobby';

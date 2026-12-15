@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Trust Poker client protocol library (framework-free). See ./README.md.
 export * from './constants';
 export * from './crypto';

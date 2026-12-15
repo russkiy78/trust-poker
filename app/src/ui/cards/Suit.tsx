@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Suit symbols drawn in-house (100 × 100 box). No third-party art.
 import type { Suit } from '../../model/cards';
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Per-device preferences (language, sound, deck colours, amounts in BB, messages in the table
 // centre, the age after which the lobby hides empty public tables), kept in localStorage.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';

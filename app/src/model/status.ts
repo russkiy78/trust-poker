@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Background protocol status for the table header (CLIENT.md §4: "dealing…", "shuffling (n/m)…").
 // Derived from `handView()` and `obligations()` only, plus the local prover state.
 import type { LocalWork, TableSnapshot } from './snapshot';

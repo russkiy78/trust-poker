@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Card ids, points, text, and the deck layout of a hand (PROTOCOL.md §1, §6.3: hole cards at
 // i and i + n, burns at 2n, 2n + 4 and 2n + 6, the board between them).
 import { N_CARDS, type Point } from './constants';

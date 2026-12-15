@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The prover interface of the client (PROTOCOL §2, docs/CLIENT.md §5). A "proof" is a
 // Σ-protocol or Bayer–Groth computation on BLS12-381 G1, done by @noble/curves; nothing is
 // downloaded. The jobs that can take more than a few tens of milliseconds run through a `Prover`:

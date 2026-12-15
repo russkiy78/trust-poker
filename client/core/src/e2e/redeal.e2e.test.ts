@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // A new deck after a community failure end to end (PROTOCOL §9, scenarios R1, R12 and R13 of
 // §15.11) with real proofs, on strict tables (a resilient table recovers a first failure, §8.10).
 //

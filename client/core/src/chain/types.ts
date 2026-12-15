@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // TypeScript mirror of contracts/src/interfaces/ITrustPokerTypes.sol, in the shape
 // viem decodes it: uint8/16/32 (and enums) → number; uint64/128/256 → bigint.
 // Seats follow PROTOCOL.md §4.5 (owner, operator, grantId).
