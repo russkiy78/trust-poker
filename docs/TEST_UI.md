@@ -2,7 +2,7 @@
 
 Purpose: a minimal browser interface for **manual testing** of the protocol on one computer. One person opens several browser tabs, each tab acts as a different player, and plays real hands against the contracts.
 
-This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.4. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
+This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.5. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
 
 ---
 
@@ -91,7 +91,7 @@ Per tab, in the table header. They decide how much the tab does on its own.
 | Switch | Default | Effect when on |
 |---|---|---|
 | **Auto protocol** | on | The tab fulfils its own non-betting obligations as soon as they appear: keys (in a resilient hand also the board key with its escrow), shuffle, hole shares (in a resilient hand with the community cards' hand-key parts, and only after every escrow addressed to the seat is checked), street shares, release, runout shares, recovery shares, its late shares when it is the recovered seat and back online, a complaint about a wrong escrow share addressed to the seat, `designate` when the draw is not fixed and the tab has nothing to send, and for a new deck its hole re-encryption, its shuffle round, blinds and openings, also after the tab's player folded. Blinds go out in parts of at most 32 pairs (candidates × targets) per transaction, openings for the whole pass in one; while the designated contender of a reveal is not drawn yet, contender shares wait one block. A manual fold carries release shares (§6.5 of the protocol) when this switch is on |
-| **Auto reveal at showdown** | on | Sends `revealHole` at `Showdown` (off: the player chooses Reveal or Muck) |
+| **Auto reveal at showdown** | on | Sends `submitShares` for the seat's own two hole cards at `Showdown` (off: the player chooses Reveal or Muck) |
 | **Auto start** | off | Calls `startHand` when the table is `Idle` with two ready seats, the tab's own among them |
 | **Auto settle** | on | Calls `settle()` when the hand is in `Settle` |
 | **Offline** | off | The tab sends nothing at all, including betting. Used to simulate a disconnect |

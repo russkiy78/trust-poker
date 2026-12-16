@@ -5,10 +5,12 @@ import {Point, KeyProof, DleqProof, ReencProof, BlindProof} from "./ITrustPokerT
 
 /// @title Σ-protocol verifiers (docs/PROTOCOL.md section 2, docs/ARCHITECTURE.md section 5.3).
 /// @notice Each function returns whether the proof is valid. A point that is not canonical, not on
-///         the curve or not in `G1` makes the call revert (EIP-2537 precompile error).
+///         the curve or not in `G1` makes the call revert (EIP-2537 precompile error), and so does
+///         a precompile that does not answer with the 128 bytes of a point (§2.7).
 interface ISigmaVerifier {
     /// @notice Schnorr proof of knowledge of `w` with `P = w·G`, bound to `ctx` (§2.2). The
     ///         points of `extra` are validated in the same check (escrow commitments, §6.13).
+    ///         `P = O` has a valid proof: the caller rejects the identity (§2.7).
     function verifyKey(bytes32 ctx, Point calldata P, KeyProof calldata proof, Point[] calldata extra)
         external
         view
@@ -20,8 +22,9 @@ interface ISigmaVerifier {
         view
         returns (bool);
 
-    /// @notice Proof that `(H1[k], H2[k])` encrypts under `J` the card `R[k] − sk·c1[k]`, for the
-    ///         `sk` with `pk = sk·G`, for both hole cards `k` (§2.5).
+    /// @notice Proof that `(H1[k], H2[k])` encrypts under `J` the card `R[k] − w·c1[k]`, for the
+    ///         `w` with `pk = w·G`, for both hole cards `k` (§2.5). The core passes the seat's full
+    ///         key `Q_i` as `pk`.
     function verifyReencrypt(
         Point calldata pk,
         Point calldata J,
@@ -42,7 +45,7 @@ interface ISigmaVerifier {
     ) external view returns (bool);
 
     /// @notice Chaum–Pedersen proof that `K = w·B` for the `w` with `E = w·G` (§2.9; `B` is the
-    ///         dealer's key `pk_i`).
+    ///         dealer's board key `bpk_i`).
     function verifyComplaint(Point calldata E, Point calldata B, Point calldata K, DleqProof calldata proof)
         external
         view

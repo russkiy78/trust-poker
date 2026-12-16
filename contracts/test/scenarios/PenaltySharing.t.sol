@@ -13,7 +13,7 @@ import {
     SeatStatus
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.10: a hand's penalties are shared at its end among the
+/// @notice Protocol section 15.9: a hand's penalties are shared at its end among the
 ///         participants that were not penalized in it (section 10.4); returned to its payers
 ///         only when every participant was penalized.
 contract PenaltySharingScenarios is TableHarness {

@@ -24,11 +24,11 @@ import {
     DleqProof
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.11: the new deck after a community failure (section 9): its
+/// @notice Protocol section 15.10: the new deck after a community failure (section 9): its
 ///         shuffle rounds with the holders' hole re-encryptions, the exclusion passes, failures
 ///         inside it, and rejected submissions.
 contract RedealScenarios is TableHarness {
-    /// @notice Strict tables: every community failure starts a new deck (section 15.11).
+    /// @notice Strict tables: every community failure starts a new deck (section 15.10).
     function setUp() public override {
         super.setUp();
         strictTables = true;

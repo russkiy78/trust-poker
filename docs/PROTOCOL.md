@@ -1,6 +1,6 @@
-# Trust Poker — Protocol Specification v2.4
+# Trust Poker — Protocol Specification v2.5
 
-Status: version 2.4, implemented by the contracts in `contracts/src/`. Changes between versions: §16.
+Status: version 2.5, implemented by the contracts in `contracts/src/`. Changes between versions: §16.
 Scope: contracts and proofs. Clients are covered only where interoperability depends on them (proof formats, key derivation, escrow encryption).
 Problem: mental poker, a fair deal without a trusted dealer (Shamir, Rivest, Adleman, *Mental Poker*, 1981; `docs/references/`).
 Threat model: `docs/THREAT_MODEL.md`.
@@ -46,7 +46,7 @@ Tests in `contracts/test/` and `client/core` reproduce it.
 
 **Table identity.** All tables live in one core contract and are identified by `tableId`; a table reference is the pair (core address, `tableId`).
 
-**EIP-712 domain** of every typed signature (invites, grants, master key): `name = "TrustPoker"`, `version = "1"`, `chainId`, `verifyingContract` = core address; no salt.
+**EIP-712 domain** of every typed signature (invites, grants, operator consents, master key): `name = "TrustPoker"`, `version = "1"`, `chainId`, `verifyingContract` = core address; no salt.
 
 **Proof context:** `ctx = keccak256(abi.encode(DOMAIN, chainId, core address, tableId, handId, seat index, seat owner address))`, 32 bytes. `DOMAIN` separates proof purposes (`seat`, `hand`, `escrow`, `shuffle`); exact encoding in `docs/ARCHITECTURE.md` §5.2.
 
@@ -94,7 +94,7 @@ Prover:
 3. Product argument. `f_l = y·a_l + b_l − z`, committed by `c_F = y·c_A + c_B − z·Σ_l g_l` with randomness `t_F = y·r_A + r_B`; `T = Π_{i=1..52} (y·i + x^i − z)` (= `Π_l f_l`). Single value product argument (thesis §5.3.3): `u_1 = f_1`, `u_l = u_(l−1)·f_l`; uniform `d` (vector), `r_d`, `δ_2..δ_51`, `s_1`, `s_x`; `δ_1 = d_1`, `δ_52 = 0`; `c_d = com(d; r_d)`, `c_δ = com(−δ_1·d_2, …, −δ_51·d_52; s_1)`, `c_Δ = com(δ_2 − f_2·δ_1 − u_1·d_2, …, δ_52 − f_52·δ_51 − u_51·d_52; s_x)`.
    Multi-exponentiation argument (thesis §8.3, `m = 1`) for `Σ_i x^i·X_i = E(O; ρ*) + Σ_l b_l·Y_l`, `ρ* = −Σ_l ρ_l·b_l`: uniform `a⁰` (vector), `r_0`, `τ_0`; `c_A0 = com(a⁰; r_0)`, `E_0 = E(O; τ_0) + Σ_l a⁰_l·Y_l`. The thesis's blinding value `b_0` and its commitment are left out: with `m = 1` the response opens them in full (`b = b_0`), so `b_0 = 0` loses nothing, and `τ_0` and `a⁰` alone hide `E_0`.
    Absorb `c_d ‖ c_δ ‖ c_Δ ‖ c_A0 ‖ E_0.c1 ‖ E_0.c2`; `e = Ch(st, 0)`.
-4. Responses: `ã = e·f + d`, `b̃ = e·u + δ`, `r̃ = e·t_F + r_d`, `s̃ = e·s_x + s_1`; `â = a⁰ + e·b`, `r̂ = r_0 + e·r_B`, `τ̂ = τ_0 + e·ρ*`. The proof carries `b̃_2..b̃_51` only (the verifier knows `b̃_1 = ã_1` and `b̃_52 = e·T`). Then absorb the responses; `β = Ch(st, 0)`.
+4. Responses: `ã = e·f + d`, `b̃ = e·u + δ`, `r̃ = e·t_F + r_d`, `s̃ = e·s_x + s_1`; `â = a⁰ + e·b`, `r̂ = r_0 + e·r_B`, `τ̂ = τ_0 + e·ρ*`. The proof carries `b̃_2..b̃_51` only (the verifier knows `b̃_1 = ã_1` and `b̃_52 = e·T`). Then absorb the 158 scalars of the proof in the order of its encoding (below), 32 bytes each; `β = Ch(st, 0)`.
 
 Proof encoding (6,080 bytes): points `c_A, c_B, c_d, c_δ, c_Δ, c_A0, E_0.c1, E_0.c2`, then scalars `ã_1..ã_52, b̃_2..b̃_51, r̃, s̃, â_1..â_52, r̂, τ̂`.
 
@@ -127,11 +127,12 @@ No `ctx`: every point but the new ciphertexts comes from the contract's state, t
 
 ### 2.6 Commitment key (transparent)
 
-`g_i = hash_to_curve("g" ‖ uint16be(i))` for `i = 1..52` and `h = hash_to_curve("h")` (ASCII messages), with RFC 9380 hash-to-curve, suite `BLS12381G1_XMD:SHA-256_SSWU_RO_`, DST `TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_`. Anyone can recompute them; nobody knows a discrete-log relation among them (hash-to-curve modelled as a random oracle). The shuffle verifier holds them as deployment data; tests recompute them with the RFC's algorithm (client library) and on the EVM (SHA-256 and `MODEXP` precompiles for `expand_message_xmd` and the reduction, `BLS12_MAP_FP_TO_G1` for SSWU, the isogeny and cofactor clearing, `BLS12_G1ADD`), and check the library against the RFC 9380 test vectors.
+`g_i = hash_to_curve("g" ‖ uint16be(i))` for `i = 1..52` and `h = hash_to_curve("h")` (ASCII messages), with RFC 9380 hash-to-curve, suite `BLS12381G1_XMD:SHA-256_SSWU_RO_`, DST `TRUSTPOKER-V1-BG-CK-BLS12381G1_XMD:SHA-256_SSWU_RO_`. Anyone can recompute them; nobody knows a discrete-log relation among them (hash-to-curve modelled as a random oracle). The shuffle verifier derives them in its constructor with the same algorithm and keeps them as immutable data; tests recompute them with the RFC's algorithm (client library) and on the EVM (SHA-256 and `MODEXP` precompiles for `expand_message_xmd` and the reduction, `BLS12_MAP_FP_TO_G1` for SSWU, the isogeny and cofactor clearing, `BLS12_G1ADD`), and check the library against the RFC 9380 test vectors.
 
 ### 2.7 What the contract accepts
 
 - Every point the contract takes from calldata is valid (§1) before it is stored or added: it enters a `G1MSM` call, which rejects a non-canonical encoding, a point off the curve and a point outside `G1` — also with scalar 0. `BLS12_G1ADD` performs no subgroup check and is applied only to points already validated.
+- A call to `G1MSM` or `G1ADD` counts only if it succeeds and returns the 128 bytes of a point. Any other answer fails the check: a proof is rejected, an addition reverts. So where a precompile is missing no proof verifies.
 - Points the contract takes from its own state were valid when stored; sums of valid points are valid.
 - `pk`, `bpk`, `encPk` and `J` must not be `O` (§6.1, §4.2).
 - Every scalar of a proof, and every `ct` of an escrow (§6.13), is `< r`.
@@ -160,8 +161,8 @@ Statement `(E, B, K)`; witness `w` with `E = w·G` and `K = w·B` (`E` is the co
 | Contract | Purpose |
 |---|---|
 | `TrustPoker` (core) | Hosts all tables by `tableId`: creation, seats, hand state machine, obligations, settlement. Logic split into linked libraries; all dependencies are constructor immutables |
-| Verifiers | `SigmaVerifier` (key, share, re-encryption, blinding and complaint proofs, §2.2, §2.3, §2.5, §2.8, §2.9) and `ShuffleVerifier` (§2.4; holds the commitment key of §2.6 as deployment data). Stateless, immutable, no setup |
-| `CardTable` | Pure `M_k → k` lookup by `keccak256` of the encoded point, generated code; no setter |
+| Verifiers | `SigmaVerifier` (key, share, re-encryption, blinding and complaint proofs, §2.2, §2.3, §2.5, §2.8, §2.9) and `ShuffleVerifier` (§2.4; derives the commitment key of §2.6 in its constructor). Stateless, immutable, no setup |
+| `CardTable` | Pure `M_k → k` lookup: a search among the 52 card points with an exact comparison of the encoded point, generated code; no setter |
 | `IBank` | Custody bound to one core: `lock(player, amount)`, `release(player, amount)`, `burn(amount)` (core only), `withdraw` (player). `burn` removes chips from custody for good and credits no address: frozen amounts a new deck made lost (§8.12, §10.4). `release` and `burn` must never revert for amounts in custody: the core calls them inside settlement and timeouts |
 | `PlayChipsBank` | `IBank` for free play: chips with no value, free `claim()` |
 | `TokenBank` | `IBank` holding the network's ERC-20 dollar token (§3.1); the token is a constructor immutable |
@@ -303,7 +304,7 @@ Purpose: a client signs all game transactions with a **session key** it holds it
 
 ### 4.6 Lobby views
 
-A table is **open** while at least one of its seats is not `Empty`. The core keeps the set of open tables: a table enters it when a `join` takes its first seat, and leaves it in the transaction that vacates its last seat (`leaveTable`, `evict`, a leave executed at the end of a hand, removal at the strike limit). A seat is never vacated during a hand, so a table that is not open is `Idle`. No rule of the game reads the set, and keeping it never makes an operation fail.
+A table is **open** while at least one of its seats is not `Empty`. The core keeps the set of open tables: a table enters it when a `join` takes its first seat, and leaves it in the transaction that vacates its last seat (`leaveTable`, `evict`, a leave executed at the end of a hand, removal at the strike limit). A seat that takes part in a hand is never vacated during it, so a table that is not open is `Idle`. No rule of the game reads the set, and keeping it never makes an operation fail.
 
 A client lists the tables in use from the set instead of scanning logs: what it reads depends on the open tables only, not on the age of the deployment or on the number of tables ever created. Both views below are read-only.
 
@@ -876,7 +877,7 @@ Types in `abi.encode`: `uint256 chainId, address core, uint256 tableId, uint64 h
 
 ## 12. Transparent parameters (no trusted setup)
 
-Nothing needs a ceremony or a secret: the proofs are Σ-protocols whose soundness rests on the discrete-logarithm problem in `G1` and on keccak256 behaving as a random oracle (Fiat–Shamir), and the only parameters are the group (BLS12-381 `G1`), the constants of this document (`D0`, the transcript tags) and the commitment key of §2.6, which anyone recomputes from public strings. A deployment can be checked from its bytecode alone (the verifiers' commitment key is compared with the recomputed one).
+Nothing needs a ceremony or a secret: the proofs are Σ-protocols whose soundness rests on the discrete-logarithm problem in `G1` and on keccak256 behaving as a random oracle (Fiat–Shamir), and the only parameters are the group (BLS12-381 `G1`), the constants of this document (`D0`, the transcript tags) and the commitment key of §2.6, which anyone recomputes from public strings. A deployment can be checked from its bytecode alone (the shuffle verifier's commitment key is compared with the recomputed one).
 
 ---
 
@@ -895,7 +896,7 @@ Nothing needs a ceremony or a secret: the proofs are Σ-protocols whose soundnes
 11. **Three attacks on naive table designs do not reproduce:** a pre-armed deadline, a busted seat returning to play, a tagged initial deck.
 12. **Funds are released only to the seat owner.** No address but a player is ever credited: there is no treasury, and a burn credits nobody (§10.4). A penalty share or a returned penalty stays in custody on the seat's stack and bond.
 13. **Locks initiated by an operator never exceed the grant's `maxLock` in total.**
-14. **Every point is valid (§2.7):** a point taken from calldata enters a `G1MSM` (canonical, on the curve, in `G1`) before it is stored, added with `G1ADD` or used in a reveal; points in state were valid when stored. No entry point may store or add a calldata point that skipped this check — `G1ADD` alone would accept points outside `G1` (torsion tagging of cards).
+14. **Every point is valid (§2.7):** a point taken from calldata enters a `G1MSM` (canonical, on the curve, in `G1`) before it is stored, added with `G1ADD` or used in a reveal; points in state were valid when stored. No entry point may store or add a calldata point that skipped this check — `G1ADD` alone would accept points outside `G1` (torsion tagging of cards). A precompile call that does not return the 128 bytes of a point fails the check.
 15. **Preparing the next hand never blocks the current one:** it arms no deadline, creates no obligation, moves no chips and changes nothing of the current hand; it is adopted only by `startHand` of the hand it was opened for, with the same participants (seat, owner, seat key), and discarded otherwise (§6.10). An adopted preparation satisfies inv. 8, 9 and 14 like a hand's own key generation and shuffle.
 16. **The designated contender is drawn, not chosen** (§6.11): it is a function of the hash of the block that opened the phase and of the hand's data only; it is a non-folded seat, and at a table with dynamic penalties a candidate (a contender with the highest cover, the quarters of `L` its `bond + stack` pays); anyone can fix the draw once block `b` has a successor (`designate`), which does nothing else; its shares are accepted only in the last tier of phase B, every other contender's in an earlier one, at a table with dynamic penalties in ascending order of cover; no folded seat's obligation is in phase B; with fewer than three contenders nobody is designated.
 17. **A community failure never splits the pot** (§8.6): it folds the offenders and nobody else; with nobody left the hand is voided; with two or more players left the hand goes on — with the offender's recovered shares on its deck when recovery is available (§8.10), otherwise with a new deck — and their claims, hole cards and contributions are unchanged.
@@ -1080,7 +1081,7 @@ Each row is a required test: exactly one test named `test_<ID>_...` in `contract
 | N11 | Preparation calls for hand `h+1` after `startHand(h+1)` | Rejected; a preparation for `h+2` opens only in the post-deal states of `h+1` | 15 |
 | N12 | A preparation opened more than 10,000 blocks before `startHand` | Discarded; normal `KeyGen` | 15 |
 
-### 15.10 Penalty sharing (§10.4)
+### 15.9 Penalty sharing (§10.4)
 
 | ID | Hand | Scenario | Expected | Stage |
 |---|---|---|---|---|
@@ -1094,7 +1095,7 @@ Each row is a required test: exactly one test named `test_<ID>_...` in `contract
 | C9 | S, 3 | A community offender, then both holders of the new deck miss their re-encryption | Nobody left: voided, contributions back; nobody to share with: each gets back exactly the penalty it paid; the strikes stay | 24 |
 | C8 | any | The pool during a hand and in `Idle` | `HandView.penaltyPool` shows the penalties charged so far in the hand; 0 in `Idle`; it never counts towards `pot` | 18 |
 
-### 15.11 New deck after a community failure (§9)
+### 15.10 New deck after a community failure (§9)
 
 Strict hands; a resilient hand gets a new deck only when recovery is not available (V4, V5, V7).
 
@@ -1117,7 +1118,7 @@ Strict hands; a resilient hand gets a new deck only when recovery is not availab
 | R15 | A folded holder of a new deck misses its release in the phase A after the exclusion | Offender, `P_mid`, stays folded; another new deck among the others | 21 |
 | R16 | n=4, one player folded before the failure; the two players left pool their permutations of the new deck; in another hand the folded holder misses its shuffle round | The folded holder's round hides the order from them: they cannot tell which card a burned candidate holds; offender, `P_mid`, stays folded, and a new generation starts without it | 23 |
 
-### 15.12 Designated contender (§6.11)
+### 15.11 Designated contender (§6.11)
 
 | ID | Scenario | Expected | Stage |
 |---|---|---|---|
@@ -1129,7 +1130,7 @@ Strict hands; a resilient hand gets a new deck only when recovery is not availab
 | L6 | All-in players at a `Reveal` | They owe the street's shares like active players, not a release | 21 |
 | L7 | Every contender of the first tier waits; `designate` in the block that entered the state; by anyone in the next block; again later; then a contender's share 256 blocks on | `DesignationPending`; the draw of the opening block's hash is fixed and announced, no deadline moves; nothing changes; the same seat is designated | 23 |
 
-### 15.13 Key escrow (§6.13)
+### 15.12 Key escrow (§6.13)
 
 | ID | Scenario | Expected | Stage |
 |---|---|---|---|
@@ -1146,7 +1147,7 @@ Strict hands; a resilient hand gets a new deck only when recovery is not availab
 | E11 | R, n=3: the two other players decrypt their escrow shares of the third's board key and rebuild it | With it and their own keys they decode the community cards before `Reveal` (the price, §6.13). The third player's hole cards do not decode: what is left on them is `M + sk·c1`, not a card (inv. 24) | 23 |
 | E12 | A strict hand: a key submission with a board key; a `DealHole` transaction with hand-key parts | Rejected | 23 |
 
-### 15.14 Recovery (§8.10, §8.11)
+### 15.13 Recovery (§8.10, §8.11)
 
 | ID | Hand | Scenario | Expected | Stage |
 |---|---|---|---|---|
@@ -1167,7 +1168,7 @@ Strict hands; a resilient hand gets a new deck only when recovery is not availab
 | V15 | R, 4 | Late shares by a seat other than the recovered one; for some of the cards only; a second time; after a helper's timeout started a new deck; in a hand without a recovery | Rejected | 23 |
 | V16 | R, 4 | A contender of the first tier is the recovered seat; the designated contender has not submitted; a helper of the first tier still owes its recovery shares when the recovered seat delivers its late shares just before the tier's deadline | The helper owes nothing; the last tier opens with a full deadline of its own; the designated contender's shares are accepted until it, and the flop opens from the first deck | 23 |
 
-### 15.15 Dynamic penalties (§8.12)
+### 15.14 Dynamic penalties (§8.12)
 
 `α` is the table's `dynamicPenalty`.
 
@@ -1196,6 +1197,21 @@ Strict hands; a resilient hand gets a new deck only when recovery is not availab
 ---
 
 ## 16. Changes
+
+### v2.4 → v2.5
+
+Precompile answers are checked, and the text is corrected where it differed from the contracts. No change of the ABI, of a proof format or of what a client does; on a network with the EIP-2537 precompiles nothing a correct call does changes.
+
+Why: a call to an address without code succeeds and returns nothing. The verifiers read the result of `G1MSM` from fresh memory, so on a network without that precompile the result read as the identity and every proof verified. Requiring the 128 bytes of the answer makes a missing precompile fail closed.
+
+| # | Area | Change |
+|---|---|---|
+| 1 | §2.7, §13 | A `G1MSM` or `G1ADD` call counts only if it succeeds and returns 128 bytes; inv. 14 extended |
+| 2 | §2.4 | The bytes absorbed before `β` named: the 158 scalars in the order of the proof encoding |
+| 3 | §2.6, §3, §12 | The shuffle verifier derives its commitment key in its constructor; `CardTable` is a search with an exact comparison, no hash |
+| 4 | §1 | Operator consents listed among the typed signatures |
+| 5 | §4.6 | Only a seat that takes part in a hand is never vacated during it |
+| 6 | §15 | Subsections numbered without a gap (15.9–15.14) |
 
 ### v2.3 → v2.4
 

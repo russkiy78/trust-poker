@@ -277,11 +277,14 @@ contract ShuffleVerifier is IShuffleVerifier {
 
     // ------------------------------------------------------------------ helpers
 
+    /// @dev One `G1MSM` over `k` entries; true iff it returns the identity. Reverts unless the call
+    ///      succeeds and returns the 128 bytes of a point (§2.7).
     function _msmIsZero(uint256 buf, uint256 k) private view returns (bool ok) {
         assembly ("memory-safe") {
             let out := add(buf, mul(k, 160))
             let success := staticcall(gas(), 0x0c, buf, mul(k, 160), out, 128)
-            if iszero(success) { revert(0, 0) }
+            // An address without the precompile answers with success and no data.
+            if iszero(and(success, eq(returndatasize(), 128))) { revert(0, 0) }
             ok := iszero(
                 or(or(mload(out), mload(add(out, 32))), or(mload(add(out, 64)), mload(add(out, 96))))
             )

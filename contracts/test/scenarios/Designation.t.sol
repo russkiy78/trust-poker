@@ -14,7 +14,7 @@ import {
     ObligationKind
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.12: the designated contender of the community-card phases
+/// @notice Protocol section 15.11: the designated contender of the community-card phases
 ///         (section 6.11).
 contract DesignationScenarios is TableHarness {
     uint8 internal constant NONE = type(uint8).max;

@@ -20,7 +20,7 @@ import {
     ShareBatch
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.15: dynamic penalties (sections 4.1, 6.11, 8.12). Tables: SB 5,
+/// @notice Protocol section 15.14: dynamic penalties (sections 4.1, 6.11, 8.12). Tables: SB 5,
 ///         BB 10, buy-in 10 .. 1000, so the bond resolves to `⌈maxBuyIn / 4⌉ = 250`; P_mid 50.
 ///         Seats are 0 .. n − 1, so a seat is also its roster index; in a table's first hand the
 ///         button is at seat 0 and the first to act preflop is seat 3 (seat 0 with three players).

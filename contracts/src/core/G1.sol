@@ -70,7 +70,8 @@ library G1 {
 
     // ------------------------------------------------------------------ arithmetic
 
-    /// @notice a + b with `BLS12_G1ADD`. Reverts if the precompile fails (never for valid points).
+    /// @notice a + b with `BLS12_G1ADD`. Reverts unless the precompile succeeds and returns the
+    ///         128 bytes of a point (§2.7); it never fails for valid points.
     function add(Point memory a, Point memory b) internal view returns (Point memory c) {
         bool ok;
         assembly ("memory-safe") {
@@ -78,6 +79,7 @@ library G1 {
             mcopy(input, a, 128)
             mcopy(add(input, 128), b, 128)
             ok := staticcall(gas(), 0x0b, input, 256, c, 128)
+            ok := and(ok, eq(returndatasize(), 128))
         }
         if (!ok) revert G1AddFailed();
     }
@@ -97,8 +99,9 @@ library G1 {
         return add(a, neg(b));
     }
 
-    /// @notice Σ k_i·P_i with one `G1MSM` call; reverts if a point is invalid. Every point is
-    ///         validated by the precompile (canonical, on the curve, in `G1`).
+    /// @notice Σ k_i·P_i with one `G1MSM` call; reverts if a point is invalid or the answer is not
+    ///         the 128 bytes of a point (§2.7). Every point is validated by the precompile
+    ///         (canonical, on the curve, in `G1`).
     function msm(Point[] memory pts, uint256[] memory ks) internal view returns (Point memory out) {
         uint256 k = pts.length;
         require(k > 0 && ks.length == k);
@@ -111,6 +114,7 @@ library G1 {
                 mstore(add(e, 128), mload(add(add(ks, 32), mul(i, 32))))
             }
             ok := staticcall(gas(), 0x0c, input, mul(k, 160), out, 128)
+            ok := and(ok, eq(returndatasize(), 128))
         }
         if (!ok) revert G1AddFailed();
     }

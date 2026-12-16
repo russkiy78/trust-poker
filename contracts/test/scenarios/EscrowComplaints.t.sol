@@ -21,7 +21,7 @@ import {
     ShareBatch
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.13: key escrow and escrow complaints (section 6.13). A recipient
+/// @notice Protocol section 15.12: key escrow and escrow complaints (section 6.13). A recipient
 ///         proves the decryption key of its share (Chaum–Pedersen, §2.9); the contract decrypts
 ///         and compares with the dealer's Feldman commitments.
 contract EscrowComplaintScenarios is TableHarness {

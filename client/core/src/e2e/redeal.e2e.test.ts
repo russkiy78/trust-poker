@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // A new deck after a community failure end to end (PROTOCOL §9, scenarios R1, R12 and R13 of
-// §15.11) with real proofs, on strict tables (a resilient table recovers a first failure, §8.10).
+// §15.10) with real proofs, on strict tables (a resilient table recovers a first failure, §8.10).
 //
 // R1: three players reach the flop, where the contenders' shares wait for the designated
 // contender's draw (§6.11); one player goes offline and misses its flop shares; the timeout folds

@@ -1,6 +1,6 @@
 # Trust Poker — Board key: security argument
 
-Applies to `docs/PROTOCOL.md` v2.4, resilient hands (§6.1, §6.4, §6.13). "§N" points to the protocol; "section N" points to this document. Threats, client rules and residual risks are in `docs/THREAT_MODEL.md`.
+Applies to `docs/PROTOCOL.md` v2.5, resilient hands (§6.1, §6.4, §6.13). "§N" points to the protocol; "section N" points to this document. Threats, client rules and residual risks are in `docs/THREAT_MODEL.md`.
 
 A resilient hand gives every player two keys. Every card is encrypted under both; only the board key is escrowed with the other players. This document argues what follows from that: the escrow never opens a hole card, what it does open, and why a card opened in two parts is still the right card.
 

@@ -2,7 +2,7 @@
 
 Developer tool for playing real hands against the contracts on a local anvil, several
 browser tabs acting as different players. Specification: `docs/TEST_UI.md`. Protocol:
-`docs/PROTOCOL.md` v2.4 (Σ-protocols and a Bayer–Groth shuffle on BLS12-381; no trusted setup,
+`docs/PROTOCOL.md` v2.5 (Σ-protocols and a Bayer–Groth shuffle on BLS12-381; no trusted setup,
 no ZK artifacts).
 
 > **TEST ONLY.** The ten anvil dev private keys are embedded. Local anvil (chain 31337) only.

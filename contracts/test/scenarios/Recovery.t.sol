@@ -22,7 +22,7 @@ import {
     RedealView
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
-/// @notice Protocol section 15.14: a resilient hand's first community failure with one offender
+/// @notice Protocol section 15.13: a resilient hand's first community failure with one offender
 ///         is recovered on the same deck (sections 8.10, 8.11); any other failure gives a new deck.
 ///         Seats are 0 .. n − 1, so a seat is also its roster index.
 contract RecoveryScenarios is TableHarness {
