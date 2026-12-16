@@ -19,7 +19,7 @@ Bundled into `app/dist/`:
 | react, react-dom, scheduler | 19.3.1 / 19.3.1 / 0.28.0 | MIT | main bundle |
 | viem, with the parts of its dependencies the build uses (ox, abitype, @noble/*, @scure/*) | 2.58.10 | MIT | main bundle |
 | @trust-poker/core (`client/core`) | — | MIT OR Apache-2.0 (this repository) | main bundle, prover worker |
-| @noble/curves (BLS12-381, secp256k1, hash-to-curve), @noble/hashes | 2.4.0 / 2.4.0 | MIT | main bundle and prover worker (via the core) |
+| @noble/curves (BLS12-381, secp256k1, hash-to-curve), @noble/hashes | 2.5.0 / 2.5.0 | MIT | main bundle and prover worker (via the core) |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | desktop adapter chunk (loaded only in the shell) |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | fonts (see above) |
 

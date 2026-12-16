@@ -392,7 +392,7 @@ single window: tables open in-app there (no `window.open`).
 |---|---|---|
 | react, react-dom | 19.3.1 | |
 | viem | 2.58.10 | same as the core (deduplicated) |
-| @trust-poker/core | `file:../client/core` | its own pins: @noble/curves 2.4.0, @noble/hashes 2.4.0, viem 2.58.10 |
+| @trust-poker/core | `file:../client/core` | its own pins: @noble/curves 2.5.0, @noble/hashes 2.5.0, viem 2.58.10 |
 | @tauri-apps/api | 2.13.0 | same as `desktop/` |
 | @fontsource-variable/inter | 5.3.0 | |
 | vite | 8.4.1 | dev |

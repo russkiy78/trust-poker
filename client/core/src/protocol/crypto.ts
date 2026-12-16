@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Group operations of the protocol on BLS12-381 G1 (@noble/curves 2.4.0, MIT; ./bls/group.ts), and
+// Group operations of the protocol on BLS12-381 G1 (@noble/curves 2.5.0, MIT; ./bls/group.ts), and
 // the conversion between noble points and the chain's `Point { xHi, xLo, yHi, yLo }` struct.
 //
 // `Crypto` is the object the rest of the client takes its group operations from (dependency

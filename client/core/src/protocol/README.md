@@ -10,7 +10,7 @@ the prover worker, `src/prover`).
 
 | Module | Contents | Spec |
 |---|---|---|
-| `bls/group.ts` | G1 on `@noble/curves` 2.4.0 (`bls12_381`): `mul`/`mulG` (constant-time ladder for secret scalars), Pippenger `msm` (public scalars), EIP-2537 128-byte encoding, the ABI form `{ xHi, xLo, yHi, yLo }` with the §2.7 checks, RFC 9380 `hashToG1` | §1, §2.6, §2.7 |
+| `bls/group.ts` | G1 on `@noble/curves` 2.5.0 (`bls12_381`): `mul`/`mulG` (constant-time ladder for secret scalars), Pippenger `msm` (public scalars), EIP-2537 128-byte encoding, the ABI form `{ xHi, xLo, yHi, yLo }` with the §2.7 checks, RFC 9380 `hashToG1` | §1, §2.6, §2.7 |
 | `bls/transcript.ts` | Fiat–Shamir transcript: tags, `absorb`, `Ch(st, k)` (512 bits mod r) | §2.1 |
 | `bls/sigma.ts` | Schnorr key proof, batched Chaum–Pedersen share proof (≤ 127 points, no λ), escrow complaint proof and the escrow pad, hole re-encryption proof, blinding proof, PET opening — provers and reference verifiers | §2.2, §2.3, §2.5, §2.8, §2.9, §6.13, §9.3 |
 | `bls/bgshuffle.ts` | Bayer–Groth shuffle (m = 1, n = 52): commitment key, deck-independent part, prover, reference verifier, DeckHash | §2.4, §2.6 |

@@ -504,7 +504,7 @@ Pinned versions. Each was the latest stable release when last checked online (da
 | Node.js | 26.14.0 LTS | `scripts/install-tools.sh` (hash from nodejs.org `SHASUMS256.txt`) | 2026-12-04 | nodejs.org `dist/index.json` |
 | forge-std | v1.17.0 | git submodule `contracts/lib/forge-std` | 2026-12-04 | GitHub releases API, `foundry-rs/forge-std` |
 | solady | v0.1.27 | git submodule `contracts/lib/solady` | 2026-12-04 | GitHub releases API, `Vectorized/solady` |
-| `@noble/curves`, `@noble/hashes` | 2.4.0 | `client/core` | 2026-12-04 | npm registry (`npm view <pkg> dist-tags.latest`) |
+| `@noble/curves`, `@noble/hashes` | 2.5.0 | `client/core` | 2026-12-16 | npm registry (`npm view <pkg> dist-tags.latest`) |
 | viem | 2.58.10 | `client/core`, `app`, `web`, `bots` (one copy) | 2026-12-04 | npm registry |
 | vite | 8.4.1 | `client/core`, `app`, `web`, `bots` | 2026-12-04 | npm registry |
 | vitest | 5.1.2 | `client/core`, `app`, `bots` | 2026-12-04 | npm registry |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// BLS12-381 G1 for the protocol (docs/PROTOCOL.md §1, §2.6, §2.7) on @noble/curves 2.4.0 (MIT).
+// BLS12-381 G1 for the protocol (docs/PROTOCOL.md §1, §2.6, §2.7) on @noble/curves 2.5.0 (MIT).
 //
 // Points are noble points internally. On the chain a point is the ABI struct
 // `Point { xHi, xLo, yHi, yLo }`, whose encoding is the 128-byte EIP-2537 form (x ‖ y, 64-byte
