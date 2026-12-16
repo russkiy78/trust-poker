@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "trust-poker-desktop"
-version = "0.5.29"
+version = "0.5.40"
 dependencies = [
  "rfd",
  "serde",
