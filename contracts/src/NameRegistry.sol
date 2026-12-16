@@ -6,10 +6,12 @@ pragma solidity ^0.8.39;
 ///         first come, first served. Clients show the nickname of a seat owner instead of its
 ///         address (docs/CLIENT.md §4.2). The core contract does not use this registry: names
 ///         have no effect on the game.
-/// @dev    No owner, no admin, no upgrade path. Names are canonical ASCII so two different names
-///         can never look alike: 3 to 16 characters from [a-z0-9_], starting with a letter, no
-///         two consecutive underscores and no trailing underscore. Names that could pass for the
-///         operator of the game are reserved (see `isReserved`).
+/// @dev    No owner, no admin, no upgrade path. Names are canonical ASCII, so no two names
+///         differ only by case or by look-alike Unicode characters: 3 to 16 characters from
+///         [a-z0-9_], starting with a letter, no two consecutive underscores and no trailing
+///         underscore. Names that begin like a name of the game's operator or staff are reserved
+///         (see `isReserved`); the rule is a prefix list and does not catch every look-alike
+///         (a digit for a letter, the word after a prefix).
 contract NameRegistry {
     error InvalidName();
     error ReservedName();
@@ -87,7 +89,7 @@ contract NameRegistry {
         return true;
     }
 
-    /// @notice Names that could be mistaken for the game's operator or staff: anything starting
+    /// @notice Names that begin like a name of the game's operator or staff: anything starting
     ///         with "trust", "admin", "dealer", "system", "support", "moderator", "official" or
     ///         "staff".
     function isReserved(string calldata name) public pure returns (bool) {

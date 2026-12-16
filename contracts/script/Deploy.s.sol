@@ -9,9 +9,9 @@ import {TestDollar} from "../src/dev/TestDollar.sol";
 /// @title Local deployment (docs/ARCHITECTURE.md section 2) for anvil only.
 /// @notice Deploys a `TestDollar` (the local dollar token, anyone may mint), then the contract
 ///         set of DeployBase: the Σ and shuffle verifiers, `CardTable`, `TokenBank` bound to
-///         the predicted core address and the token, and the core (forge deploys and links the
-///         libraries). Fails if the predicted core address does not match. Writes all addresses
-///         to `deployments/local.json`.
+///         the predicted core address and the token, the core (forge deploys and links the
+///         libraries) and `TableChat` bound to the core. Fails if the predicted core address does
+///         not match. Writes all addresses to `deployments/local.json`.
 ///
 ///         anvil &
 ///         forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast

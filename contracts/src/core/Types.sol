@@ -125,7 +125,7 @@ struct Redeal {
 
 /// @notice The current (or last) hand of a table. Arrays indexed by roster index unless noted.
 struct Hand {
-    // ---- header (slot 0; `phaseBlock` and `posters` open slot 1)
+    // ---- header (slot 0; `designated` opens slot 1)
     HandState state;
     Street street;
     uint8 n;
@@ -298,6 +298,6 @@ struct Deps {
     bytes32 domainSeparator; // EIP-712 domain of the core
     address bank;
     address cardTable;
-    address sigma; // SigmaVerifier (§2.2, §2.3, §2.5, §2.8)
+    address sigma; // SigmaVerifier (§2.2, §2.3, §2.5, §2.8, §2.9)
     address shuffle; // ShuffleVerifier (§2.4)
 }

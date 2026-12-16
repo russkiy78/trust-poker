@@ -64,10 +64,11 @@ for t in "$FORGE" "$CAST"; do [ -x "$t" ] || die "$t missing: run 'make tools'";
 TOOL="$("$FORGE" --version | head -1)"
 
 # Deployment numbers (contracts/deployments/plasma-testnet.json): the 14 transactions use about
-# 37.6M gas; forge's gas limits (estimate x 1.3) add up to about 49M. The balance check requires
-# GAS_BUDGET x maxFeePerGas, which covers every gas limit; the cost estimate uses EXPECTED_GAS.
+# 41.5M gas, the largest 4.6M; forge sends them one after another with a gas limit of the
+# estimate x 1.3. The balance check requires GAS_BUDGET x maxFeePerGas, which covers the gas
+# already spent plus the limit of any next transaction; the cost estimate uses EXPECTED_GAS.
 GAS_BUDGET=50000000
-EXPECTED_GAS=38000000
+EXPECTED_GAS=42000000
 REHEARSAL_PORT="${REHEARSAL_PORT:-8547}"
 ANVIL_MNEMONIC="test test test test test test test test test test test junk"
 

@@ -26,7 +26,7 @@ contract DeployNetwork is DeployBase {
         require(
             block.chainid == vm.envUint("EXPECT_CHAIN_ID"), "DeployNetwork: chain id differs from the profile"
         );
-        require(vm.envBool("NETWORK_TESTNET"), "DeployNetwork: test networks only (protocol section 12)");
+        require(vm.envBool("NETWORK_TESTNET"), "DeployNetwork: test networks only (docs/DEPLOYMENT.md)");
         address token = vm.envAddress("MONEY_TOKEN");
         uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.addr(pk);

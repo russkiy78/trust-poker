@@ -5,9 +5,9 @@ import {IBank} from "./interfaces/IBank.sol";
 
 /// @title Play-chip bank for free play (docs/PROTOCOL.md section 3, docs/ARCHITECTURE.md section 6).
 /// @notice Chips have no value. Anyone may `claim` a fixed amount at any time. Bound to one
-///         core contract, set at deployment (the deploy script predicts the core address and
-///         the core checks `core()` in its constructor). Burned chips go to no address.
-///         No owner, no setters.
+///         core contract, set at deployment (the deployer predicts the core address and the core
+///         checks `core()` in its constructor). Burned chips go to no address. No owner, no
+///         setters. Used by the contract tests; no script deploys it.
 contract PlayChipsBank is IBank {
     /// @notice Chips credited by every `claim`.
     uint256 public constant CLAIM_AMOUNT = 1_000_000;

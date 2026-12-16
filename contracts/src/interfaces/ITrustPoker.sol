@@ -30,9 +30,9 @@ import {
 ///         Normative rules: docs/PROTOCOL.md (§ references). Design: docs/ARCHITECTURE.md.
 ///         Every state-changing call either fulfils an obligation of the caller's seat,
 ///         manages the caller's own seat, or is a permissionless trigger (`startHand`,
-///         `timeout`, `settle`, `evict`) whose effect depends only on state. An escrow complaint
-///         (`complainEscrow`) is the recipient seat's own call; its effect depends only on state and
-///         on the evidence it carries (§6.13).
+///         `timeout`, `settle`, `evict`, `designate`) whose effect depends only on state. An
+///         escrow complaint (`complainEscrow`) is the recipient seat's own call; its effect
+///         depends only on state and on the evidence it carries (§6.13).
 ///         A seat has an owner (funds, proof-context identity) and an operator (sender of all
 ///         game calls), see §4.5. Without a session grant both are the caller of `join`.
 interface ITrustPoker {
@@ -536,7 +536,9 @@ interface ITrustPoker {
     /// @notice Ciphertext and accumulator of a used card of the current hand.
     /// @return c1 First component of the final-deck ciphertext.
     /// @return c2 Second component of the final-deck ciphertext.
-    /// @return acc Affine sum of the included shares.
+    /// @return acc Affine sum of the included shares; for a first-deck community card of a
+    ///         resilient hand also of the hand-key parts delivered in `DealHole` (§6.4), which
+    ///         `mask` does not count.
     /// @return mask Roster bitmask of the included shares.
     /// @return cardId Card id 1..52, or 0 if not revealed.
     function card(uint256 tableId, uint8 deckIndex)

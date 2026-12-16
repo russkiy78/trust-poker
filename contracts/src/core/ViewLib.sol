@@ -421,7 +421,7 @@ library ViewLib {
     {
         Hand storage h = t.hand;
         uint256 n = h.n;
-        // The deck of the current (or last) hand exists once `shuffle_last` was accepted.
+        // The deck of the current (or last) hand exists once the last shuffle round was accepted.
         if (n == 0 || h.shuffleRound != n || h.state == HandState.KeyGen || h.state == HandState.Shuffle) {
             revert ITrustPoker.WrongState();
         }

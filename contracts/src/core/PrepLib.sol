@@ -269,7 +269,7 @@ library PrepLib {
         if (keys == HandOps.all(p.n)) _jointKey(p, tableId, handId);
     }
 
-    /// @notice Proof context of roster index `i` of the preparation in hand `handId` (section 3).
+    /// @notice Proof context of roster index `i` of the preparation in hand `handId` (section 1).
     function _ctx(Table storage t, bytes32 domain, uint256 tableId, uint64 handId, uint8 i)
         private
         view

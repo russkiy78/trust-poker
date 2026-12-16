@@ -477,8 +477,8 @@ library RedealLib {
         }
     }
 
-    /// @notice Openings of the caller (§9.3 step 2): `e = sk·S1` for every target of `candidates`,
-    ///         candidate-major, with one share proof (§2.3, `P = pk_i`). When the last holder opens
+    /// @notice Openings of the caller (§9.3 step 2): `e = q·S1` for every target of `candidates`,
+    ///         candidate-major, with one share proof (§2.3, `P = Q_i`). When the last holder opens
     ///         a candidate, a pair with `Z = O` burns it, otherwise it is clean; after the pass the
     ///         clean candidates are installed, or the next pass opens.
     function submitOpenings(

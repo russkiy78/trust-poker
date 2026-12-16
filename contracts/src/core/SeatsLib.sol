@@ -44,7 +44,7 @@ library SeatsLib {
     uint256 internal constant NAME_MAX_CHARS = 20;
     uint256 internal constant NAME_MAX_BYTES = 80;
 
-    /// @notice The EIP-712 digest of `grant` under the core's domain: its `grantId` (section 4.2).
+    /// @notice The EIP-712 digest of `grant` under the core's domain: its `grantId` (section 4.5).
     function grantDigest(bytes32 domainSeparator, SessionGrant calldata grant)
         external
         pure
@@ -440,7 +440,7 @@ library SeatsLib {
     /// @notice Owner only. `newOperator` must not be tied to another seat of the table and, unless
     ///         it is the owner, must consent: an EIP-712 `OperatorConsent(tableId, owner, operator)`
     ///         signature (ECDSA or ERC-1271). Without consent an owner could bind any address and
-    ///         lock it out of the table (second independent review, L-2).
+    ///         lock it out of the table.
     function setOperator(
         Table storage t,
         bytes32 domainSeparator,

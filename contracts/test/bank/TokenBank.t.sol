@@ -173,7 +173,7 @@ contract Dollar18 is ERC20 {
     }
 }
 
-/// @notice Protocol section 3.1 and scenarios U1-U6, U8-U14: the bank alone, with this test as
+/// @notice Protocol section 3.1 and scenarios U1-U13: the bank alone, with this test as
 ///         its core.
 contract TokenBankTest is Test {
     TokenBank internal bank;

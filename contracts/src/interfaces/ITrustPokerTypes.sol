@@ -282,7 +282,8 @@ struct HandPlayerView {
     /// @dev Penalized in this hand (§8): receives no share of its penalty pool (§10.4).
     bool penalized;
     /// @dev `Reveal`, `Runout`, `Showdown` (§6): the phase or tier its obligations belong to, as
-    ///      `HandView.tier`; 0 outside them and for a seat that owes nothing there.
+    ///      `HandView.tier`; 0 outside them, for a seat that owes nothing there, and for the drawn
+    ///      designated contender until the last tier opens (§6.11).
     uint8 tier;
     /// @dev At a table with dynamic penalties, while community cards are open with three or more
     ///      contenders (§6.11): the contender's cover `min(4, ⌊4·(bond + stack)/L⌋)`; 0 otherwise.
