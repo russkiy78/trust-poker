@@ -161,8 +161,7 @@ core `parseNetwork` / `registerNetwork` make it the fee, RPC and gas-budget poli
 The client refuses to run when the config is malformed or of another version, when the deployment
 lacks the Σ and shuffle verifiers or the table chat, when `deployment.token` is not the profile's
 dollar token, when the RPC answers another chain id, when there is no code at `deployment.core` or
-`core.bank()` differs from `deployment.bank`. Start-up also reads `bank.treasury()` (CLIENT
-§3.3), starts the prover and the lobby chat, and fetches the gas token's price once. The RPC list is the
+`core.bank()` differs from `deployment.bank`. Start-up also starts the prover and the lobby chat, and fetches the gas token's price once. The RPC list is the
 config's, in order, plus the user's custom endpoints (Settings), behind one cool-down transport
 (below).
 

@@ -7,9 +7,15 @@ precompiles. Smart contracts enforce every rule: betting, deadlines, penalties f
 cooperating, and settlement. The contracts have no owner, no administrator, no upgrade path and no function
 that lets anyone move another player's chips.
 
+No trusted third party: nobody outside the table receives a chip. There is no fee, no rake and no treasury;
+penalties go to the other players of the hand (back to the payers if every player failed), and a frozen
+amount that is lost is burned. The developers have the rights of any player. What remains to trust is the
+network, the dollar token's issuer and the client you run, which is open source
+([`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §3).
+
 ## Status
 
-- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.3.
+- Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.4.
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).

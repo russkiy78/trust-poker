@@ -2,7 +2,7 @@
 
 Purpose: a minimal browser interface for **manual testing** of the protocol on one computer. One person opens several browser tabs, each tab acts as a different player, and plays real hands against the contracts.
 
-This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.3. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
+This is a developer tool, not the product client. Protocol: `docs/PROTOCOL.md` v2.4. Contract API: `contracts/src/interfaces/ITrustPoker.sol`. Implementation: `web/` (`web/README.md`) on the client core `client/core`; what is implemented: §9.
 
 ---
 
