@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Generates fresh TESTNET-ONLY keys (deployer, treasury, test players) for a network of networks/
+# Generates fresh TESTNET-ONLY keys (deployer, test players) for a network of networks/
 # into a private env file outside the repository. Prints addresses only, never private keys.
 #
 # Usage: bash scripts/new-testnet-keys.sh <network-id> [players=3] [file=~/.config/trust-poker/<id>.env]
@@ -43,9 +43,6 @@ chmod 600 "$FILE"
 
 echo "Addresses on $NETWORK_NAME (chain id $NETWORK_CHAIN_ID):"
 gen DEPLOYER
-# Receives unreceivable penalties and lost frozen amounts (PROTOCOL §10.4). Testnet only: for anything of value
-# replace TREASURY_ADDRESS with a wallet whose key never touches this machine.
-gen TREASURY
 for i in $(seq 1 "$PLAYERS"); do gen "PLAYER$i"; done
 echo
 echo "Fund them: gas ($NETWORK_GAS_SYMBOL) and dollars ($NETWORK_MONEY_SYMBOL) — $NETWORK_FAUCETS"

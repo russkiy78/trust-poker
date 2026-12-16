@@ -18,8 +18,8 @@
 # shuffle verifier's constructor uses them on chain; CheckDeployment recomputes its commitment key).
 #
 # Environment file (default ~/.config/trust-poker/<id>.env, override with NETWORK_ENV_FILE),
-# written by scripts/new-testnet-keys.sh <id>: DEPLOYER_PRIVATE_KEY, DEPLOYER_ADDRESS,
-# TREASURY_ADDRESS, optional RPC_URL (a private endpoint; never written into the record).
+# written by scripts/new-testnet-keys.sh <id>: DEPLOYER_PRIVATE_KEY, DEPLOYER_ADDRESS, optional
+# RPC_URL (a private endpoint; never written into the record).
 # The key is exported to forge through the environment only; it is never printed and never put
 # on a command line. Fee overrides: TIP_WEI, MAX_FEE_WEI.
 #
@@ -105,9 +105,7 @@ if [ "$MODE" = rehearse ]; then
   # Public dev account 0 of the well-known anvil mnemonic: never a secret.
   DEPLOYER_PRIVATE_KEY="$("$CAST" wallet private-key --mnemonic "$ANVIL_MNEMONIC" --mnemonic-index 0)"
   DEPLOYER_ADDRESS="$("$CAST" wallet address --mnemonic "$ANVIL_MNEMONIC" --mnemonic-index 0)"
-  # Public dev account 9 stands in for the treasury (protocol §10.4).
-  TREASURY_ADDRESS="$("$CAST" wallet address --mnemonic "$ANVIL_MNEMONIC" --mnemonic-index 9)"
-  export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS TREASURY_ADDRESS
+  export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS
   say "placing TestDollar code at the dollar token $NETWORK_MONEY_TOKEN (rehearsal only)"
   (cd "$CONTRACTS" && "$FORGE" build >/dev/null)
   CODE="$(cd "$CONTRACTS" && "$FORGE" inspect src/dev/TestDollar.sol:TestDollar deployedBytecode)"
@@ -128,10 +126,7 @@ else
     [[ "${DEPLOYER_PRIVATE_KEY:-}" =~ ^(0x)?[0-9a-fA-F]{64}$ ]] || die "DEPLOYER_PRIVATE_KEY missing or malformed in $ENV_FILE"
     [[ "${DEPLOYER_ADDRESS:-}" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "DEPLOYER_ADDRESS missing or malformed in $ENV_FILE"
     [[ "$DEPLOYER_PRIVATE_KEY" == 0x* ]] || DEPLOYER_PRIVATE_KEY="0x$DEPLOYER_PRIVATE_KEY"
-    # Receiver of unreceivable penalties and lost frozen amounts, immutable in the bank and public (protocol §10.4).
-    [[ "${TREASURY_ADDRESS:-}" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "TREASURY_ADDRESS missing or malformed in $ENV_FILE (the address that receives penalties; not the deployer)"
-    [ "${TREASURY_ADDRESS,,}" != "${DEPLOYER_ADDRESS,,}" ] || die "TREASURY_ADDRESS must not be the deployer"
-    export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS TREASURY_ADDRESS
+    export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS
   fi
 fi
 export NETWORK_ID NETWORK_TESTNET
