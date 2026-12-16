@@ -84,7 +84,7 @@ leave.
 
 1. **Keys, outside the repository.** `bash scripts/new-testnet-keys.sh plasma-testnet` writes fresh
    testnet keys to `~/.config/trust-poker/plasma-testnet.env` (permissions 600; `DEPLOYER`,
-   `TREASURY`, `PLAYER1..3`) and prints the addresses only. The default bots are `PLAYER1` and
+   `PLAYER1..3`) and prints the addresses only. The default bots are `PLAYER1` and
    `PLAYER2`; `PLAYER3` is kept for playing by hand and never used as a bot. More bots: an
    `<id>-<suffix>.env` with `PLAYERn` keys (`<id>-lobby.env` is part of the default roster).
    `TRUST_POKER_ENV_DIR` moves the directory. Keys are read into memory only: never from a command
@@ -140,7 +140,7 @@ versions of that record in git (a redeploy replaces it) and records named with `
 <file>[,<file>…]` (retired deployments kept outside the repository). Each core's logs are decoded
 with the ABIs of the commit it was deployed from (the record's `source.commit`, else the commit that
 recorded it). From each core: its logs (seat and table events from its deploy, everything else in
-the window), its bank's deposits, withdrawals, forfeits and sweeps, its `TableChat`, `tableView` of
+the window), its bank's deposits, withdrawals and burns, its `TableChat`, `tableView` of
 the tables where someone sits at the window's start and end, and the `NameRegistry`. With the gas:
 the receipts of every transaction that left a log there in the window and the senders' nonces.
 
@@ -150,8 +150,9 @@ The report gives:
   the network (no seat, deposit or nickname before the window at the known cores and the
   `NameRegistry`) and how many of them played; hands; people's money added and withdrawn, won and
   lost at the tables and their gas; the same for **you** (bots, your own accounts, the deployments
-  made in the window) and what the treasury received; a **check** that people + you + treasury sum to
-  zero chips (it does unless a hand was running at the window's start or end).
+  made in the window) and what the banks burned (lost frozen amounts, PROTOCOL §10.4); a **check**
+  that people + you + burned sum to zero chips (it does unless a hand was running at the window's
+  start or end).
 - **By day** (windows over a day): hands, hands with two or more people, bots only, people who
   played, new people, money added and withdrawn, chat.
 - **Tables** played and created (with several cores, ids are `<deploy date>:<table id>`), each with
@@ -168,7 +169,7 @@ The report gives:
 
 A bot is a seat that declared a bot kind at `join` (PROTOCOL §4.2) or an owner whose nickname
 starts with `bot_`. Your own accounts are the `*_ADDRESS` values of the env files under
-`~/.config/trust-poker` (deployer, treasury, test players; keys are not read); without those files
+`~/.config/trust-poker` (deployer, test players; keys are not read); without those files
 everyone but the bots counts as people. Gas goes to a seat's owner when sent by the owner or by one
 of its session keys (the seat's operator). Watching a table or opening the app leaves nothing on
 chain and is not counted. `--network`, `--rpc` and `--rps` work as for the other commands; the RPC
@@ -360,7 +361,7 @@ token, gas); the bot moves gas to its session key itself.
 
 | Command | |
 |---|---|
-| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people, own accounts and bots apart, new people, results checked against the treasury, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
+| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people, own accounts and bots apart, new people, results checked against the burned chips, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
 | `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
 | `bash scripts/live-smoke.sh` | **A test network of `networks/` (`LIVE_NETWORK`, default the beta network), real transactions from your keys** (sets `LIVE_RUN=1`): `src/e2e/network.live.ts`, a scripted person (core's `LiveDriver`, `<id>:PLAYER2`) creates a public heads-up table, the daemon (the default roster without `<id>:PLAYER2`, limited to that table) fills it, 3 hands, everyone leaves; report with gas and fees per bot and hand in `bots/.run/`. Env: `LIVE_HANDS`, `LIVE_BOTS`, `LIVE_IDLE_LEAVE`, `LIVE_DAEMON_RPS`, `LIVE_HUMAN_RPS`, `LIVE_OUT` |
 | `npm run typecheck` | TypeScript 7 |

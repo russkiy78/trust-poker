@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // activity.ts: the report built from logs (seats across the window's start, people, own accounts and
 // bots apart, new people, hands with people and bots only, results of closed and open seats checked
-// against the treasury, several cores, gas by owner and session key, days), its text, the window
+// against the burned chips, several cores, gas by owner and session key, days), its text, the window
 // options, the cores live in a window and the ABIs of a deploy commit.
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
@@ -53,7 +53,7 @@ function core(o: Partial<CoreInput> = {}): CoreInput {
       ev('HandEnded', 161, { tableId: 1n, handId: 3n, outcome: 2 }),
       ev('TableCreated', 170, { tableId: 2n, host: E, params: params({ name: '', inviteSigner: E }) }),
     ],
-    bank: [ev('Deposited', 105, { player: E, amount: 500n }), ev('Forfeited', 138, { amount: 0n })],
+    bank: [ev('Deposited', 105, { player: E, amount: 500n }), ev('Burned', 138, { amount: 0n })],
     chat: [ev('Message', 131, { tableId: 1n, owner: C, seat: 2, text: 'hi' })],
     startSeats: { '1:0': 250n },
     // A: 250 at the start → 290; B: 220 → 200; D: 220 → 230; C: 120 in → 150 out. Sum of results:
@@ -145,7 +145,7 @@ describe('activity', () => {
     expect(r.check).toBeNull();
   });
 
-  it('balances every chip: people + own accounts + bots + treasury = 0', () => {
+  it('balances every chip: people + own accounts + bots + burned = 0', () => {
     const c: CoreInput = {
       ...core(),
       core: [
@@ -158,7 +158,7 @@ describe('activity', () => {
         ev('SeatLeft', 131, { tableId: 1n, seat: 1, owner: F, released: 110n }),
         ev('SeatLeft', 132, { tableId: 1n, seat: 2, owner: B, released: 125n }),
       ],
-      bank: [ev('Forfeited', 129, { amount: 5n })],
+      bank: [ev('Burned', 129, { amount: 5n })],
       chat: [],
       startSeats: {},
       openSeats: {},
@@ -169,14 +169,14 @@ describe('activity', () => {
     expect(r.money.results.net).toBe(-40n);
     expect(r.ownMoney.results.net).toBe(10n);
     expect(r.botMoney.results.net).toBe(25n);
-    expect(r.treasury.forfeited).toBe(5n);
+    expect(r.burned).toBe(5n);
     expect(r.check).toBe(0n);
     // The operator's own account plays as a person in the hand's count, not in the people's.
     expect(r.hands.peopleHands).toBe(1);
     expect(r.counts).toMatchObject({ active: 1, sat: 1, played: 1, playedWithPeople: 1 });
     expect(r.days.find((x) => x.hands)!.played).toBe(1);
     const text = formatReport(r, input().nameOf);
-    expect(text).toContain('Check: people -$0.40 + you +$0.35 + treasury +$0.05 = $0.00 (every chip accounted for)');
+    expect(text).toContain('Check: people -$0.40 + you +$0.35 + burned +$0.05 = $0.00 (every chip accounted for)');
     expect(text).toContain('your accounts (me) won $0.10, lost $0.00, net +$0.10');
   });
 
@@ -259,7 +259,7 @@ describe('activity', () => {
     expect(text).toMatch(/alice +0x0000…00A1 +1 +2 +1 +17m +\+\$0\.40/);
     expect(text).toContain('Active without sitting down:\n  0x0000…00e1 [new]: added $5.00 · 00:17');
     expect(text).toContain('New nicknames: carol');
-    expect(text).toContain('Check: people +$0.70 + you -$0.10 + treasury $0.00 = +$0.60');
+    expect(text).toContain('Check: people +$0.70 + you -$0.10 + burned $0.00 = +$0.60');
   });
 });
 

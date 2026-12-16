@@ -76,7 +76,7 @@ export function parseEnvFile(text: string): Map<string, string> {
 
 /**
  * The operator's own addresses: every `<NAME>_ADDRESS` of the env files under ~/.config/trust-poker
- * (deployer, treasury, test players), lower-case. Only those lines are used; keys are not read.
+ * (deployer, test players), lower-case. Only those lines are used; keys are not read.
  */
 export function ownAddresses(dir: string = ENV_DIR): string[] {
   if (!fs.existsSync(dir)) return [];

@@ -3,7 +3,7 @@
 // number of hours or days, a calendar week, or two given times), read from the chain alone, without
 // keys: tables played and created, hands and how they ended, the people who came, sat down and
 // played (new ones apart), what they added, withdrew, won and lost, the gas they paid, table chat,
-// new nicknames, and the same for the operator's own accounts, the bots, the treasury and the
+// new nicknames, the same for the operator's own accounts and the bots, what the banks burned, and the
 // deployments. Bots are counted apart: a seat that declared a bot kind at `join` (PROTOCOL §4.2) or
 // an owner whose nickname starts with "bot_" (names.ts); so are the operator's own accounts (the
 // addresses of its env files, config.ts ownAddresses).
@@ -11,7 +11,7 @@
 // Sources: every core of the network that was live during the window (the network's deployment
 // record, its earlier versions in git, records named with --record), each decoded with the ABI of
 // the commit it was deployed from: core logs (seat and table events from the deploy, everything
-// else in the window), bank logs (deposits, withdrawals, forfeits, sweeps), TableChat and
+// else in the window), bank logs (deposits, withdrawals, burns), TableChat and
 // NameRegistry logs, tableView of the tables where someone sits at the window's start and end,
 // receipts of the window's transactions (gas) and the senders' nonces. "New" means no seat, deposit
 // or nickname on the network before the window, as far as the known cores and the NameRegistry go.
@@ -45,7 +45,7 @@ export interface CoreInput {
   deployedAt: string | null;
   /** Core events up to the window's end in chain order: seat and table events from the deploy, the rest from the window's start. */
   core: Ev[];
-  /** Bank events of the window: Deposited, Withdrawn, Forfeited, Swept. */
+  /** Bank events of the window: Deposited, Withdrawn, Burned (Forfeited on retired cores). */
   bank: Ev[];
   /** TableChat events of the window. */
   chat: Ev[];
@@ -238,9 +238,12 @@ export interface ActivityReport {
   money: { deposits: number; deposited: bigint; withdrawals: number; withdrawn: bigint; results: Results };
   ownMoney: { deposited: bigint; withdrawn: bigint; results: Results };
   botMoney: { deposited: bigint; withdrawn: bigint; results: Results };
-  /** What the banks forfeited (unreceivable penalties, lost frozen amounts) and swept to the treasury in the window. */
-  treasury: { forfeited: bigint; swept: bigint };
-  /** Results of people, own accounts and bots + forfeited: 0 when every chip is accounted for, null if a result is unknown. */
+  /**
+   * Chips the banks took out of the tables in the window to no player: burned lost frozen amounts
+   * (PROTOCOL §10.4); a retired core's `Forfeited` counts the same way.
+   */
+  burned: bigint;
+  /** Results of people, own accounts and bots + burned: 0 when every chip is accounted for, null if a result is unknown. */
   check: bigint | null;
   gas: GasTotals | null;
   chat: { messages: number; reactions: number };
@@ -379,7 +382,7 @@ export function summarize(d: ActivityInput): ActivityReport {
   const moves: { owner: string; block: bigint; kind: 'in' | 'out'; amount: bigint }[] = [];
   const messages: { owner: string; block: bigint }[] = [];
   const tableMessages = new Map<string, number>();
-  const treasury = { forfeited: 0n, swept: 0n };
+  let burned = 0n;
 
   for (const c of d.cores) {
     const tkey = (tid: string) => (c.label ? `${c.label}:${tid}` : tid);
@@ -497,9 +500,8 @@ export function summarize(d: ActivityInput): ActivityReport {
     for (const [key, s] of seats) closeSession(s, d.toBlock, c.openSeats[key] ?? null);
 
     for (const e of c.bank) {
-      if (e.name === 'Forfeited') treasury.forfeited += BigInt(e.args.amount as bigint);
-      else if (e.name === 'Swept') treasury.swept += BigInt(e.args.amount as bigint);
-      else {
+      if (e.name === 'Burned' || e.name === 'Forfeited') burned += BigInt(e.args.amount as bigint);
+      else if (e.name === 'Deposited' || e.name === 'Withdrawn') {
         const owner = lower(e.args.player);
         const p = seen(owner, e.block);
         const amount = BigInt(e.args.amount as bigint);
@@ -688,8 +690,8 @@ export function summarize(d: ActivityInput): ActivityReport {
     money,
     ownMoney,
     botMoney,
-    treasury,
-    check: money.results.unknown || ownMoney.results.unknown || botMoney.results.unknown ? null : money.results.net + ownMoney.results.net + botMoney.results.net + treasury.forfeited,
+    burned,
+    check: money.results.unknown || ownMoney.results.unknown || botMoney.results.unknown ? null : money.results.net + ownMoney.results.net + botMoney.results.net + burned,
     gas,
     chat: { messages: humans.reduce((s, p) => s + p.messages, 0), reactions: humans.reduce((s, p) => s + p.reactions, 0) },
     newNames,
@@ -793,11 +795,11 @@ export function formatReport(r: ActivityReport, names: Record<string, string>): 
   if (r.own.length) out.push(`       your accounts (${r.own.map(label).join(', ')}) ${resultsText(r.ownMoney.results)}${gasOf(g?.own ?? 0n)}`);
   out.push(
     `       together at the tables ${usd(youNet, true)}${g ? `; gas ${gasText(g.bots + g.own + g.deploy, g)}${g.deployTxs ? ' with the deployments' : ''}` : ''}; ` +
-      `the treasury received ${usd(r.treasury.forfeited)}${r.treasury.swept ? ` and ${usd(r.treasury.swept)} in sweeps` : ''}`,
+      `burned ${usd(r.burned)}`,
   );
   if (r.check !== null) {
     out.push(
-      `  Check: people ${usd(r.money.results.net, true)} + you ${usd(youNet, true)} + treasury ${usd(r.treasury.forfeited, true)} = ${usd(r.check, true)}` +
+      `  Check: people ${usd(r.money.results.net, true)} + you ${usd(youNet, true)} + burned ${usd(r.burned, true)} = ${usd(r.check, true)}` +
         (r.check === 0n ? ' (every chip accounted for)' : " (a hand was running at the window's start or end)"),
     );
   }
@@ -1060,7 +1062,8 @@ export function abisOf(d: { abiCommit: string | null }): Abis {
 const HISTORY_EVENTS = ['TableCreated', 'InviteSignerChanged', 'SeatJoined', 'SeatLeft', 'ToppedUp', 'OperatorChanged'];
 /** Further core events used from the window. */
 const WINDOW_EVENTS = ['HandStarted', 'HandEnded', 'ActionTaken', 'OffenderPenalized', 'PotAwarded'];
-const BANK_EVENTS = ['Deposited', 'Withdrawn', 'Forfeited', 'Swept'];
+/** `Forfeited`: the same outflow on retired cores (their bank's ABI has it instead of `Burned`). */
+const BANK_EVENTS = ['Deposited', 'Withdrawn', 'Burned', 'Forfeited'];
 const CHAT_EVENTS = ['Message', 'Reaction'];
 const NAME_EVENTS_ABI = [
   { type: 'event', name: 'NameSet', inputs: [{ name: 'owner', type: 'address', indexed: true }, { name: 'key', type: 'bytes32', indexed: true }, { name: 'name', type: 'string', indexed: false }] },

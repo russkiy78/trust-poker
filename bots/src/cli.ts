@@ -37,7 +37,7 @@ const HELP = `Trust Poker bots (bots/README.md)
                                             last 24 hours; --week: Monday 00:00 UTC to now, or the week
                                             of the date): people who came, sat down and played, new ones,
                                             money added, withdrawn, won and lost, gas paid, tables, hands,
-                                            chat, bots, treasury; every core live in the window; read
+                                            chat, bots, burned chips; every core live in the window; read
                                             from the chain only, no keys
   node bots/cli.mjs sim [--players a,b,…] [--deals n] [--seed n] [--stack-bb n]   (any strategy, sim-* too)
                                             strategy tournament off chain (no network, no keys): the

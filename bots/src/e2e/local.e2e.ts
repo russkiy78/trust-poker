@@ -6,8 +6,8 @@
 // next hand (§6.10), so some hands start from an adopted preparation. Then the human leaves and the bots
 // leave after their idle time without starting a bots-only hand. Checks: every hand settled,
 // every roster holds the human, no HandStarted after the human left, startHand sent only by bot
-// session keys, chip conservation (free balances (the treasury's included) + locked = deposits − withdrawals, the
-// bank holds exactly their value in the dollar token, nothing forfeited, nothing locked at the end), all bot
+// session keys, chip conservation (free balances + locked = deposits − withdrawals, the bank holds exactly
+// their value in the dollar token, nothing burned, nothing locked at the end), all bot
 // actions legal (the core would revert otherwise).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -127,7 +127,7 @@ describe.skipIf(!DEP)('bots on anvil: fill a public table next to a scripted hum
     const H = await d.player(1); // anvil account 0: the human (direct mode; never calls startHand)
     const people: Address[] = [H.id.owner.address, ...e.bots.map((b) => b.owner.address)];
     const chipsOf = (a: Address) => pub.readContract({ address: bank, abi: tokenBankAbi, functionName: 'balanceOf', args: [a] }) as Promise<bigint>;
-    const bankView = (fn: 'totalLocked' | 'totalForfeited') => pub.readContract({ address: bank, abi: tokenBankAbi, functionName: fn }) as Promise<bigint>;
+    const bankView = (fn: 'totalLocked' | 'totalBurned') => pub.readContract({ address: bank, abi: tokenBankAbi, functionName: fn }) as Promise<bigint>;
     const fromBlock = await pub.getBlockNumber();
 
     const t = await d.createTable(H, {
@@ -224,10 +224,8 @@ describe.skipIf(!DEP)('bots on anvil: fill a public table next to a scripted hum
     const withdrawn = amountOf(await pub.getContractEvents({ address: bank, abi: tokenBankAbi, eventName: 'Withdrawn', fromBlock: 0n }));
     expect(deposited).toBeGreaterThan(0n); // the human and both bots bought their chips
     const free = (await Promise.all(people.map(chipsOf))).reduce((a, b) => a + b, 0n);
-    const [locked, forfeited] = [await bankView('totalLocked'), await bankView('totalForfeited')];
-    const treasury = (await pub.readContract({ address: bank, abi: tokenBankAbi, functionName: 'treasury' })) as Address;
-    expect(forfeited).toBe(0n); // no penalties in a clean session
-    expect(await chipsOf(treasury)).toBe(0n);
+    const [locked, burned] = [await bankView('totalLocked'), await bankView('totalBurned')];
+    expect(burned).toBe(0n); // no penalties in a clean session
     expect(locked).toBe(0n);
     expect(free + locked).toBe(deposited - withdrawn);
     expect(await pub.readContract({ address: net.deployment.token, abi: erc20Abi, functionName: 'balanceOf', args: [bank] })).toBe(chipsToUnits(deposited - withdrawn, net.profile.money.decimals));
@@ -259,7 +257,7 @@ describe.skipIf(!DEP)('bots on anvil: fill a public table next to a scripted hum
       actionsBySeat: bySeat,
       perBot: Object.fromEntries(Object.entries(perBotHand).map(([k, v]) => [k, { hands: v.hands, txs: v.txs, gasPerHand: (v.gas / BigInt(Math.max(1, v.hands))).toString() }])),
       startHandSenders: 'bot session keys only',
-      chips: { deposited: deposited.toString(), withdrawn: withdrawn.toString(), free: free.toString(), locked: locked.toString(), forfeited: forfeited.toString() },
+      chips: { deposited: deposited.toString(), withdrawn: withdrawn.toString(), free: free.toString(), locked: locked.toString(), burned: burned.toString() },
       rpcRequests: e.limiter.stats.requests,
       rpcByMethod: e.limiter.stats.byMethod,
       prover: 'LocalProver (in process; bots and the human)',
