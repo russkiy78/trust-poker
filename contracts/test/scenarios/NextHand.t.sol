@@ -664,14 +664,14 @@ contract NextHandScenarios is TableHarness {
 
     // ------------------------------------------------------------------ N10
 
-    /// @notice Stacks, bonds, strikes and statuses of seats 0..2 and the treasury's balance.
+    /// @notice Stacks, bonds, strikes and statuses of seats 0..2 and the chips burned.
     function _outcome() internal view returns (bytes32) {
         bytes memory o;
         for (uint8 s; s < 3; ++s) {
             SeatView memory v = _seatView(s);
             o = abi.encode(o, v.stack, v.bond, v.strikes, v.status);
         }
-        return keccak256(abi.encode(o, bank.balanceOf(treasury), _state()));
+        return keccak256(abi.encode(o, bank.totalBurned(), _state()));
     }
 
     /// N10: a preparation exists while hand 1 ends by a timeout fold: hand 1 settles exactly as

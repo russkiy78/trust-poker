@@ -294,7 +294,7 @@ contract TableSeatsScenarios is TableHarness {
         _submitKey(0);
         _timeout(); // bob misses KeyGen: P_pre 10 shared at the end of the hand, all to alice
         assertEq(_stack(0), 510, "alice's share");
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         address alice = seated[tid][0].owner;
         address bob = seated[tid][1].owner;
         uint256 aliceFree = bank.balanceOf(alice);
@@ -305,7 +305,7 @@ contract TableSeatsScenarios is TableHarness {
         vm.prank(bob);
         core.leaveTable(tid);
         assertEq(bank.balanceOf(bob), bobFree + 500 + 90, "last leaver: stack and bond only");
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         assertEq(bank.totalLocked(), 0);
         _checkInvariants();
     }

@@ -22,6 +22,19 @@ export const iBankAbi = [
   },
   {
     "type": "function",
+    "name": "burn",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "core",
     "inputs": [],
     "outputs": [
@@ -32,19 +45,6 @@ export const iBankAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "forfeit",
-    "inputs": [
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -84,7 +84,7 @@ export const iBankAbi = [
   },
   {
     "type": "function",
-    "name": "totalForfeited",
+    "name": "totalBurned",
     "inputs": [],
     "outputs": [
       {
@@ -110,19 +110,6 @@ export const iBankAbi = [
   },
   {
     "type": "function",
-    "name": "treasury",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "withdraw",
     "inputs": [
       {
@@ -141,7 +128,7 @@ export const iBankAbi = [
   },
   {
     "type": "event",
-    "name": "Forfeited",
+    "name": "Burned",
     "inputs": [
       {
         "name": "amount",

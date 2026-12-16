@@ -20,9 +20,6 @@ import {DeployBase} from "./DeployBase.sol";
 ///           MONEY_TOKEN           the profile's dollar token
 ///           DEPLOYER_PRIVATE_KEY  deployer key (required; never passed on the command line)
 ///           DEPLOYER_ADDRESS      optional; if set, must be the address of the key
-///           TREASURY_ADDRESS      receiver of unreceivable penalties and lost frozen amounts
-///                                 (required; protocol §10.4). Immutable in the bank and public.
-///                                 Must not be the deployer: keep its key apart from the hot keys.
 contract DeployNetwork is DeployBase {
     function run() external returns (Deployed memory d) {
         string memory network = vm.envString("NETWORK_ID");
@@ -38,11 +35,8 @@ contract DeployNetwork is DeployBase {
             "DeployNetwork: DEPLOYER_ADDRESS is not the address of DEPLOYER_PRIVATE_KEY"
         );
 
-        address treasury = vm.envAddress("TREASURY_ADDRESS");
-        require(treasury != deployer, "DeployNetwork: TREASURY_ADDRESS must not be the deployer");
-
         vm.startBroadcast(pk);
-        d = _deployAll(deployer, treasury, token);
+        d = _deployAll(deployer, token);
         vm.stopBroadcast();
 
         console2.log("network        ", network);
@@ -50,7 +44,6 @@ contract DeployNetwork is DeployBase {
         console2.log("TrustPoker     ", d.core);
         console2.log("TokenBank      ", d.bank);
         console2.log("dollar token   ", d.token);
-        console2.log("treasury       ", d.treasury);
         console2.log("CardTable      ", d.cardTable);
         console2.log("SigmaVerifier  ", d.sigmaVerifier);
         console2.log("ShuffleVerifier", d.shuffleVerifier);

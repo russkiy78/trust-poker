@@ -266,7 +266,7 @@ describe.skipIf(!LIVE)(`live: heads-up hands on ${NETWORK_ID}`, () => {
       expect(A.ended?.args.outcome).toBe(HandOutcome.Settled);
       expect(A.states).toContain(HandState.Showdown); // reached showdown
       expect(A.cards.length).toBe(9); // 5 board + 2 × 2 hole cards revealed at showdown
-      expect(chipsOnTable(A.s)).toBe(chipsOnTable(A.before)); // no penalty, nothing forfeited
+      expect(chipsOnTable(A.s)).toBe(chipsOnTable(A.before)); // no penalty, nothing burned
 
       // 2b. Hand A2: the same players prepare the next hand (keys, both shuffle rounds) while the
       //     table is idle; startHand adopts it, so the hand starts with the deal.

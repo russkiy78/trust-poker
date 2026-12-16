@@ -163,7 +163,7 @@ export function handPlayer(seat: number, over: Partial<HandPlayerView> = {}): Ha
     tier: 0,
     cover: 0,
     frozen: 0n,
-    frozenForfeit: false,
+    frozenBurned: false,
     escrowHash: ZERO_HASH,
     ...over,
   };

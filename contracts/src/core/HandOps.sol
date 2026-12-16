@@ -4,7 +4,7 @@ pragma solidity ^0.8.39;
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
 import {IBank} from "../interfaces/IBank.sol";
 import {HandState, Street, Action, SeatStatus} from "../interfaces/ITrustPokerTypes.sol";
-import {Table, Hand, Seat, CardSlot, SettleKind, NONE} from "./Types.sol";
+import {Table, Hand, Seat, CardSlot, SettleKind, Paid, NONE} from "./Types.sol";
 import {OpenTables} from "./OpenTables.sol";
 
 /// @title Shared internal logic of the hand state machine.
@@ -728,8 +728,9 @@ library HandOps {
     /// @notice Penalty of an offender (PROTOCOL section 8): taken from the bond (section 4.1 makes
     ///         a full bond cover any single penalty; should it fall short, the rest comes from the
     ///         stack, never more than the seat holds) into the hand's penalty pool, which the end of
-    ///         the hand shares (section 10.4); strike; `sitOutNext`. `folded`: a community offender,
-    ///         folded by its failure (section 8.6). Returns the amount taken.
+    ///         the hand shares, or returns to its payers if nobody can receive it (section 10.4);
+    ///         strike; `sitOutNext`. `folded`: a community offender, folded by its failure
+    ///         (section 8.6). Returns the amount taken.
     function penalize(Table storage t, uint256 tableId, uint256 i, uint128 amount, bool folded)
         internal
         returns (uint128 taken)
@@ -746,6 +747,15 @@ library HandOps {
             seat.bond = bond - fromBond;
             seat.stack = stack - fromStack;
             taken = fromBond + fromStack;
+            // What goes back if nobody can receive the pool (section 10.4); a seat already
+            // penalized in this hand adds to its record, any other overwrites a stale one.
+            Paid storage paid = h.paid[i];
+            if (h.offenderMask & bit(i) != 0) {
+                fromBond += paid.fromBond;
+                fromStack += paid.fromStack;
+            }
+            paid.fromBond = fromBond;
+            paid.fromStack = fromStack;
         }
         h.penaltyPool += taken;
         uint8 strikes = seat.strikes;

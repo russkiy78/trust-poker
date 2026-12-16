@@ -16,8 +16,8 @@ import {ShuffleVerifier} from "../src/verifiers/ShuffleVerifier.sol";
 ///        networks/), so that both deploy exactly the same contracts in the same order.
 /// @notice Order: `SigmaVerifier`, `ShuffleVerifier` (derives its commitment key in its
 ///         constructor, protocol §2.6), `CardTable`, `TokenBank` bound to the predicted core
-///         address, the treasury and the network's dollar token (protocol §3.1, §10.4; on anvil a
-///         `TestDollar` stands in for USDC), the core, then `TableChat` bound to the core (protocol
+///         address and the network's dollar token (protocol §3.1; on anvil a `TestDollar` stands
+///         in for USDC), the core, then `TableChat` bound to the core (protocol
 ///         §4.1 `chat`, docs/CLIENT.md §4.4). Forge deploys and links the core's
 ///         external libraries before the first of these. Must be called between
 ///         `vm.startBroadcast` and `vm.stopBroadcast`.
@@ -25,7 +25,6 @@ abstract contract DeployBase is Script {
     struct Deployed {
         address core;
         address bank;
-        address treasury;
         address token;
         address cardTable;
         address sigmaVerifier;
@@ -34,16 +33,9 @@ abstract contract DeployBase is Script {
         uint256 tableId;
     }
 
-    /// @param treasury Receiver of unreceivable penalties and lost frozen amounts, immutable in
-    ///        the bank (protocol §10.4). Public; its key should not be the deployer's.
     /// @param token The network's dollar token (protocol §3.1), from its profile in networks/.
-    function _deployAll(address deployer, address treasury, address token)
-        internal
-        returns (Deployed memory d)
-    {
-        require(treasury != address(0), "Deploy: zero treasury");
+    function _deployAll(address deployer, address token) internal returns (Deployed memory d) {
         require(token.code.length > 0, "Deploy: the dollar token has no code");
-        d.treasury = treasury;
         d.token = token;
         d.sigmaVerifier = address(new SigmaVerifier());
         d.shuffleVerifier = address(new ShuffleVerifier());
@@ -51,11 +43,10 @@ abstract contract DeployBase is Script {
 
         // The bank is bound to the core, which is created by the very next transaction.
         address predicted = vm.computeCreateAddress(deployer, vm.getNonce(deployer) + 1);
-        d.bank = address(new TokenBank(predicted, treasury, token));
+        d.bank = address(new TokenBank(predicted, token));
         d.core = address(new TrustPoker(d.bank, d.cardTable, d.sigmaVerifier, d.shuffleVerifier));
         require(d.core == predicted, "Deploy: core address does not match the prediction");
         require(TokenBank(d.bank).core() == d.core, "Deploy: bank not bound to the core");
-        require(TokenBank(d.bank).treasury() == treasury, "Deploy: bank treasury mismatch");
         require(TokenBank(d.bank).token() == token, "Deploy: bank token mismatch");
         d.tableChat = address(new TableChat(ITrustPoker(d.core)));
         require(address(TableChat(d.tableChat).core()) == d.core, "Deploy: table chat not bound to the core");

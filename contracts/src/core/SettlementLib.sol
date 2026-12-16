@@ -4,7 +4,7 @@ pragma solidity ^0.8.39;
 import {ITrustPoker} from "../interfaces/ITrustPoker.sol";
 import {HandState, HandOutcome} from "../interfaces/ITrustPokerTypes.sol";
 import {ICardTable} from "../interfaces/ICardTable.sol";
-import {Table, Hand, Seat, CardSlot, Deps, SettleKind, NONE} from "./Types.sol";
+import {Table, Hand, Seat, CardSlot, Deps, SettleKind, Paid, NONE} from "./Types.sol";
 import {HandOps} from "./HandOps.sol";
 import {IBank} from "../interfaces/IBank.sol";
 import {ShareOps} from "./ShareOps.sol";
@@ -56,7 +56,8 @@ library SettlementLib {
             return;
         }
         _distribute(t, tableId, live, score, equal);
-        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
+        _sharePenalties(t, tableId);
+        uint128 burned = _settleFrozen(t, tableId);
         // forge-lint: disable-start(reentrancy-events)
         emit ITrustPoker.HandEnded(
             tableId,
@@ -64,7 +65,7 @@ library SettlementLib {
             h.settleKind == SettleKind.Split ? HandOutcome.SplitSettled : HandOutcome.Settled
         );
         // forge-lint: disable-end(reentrancy-events)
-        _endOfHand(t, deps, tableId, true, forfeited);
+        _endOfHand(t, deps, tableId, true, burned);
     }
 
     /// @notice Decodes the hole cards of `live` and evaluates their hands. Returns false on a
@@ -256,10 +257,11 @@ library SettlementLib {
         for (uint256 i; i < n; ++i) {
             if (offenders & HandOps.bit(i) != 0) HandOps.penalize(t, tableId, i, penalty, false);
         }
-        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
+        _sharePenalties(t, tableId);
+        uint128 burned = _settleFrozen(t, tableId);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.HandEnded(tableId, t.handId, HandOutcome.CancelledPreDeal);
-        _endOfHand(t, deps, tableId, false, forfeited);
+        _endOfHand(t, deps, tableId, false, burned);
     }
 
     /// @notice Void (sections 8.6, 8.8): a protocol fault (`ProtocolFault`), or every player left
@@ -272,10 +274,11 @@ library SettlementLib {
 
     function _void(Table storage t, Deps memory deps, uint256 tableId, HandOutcome outcome) private {
         _refund(t);
-        uint128 forfeited = _sharePenalties(t, tableId) + _settleFrozen(t, tableId);
+        _sharePenalties(t, tableId);
+        uint128 burned = _settleFrozen(t, tableId);
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.HandEnded(tableId, t.handId, outcome);
-        _endOfHand(t, deps, tableId, false, forfeited);
+        _endOfHand(t, deps, tableId, false, burned);
     }
 
     // ------------------------------------------------------------------ penalty sharing (section 10.4)
@@ -283,22 +286,45 @@ library SettlementLib {
     /// @notice Empties the hand's penalty pool into the stacks of the participants that were not
     ///         penalized in this hand, in equal shares; odd chips go one each to them clockwise
     ///         from the first seat after the button (as in section 10.2). With no such participant
-    ///         the pool is returned for the caller to forfeit to the treasury. Runs before
-    ///         `_endOfHand`, so the shares count in its sit-out checks and releases.
-    function _sharePenalties(Table storage t, uint256 tableId) private returns (uint128 unshared) {
+    ///         every offender gets back what it paid. Runs before `_endOfHand`, so the shares
+    ///         count in its sit-out checks and releases.
+    function _sharePenalties(Table storage t, uint256 tableId) private {
         Hand storage h = t.hand;
         uint128 pool = h.penaltyPool;
-        if (pool == 0) return 0;
+        if (pool == 0) return;
         h.penaltyPool = 0;
         uint8[] memory seats = _recipients(h);
         uint256 r = seats.length;
-        if (r == 0) unshared = pool;
+        if (r == 0) {
+            _returnPenalties(t, tableId, pool);
+            return;
+        }
         for (uint256 m; m < r; ++m) {
             // forge-lint: disable-next-line(unsafe-typecast)
             t.seats[seats[m]].stack += uint128(pool / r + (m < pool % r ? 1 : 0));
         }
         // forge-lint: disable-next-line(reentrancy-events)
         emit ITrustPoker.PenaltiesShared(tableId, t.handId, pool, seats);
+    }
+
+    /// @notice Nobody can receive the pool: every participant was penalized in this hand. Each
+    ///         offender gets back what it paid, to its bond and stack as taken (section 10.4).
+    function _returnPenalties(Table storage t, uint256 tableId, uint128 pool) private {
+        Hand storage h = t.hand;
+        uint16 offenders = h.offenderMask;
+        uint8[] memory seats = new uint8[](HandOps.count(offenders));
+        uint256 m;
+        for (uint256 i; offenders >> i != 0; ++i) {
+            if ((offenders >> i) & 1 == 0) continue;
+            Paid storage paid = h.paid[i];
+            uint8 seatIdx = h.roster[i];
+            Seat storage seat = t.seats[seatIdx];
+            seat.bond += paid.fromBond;
+            seat.stack += paid.fromStack;
+            seats[m++] = seatIdx;
+        }
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit ITrustPoker.PenaltiesReturned(tableId, t.handId, pool, seats);
     }
 
     /// @notice Seats of the participants without a penalty in this hand, clockwise from the
@@ -337,23 +363,24 @@ library SettlementLib {
 
     // ------------------------------------------------------------------ end of hand (section 10.5)
 
-    /// @notice Frozen amounts (section 8.12), returned to bond and stack as taken, or forfeited if a
-    ///         new deck replaced a withheld card; announced before `HandEnded`. Returns the forfeit.
-    function _settleFrozen(Table storage t, uint256 tableId) private returns (uint128 forfeited) {
+    /// @notice Frozen amounts (section 8.12), returned to bond and stack as taken, or burned if a
+    ///         new deck replaced a withheld card; announced before `HandEnded`. Returns the amount
+    ///         to burn.
+    function _settleFrozen(Table storage t, uint256 tableId) private returns (uint128 burned) {
         Hand storage h = t.hand;
         uint16 frozen = h.frozenMask;
         if (frozen == 0) return 0;
         h.frozenMask = 0;
-        uint16 forfeit = h.forfeitMask;
+        uint16 burn = h.burnMask;
         for (uint256 i; frozen >> i != 0; ++i) {
             uint16 b = HandOps.bit(i);
             if (frozen & b == 0) continue;
             uint128 fromBond = h.frozenBond[i];
             uint128 fromStack = h.frozenStack[i];
             uint8 seatIdx = h.roster[i];
-            bool lost = forfeit & b != 0;
+            bool lost = burn & b != 0;
             if (lost) {
-                forfeited += fromBond + fromStack;
+                burned += fromBond + fromStack;
             } else {
                 Seat storage seat = t.seats[seatIdx];
                 seat.bond += fromBond;
@@ -366,11 +393,10 @@ library SettlementLib {
 
     /// @notice Position history, strikes, forced removals, deferred leaves,
     ///         sit-outs; `Idle`. Checks-effects-interactions: every state change, `Idle` included,
-    ///         happens before the bank calls (releases of vacated seats, then the forfeit).
+    ///         happens before the bank calls (releases of vacated seats, then the burn).
     /// @param settled The hand ended through `Settle` (not cancelled or voided).
-    /// @param forfeited Penalties nobody can receive and forfeited frozen amounts, for the treasury
-    ///        (section 10.4).
-    function _endOfHand(Table storage t, Deps memory deps, uint256 tableId, bool settled, uint128 forfeited)
+    /// @param burned Lost frozen amounts (sections 8.12, 10.4).
+    function _endOfHand(Table storage t, Deps memory deps, uint256 tableId, bool settled, uint128 burned)
         private
     {
         Hand storage h = t.hand;
@@ -408,7 +434,7 @@ library SettlementLib {
             // forge-lint: disable-next-line(calls-loop)
             if (amount[k] != 0) IBank(deps.bank).release(payee[k], amount[k]);
         }
-        if (forfeited != 0) IBank(deps.bank).forfeit(forfeited);
+        if (burned != 0) IBank(deps.bank).burn(burned);
     }
 
     /// @notice Vacates the seats that reached `strikeLimit`, then those with a deferred leave

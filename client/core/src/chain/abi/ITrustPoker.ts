@@ -1025,7 +1025,7 @@ export const iTrustPokerAbi = [
                 "internalType": "uint128"
               },
               {
-                "name": "frozenForfeit",
+                "name": "frozenBurned",
                 "type": "bool",
                 "internalType": "bool"
               }
@@ -4154,7 +4154,7 @@ export const iTrustPokerAbi = [
         "internalType": "uint128"
       },
       {
-        "name": "forfeited",
+        "name": "burned",
         "type": "bool",
         "indexed": false,
         "internalType": "bool"
@@ -4732,6 +4732,37 @@ export const iTrustPokerAbi = [
         "type": "uint32",
         "indexed": false,
         "internalType": "uint32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PenaltiesReturned",
+    "inputs": [
+      {
+        "name": "tableId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "handId",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "amount",
+        "type": "uint128",
+        "indexed": false,
+        "internalType": "uint128"
+      },
+      {
+        "name": "seats",
+        "type": "uint8[]",
+        "indexed": false,
+        "internalType": "uint8[]"
       }
     ],
     "anonymous": false

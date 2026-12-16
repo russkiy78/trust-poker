@@ -54,7 +54,7 @@ contract FailuresPostDealScenarios is TableHarness {
         _settle();
         assertEq(_stack(1), 510 + 50, "opponent takes the pot and the offender's P_mid");
         assertEq(_stack(0), 490);
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         assertTrue(_tv().hasHistory, "Settle advances the position history");
         assertEq(uint8(_seatView(0).status), uint8(SeatStatus.SittingOut));
         _checkInvariants();
@@ -62,20 +62,25 @@ contract FailuresPostDealScenarios is TableHarness {
 
     /// D2 (n = 2): both miss the flop shares: both folded, P_mid each; nobody can win, so the
     ///     hand is voided and both get their contributions back; nobody can receive the
-    ///     penalties, which are forfeited to the treasury (protocol sections 8.6, 10.4).
+    ///     penalties, so each gets its own back; the strikes stay (protocol sections 8.6, 10.4).
     function test_D2_bothMissFlopShares() public {
         _toFlopReveal();
         uint64 handId = _hv().handId;
+        uint8[] memory both = new uint8[](2);
+        both[1] = 1;
+        vm.expectEmit(true, true, false, true, address(core));
+        emit ITrustPoker.PenaltiesReturned(tid, handId, 100, both);
         vm.expectEmit(true, true, false, true, address(core));
         emit ITrustPoker.HandEnded(tid, handId, HandOutcome.Voided);
         _timeout();
         _assertState(HandState.Idle);
         assertEq(_stack(0), 500, "contribution returned");
         assertEq(_stack(1), 500, "contribution returned");
-        assertEq(_seatView(0).bond, 50);
-        assertEq(_seatView(1).bond, 50);
-        assertEq(bank.totalForfeited(), 100, "both penalties forfeited");
-        assertEq(bank.balanceOf(treasury), 100, "nothing burned: the treasury holds them");
+        assertEq(_seatView(0).bond, 100, "P_mid returned");
+        assertEq(_seatView(1).bond, 100, "P_mid returned");
+        assertEq(_seatView(0).strikes, 1, "the strike stays");
+        assertEq(_seatView(1).strikes, 1, "the strike stays");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         assertFalse(_tv().hasHistory, "a void leaves the position history unchanged");
         _checkInvariants();
     }
@@ -95,7 +100,7 @@ contract FailuresPostDealScenarios is TableHarness {
         assertTrue(a.sitOutNext);
         _settle();
         assertEq(_stack(1), 510, "the revealed hand wins");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         assertEq(_seatView(0).strikes, 1, "the strike outlives the settlement (no decay this hand)");
         _checkInvariants();
     }
@@ -172,7 +177,7 @@ contract FailuresPostDealScenarios is TableHarness {
         assertEq(_seatView(0).bond, 100);
         assertEq(_seatView(1).bond, 100);
         assertEq(_seatView(0).strikes + _seatView(1).strikes, 0, "no penalties");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         assertFalse(_tv().hasHistory, "history unchanged");
         assertEq(uint8(_seatView(0).status), uint8(SeatStatus.Ready));
         _checkInvariants();
@@ -257,8 +262,8 @@ contract FailuresPostDealScenarios is TableHarness {
         _checkInvariants();
     }
 
-    /// Runout: both miss -> nobody remains: the hand is voided, the contributions return and only
-    ///     the penalties go to the treasury (section 8.6).
+    /// Runout: both miss -> nobody remains: the hand is voided, the contributions return, and so
+    ///     do the penalties, which nobody can receive (sections 8.6, 10.4).
     function test_runoutBothMissVoided() public {
         _headsUp(0, 300, 1, 500);
         _dealHand(_deal2("AsAd", "KcKh", "2c7d9hJs3d"));
@@ -268,8 +273,9 @@ contract FailuresPostDealScenarios is TableHarness {
         _assertState(HandState.Idle);
         assertEq(_stack(0), 300, "contribution returned");
         assertEq(_stack(1), 500, "contribution returned");
-        assertEq(bank.totalForfeited(), 100, "the penalties forfeited");
-        assertEq(bank.balanceOf(treasury), 100, "nothing burned: the treasury holds them");
+        assertEq(_seatView(0).bond, 100, "P_mid returned");
+        assertEq(_seatView(1).bond, 100, "P_mid returned");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _checkInvariants();
     }
 

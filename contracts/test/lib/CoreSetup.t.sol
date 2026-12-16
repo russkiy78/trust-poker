@@ -24,18 +24,18 @@ import {
 /// @notice Constructor wiring, table parameters, join validation, and the play-chip bank.
 contract CoreSetupTest is TableHarness {
     function test_constructorRequiresBoundBank() public {
-        PlayChipsBank other = new PlayChipsBank(address(0xdead), treasury);
+        PlayChipsBank other = new PlayChipsBank(address(0xdead));
         vm.expectRevert(TrustPoker.BankNotBound.selector);
         new TrustPoker(address(other), address(cardTable), address(sigma), address(shuffleVerifier));
     }
 
     function test_constructorRejectsBadDependencies() public {
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        PlayChipsBank b = new PlayChipsBank(next, treasury);
+        PlayChipsBank b = new PlayChipsBank(next);
         vm.expectRevert(TrustPoker.InvalidDependency.selector);
         new TrustPoker(address(b), address(cardTable), address(0x1234), address(shuffleVerifier)); // no code
         next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        b = new PlayChipsBank(next, treasury);
+        b = new PlayChipsBank(next);
         vm.expectRevert(TrustPoker.InvalidDependency.selector);
         new TrustPoker(address(b), address(cardTable), address(sigma), address(0)); // zero
     }

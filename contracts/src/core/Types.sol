@@ -92,6 +92,14 @@ struct PetPair {
     PointS z;
 }
 
+/// @notice A penalty a seat paid in the current hand, from its bond and from its stack
+///         (docs/PROTOCOL.md section 8): what goes back to it if nobody can receive the pool
+///         (section 10.4). One slot per seat.
+struct Paid {
+    uint128 fromBond;
+    uint128 fromStack;
+}
+
 /// @notice A new deck (docs/PROTOCOL.md section 9), reused by every generation of every hand.
 /// @dev `cand*` hold the candidates of the last generation whose shuffle finished; `blindMask[k]`
 ///      and `openMask[k]` (holders that covered candidate `k` in the current pass) are reset when a
@@ -169,7 +177,7 @@ struct Hand {
     uint16 recPendingMask; // helpers whose recovery shares of the current phase are still missing
     uint16 struckMask; // seats with a strike in this hand without a penalty: forced mucks (8.5, 8.9)
     uint16 frozenMask; // seats with a frozen amount (section 8.12)
-    uint16 forfeitMask; // frozen amounts a new deck made forfeit (section 8.12)
+    uint16 burnMask; // frozen amounts a new deck made lost: burned at the end of the hand (section 8.12)
     // ---- roster
     uint8[9] roster; // seat index per roster index, ascending
     uint8[9] rosterPos; // per seat index: roster index + 1, 0 = not in the hand
@@ -178,11 +186,14 @@ struct Hand {
     uint128 currentBet;
     uint128 raiseIncrement;
     /// @dev Penalties charged in this hand (section 8), shared at its end among the participants
-    ///      that were not penalized, or forfeited if there are none (section 10.4). 0 in `Idle`.
+    ///      that were not penalized, or returned to their payers if there are none (section 10.4).
+    ///      0 in `Idle`.
     uint128 penaltyPool;
     uint128[9] contribution;
     uint128[9] streetAmount;
     uint128[9] level;
+    // ---- penalties paid in this hand (section 10.4), valid for the bits of `offenderMask`
+    Paid[9] paid;
     // ---- frozen amounts (section 8.12), valid for the bits of `frozenMask`
     uint128[9] frozenBond; // taken from the bond
     uint128[9] frozenStack; // taken from the stack

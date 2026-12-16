@@ -145,7 +145,7 @@ contract EscrowComplaintScenarios is TableHarness {
             _stack(0) + _stack(1) + _stack(2), 1500 + 10, "blinds returned; P_pre shared by the two others"
         );
         assertEq(_stack(1), _stack(2), "equal shares");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 

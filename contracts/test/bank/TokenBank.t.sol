@@ -106,7 +106,7 @@ interface Hooked {
 contract Reenterer is Hooked {
     TokenBank internal immutable bank;
     HookDollar internal immutable usd;
-    uint8 public mode; // 0 off, 1 withdraw, 2 sweep, 3 deposit
+    uint8 public mode; // 0 off, 1 withdraw, 2 deposit
     bool public reentryFailed;
     bytes4 public reason;
 
@@ -134,7 +134,7 @@ contract Reenterer is Hooked {
         mode = 0;
         bytes memory call = m == 1
             ? abi.encodeCall(TokenBank.withdraw, (address(this), 1))
-            : m == 2 ? abi.encodeCall(TokenBank.sweep, ()) : abi.encodeCall(TokenBank.deposit, (1));
+            : abi.encodeCall(TokenBank.deposit, (1));
         (bool ok, bytes memory ret) = address(bank).call(call);
         if (!ok) {
             reentryFailed = true;
@@ -179,12 +179,11 @@ contract TokenBankTest is Test {
     TokenBank internal bank;
     TestDollar internal usd;
     address internal alice;
-    address internal treasury = makeAddr("treasury");
     uint256 internal unit;
 
     function setUp() public {
         usd = new TestDollar();
-        bank = new TokenBank(address(this), treasury, address(usd));
+        bank = new TokenBank(address(this), address(usd));
         unit = bank.UNIT();
         alice = makeAddr("alice");
         usd.mint(alice, 1_000_000e6);
@@ -201,28 +200,39 @@ contract TokenBankTest is Test {
         assertEq(unit, 1e4, "0.01 of a 6-decimal token");
         assertEq(bank.token(), address(usd));
         Dollar18 d18 = new Dollar18();
-        assertEq(new TokenBank(address(this), treasury, address(d18)).UNIT(), 1e16, "0.01 at 18 decimals");
+        assertEq(new TokenBank(address(this), address(d18)).UNIT(), 1e16, "0.01 at 18 decimals");
     }
 
     function test_constructorRejectsZeroCore() public {
         vm.expectRevert(TokenBank.ZeroCore.selector);
-        new TokenBank(address(0), treasury, address(usd));
+        new TokenBank(address(0), address(usd));
     }
 
-    /// U10: a bank without a treasury would burn what the core forfeits.
-    function test_U10_constructorRejectsZeroTreasury() public {
-        vm.expectRevert(TokenBank.ZeroTreasury.selector);
-        new TokenBank(address(this), address(0), address(usd));
-        assertEq(bank.treasury(), treasury);
+    /// U10: no address but a player ever receives chips: the bank has no treasury, no sweep and
+    ///      no forfeit, so its only credits are a caller's own deposit and the core's release to a
+    ///      seat owner.
+    function test_U10_noReceiverButPlayers() public {
+        _deposit(alice, 100);
+        bytes[3] memory gone = [
+            abi.encodeWithSignature("treasury()"),
+            abi.encodeWithSignature("sweep()"),
+            abi.encodeWithSignature("forfeit(uint256)", uint256(1))
+        ];
+        for (uint256 k; k < gone.length; ++k) {
+            (bool ok,) = address(bank).call(gone[k]);
+            assertFalse(ok, "a function that credits someone other than a player");
+        }
+        assertEq(bank.balanceOf(alice), 100);
+        assertEq(bank.totalChips(), 100);
     }
 
     /// U12: a token address without code, or a token that cannot express a cent, is rejected.
     function test_U12_constructorRejectsBadToken() public {
         vm.expectRevert(TokenBank.BadToken.selector);
-        new TokenBank(address(this), treasury, makeAddr("no code"));
+        new TokenBank(address(this), makeAddr("no code"));
         OneDecimal one = new OneDecimal();
         vm.expectRevert(TokenBank.BadToken.selector);
-        new TokenBank(address(this), treasury, address(one));
+        new TokenBank(address(this), address(one));
     }
 
     /// U1: a deposit of `amount` chips pulls `amount · UNIT` approved tokens and credits them.
@@ -273,7 +283,7 @@ contract TokenBankTest is Test {
     ///     nothing changes.
     function test_U4_withdrawRejectedLeavesBalances() public {
         BlockingDollar b = new BlockingDollar();
-        TokenBank bb = new TokenBank(address(this), treasury, address(b));
+        TokenBank bb = new TokenBank(address(this), address(b));
         address blockedTo = makeAddr("blocked");
         b.block_(blockedTo);
         b.mint(alice, 100 * unit);
@@ -292,27 +302,26 @@ contract TokenBankTest is Test {
         assertEq(b.balanceOf(blockedTo), 0);
     }
 
-    /// U5: a token with transfer hooks cannot re-enter `withdraw`, `sweep` or `deposit` from
-    ///     inside a transfer; the outer call completes and the backing stays exact.
+    /// U5: a token with transfer hooks cannot re-enter `withdraw` or `deposit` from inside a
+    ///     transfer; the outer call completes and the backing stays exact.
     function test_U5_reentryThroughTokenHooksIsBlocked() public {
         HookDollar h = new HookDollar();
-        TokenBank hb = new TokenBank(address(this), treasury, address(h));
+        TokenBank hb = new TokenBank(address(this), address(h));
         Reenterer r = new Reenterer(hb, h);
         h.mint(address(r), 100 * unit);
         r.deposit(10);
-        for (uint8 m = 1; m <= 3; ++m) {
+        for (uint8 m = 1; m <= 2; ++m) {
             r.setMode(m);
             r.withdraw(1);
             assertTrue(r.reentryFailed(), "re-entry must fail");
             assertEq(r.reason(), TokenBank.Reentrancy.selector);
         }
-        assertEq(hb.balanceOf(address(r)), 7);
-        assertEq(hb.balanceOf(treasury), 0, "no sweep happened inside a transfer");
-        assertEq(h.balanceOf(address(hb)), 7 * unit);
-        assertEq(hb.totalChips(), 7);
+        assertEq(hb.balanceOf(address(r)), 8);
+        assertEq(h.balanceOf(address(hb)), 8 * unit);
+        assertEq(hb.totalChips(), 8);
     }
 
-    /// U6: `lock`, `release` and `forfeit` are for the core only.
+    /// U6: `lock`, `release` and `burn` are for the core only.
     function test_U6_onlyCoreMovesCustody() public {
         _deposit(alice, 100);
         vm.startPrank(alice);
@@ -321,76 +330,62 @@ contract TokenBankTest is Test {
         vm.expectRevert(IBank.OnlyCore.selector);
         bank.release(alice, 0);
         vm.expectRevert(IBank.OnlyCore.selector);
-        bank.forfeit(0);
+        bank.burn(0);
         vm.stopPrank();
         // The core: custody moves never transfer tokens.
         bank.lock(alice, 60);
-        bank.forfeit(10);
+        bank.burn(10);
         bank.release(alice, 50);
         assertEq(bank.balanceOf(alice), 90);
         assertEq(bank.totalLocked(), 0);
-        assertEq(bank.totalForfeited(), 10);
-        assertEq(usd.balanceOf(address(bank)), 100 * unit, "a forfeit moves no token");
+        assertEq(bank.totalBurned(), 10);
+        assertEq(usd.balanceOf(address(bank)), 100 * unit, "a burn moves no token");
         vm.expectRevert(IBank.InsufficientBalance.selector);
         bank.lock(alice, 91);
     }
 
-    /// U8: a forfeit moves chips from custody to the treasury's free balance; the treasury
-    ///     withdraws them like any holder, and nothing is left behind in the bank.
-    function test_U8_forfeitCreditsTheTreasury() public {
+    /// U8: a burn removes chips from custody and from `totalChips` and credits nobody; its
+    ///     tokens stay in the bank for good, backing no chip; `totalBurned` is cumulative.
+    function test_U8_burnCreditsNobody() public {
         _deposit(alice, 100);
         bank.lock(alice, 100);
         vm.expectEmit(address(bank));
-        emit IBank.Forfeited(30);
-        bank.forfeit(30);
+        emit IBank.Burned(30);
+        bank.burn(30);
         bank.release(alice, 70);
-        assertEq(bank.balanceOf(treasury), 30);
-        assertEq(bank.totalForfeited(), 30);
+        assertEq(bank.balanceOf(alice), 70);
+        assertEq(bank.totalBurned(), 30);
         assertEq(bank.totalLocked(), 0);
-        assertEq(bank.totalChips(), 100, "a forfeit destroys no chip");
+        assertEq(bank.totalChips(), 70, "burned chips exist no longer");
 
-        address to = makeAddr("treasury payout");
-        vm.prank(treasury);
-        bank.withdraw(to, 30);
         vm.prank(alice);
         bank.withdraw(alice, 70);
-        assertEq(usd.balanceOf(to), 30 * unit);
-        assertEq(usd.balanceOf(address(bank)), 0, "nothing stays in the bank");
         assertEq(bank.totalChips(), 0);
-        assertEq(bank.totalForfeited(), 30, "the counter is cumulative");
+        assertEq(usd.balanceOf(address(bank)), 30 * unit, "the burned chips' tokens stay in the bank");
+        vm.prank(alice);
+        vm.expectRevert(IBank.InsufficientBalance.selector);
+        bank.withdraw(alice, 1);
+
+        _deposit(alice, 10);
+        bank.lock(alice, 10);
+        bank.burn(5);
+        assertEq(bank.totalBurned(), 35, "the counter is cumulative");
+        assertEq(usd.balanceOf(address(bank)), (bank.totalChips() + bank.totalBurned()) * unit);
     }
 
-    /// U9: tokens that reached the bank without `deposit` (a plain transfer) are credited to the
-    ///     treasury in whole chips by anyone; players' chips are untouched.
-    function test_U9_sweepCreditsUnaccountedTokensToTheTreasury() public {
+    /// U9: tokens that reach the bank without `deposit` (a plain transfer) are credited to
+    ///     nobody and no function moves them; players' chips and withdrawals are untouched.
+    function test_U9_strayTokensAreCreditedToNobody() public {
         _deposit(alice, 100);
-        assertEq(bank.sweep(), 0, "nothing to sweep");
-        assertEq(bank.balanceOf(treasury), 0);
-
         // 7.5 chips arrive behind the bank's back.
         vm.prank(alice);
         usd.transfer(address(bank), 7 * unit + unit / 2);
-        vm.expectEmit(address(bank));
-        emit TokenBank.Swept(7);
-        vm.prank(makeAddr("anyone"));
-        assertEq(bank.sweep(), 7);
-        assertEq(bank.balanceOf(treasury), 7);
         assertEq(bank.balanceOf(alice), 100, "a player's chips are untouched");
-        assertEq(bank.totalChips(), 107);
-        assertEq(bank.totalForfeited(), 0, "a sweep is not a forfeit");
-        assertEq(bank.sweep(), 0, "a second sweep changes nothing");
-
-        // The remainder below one chip joins a later surplus.
-        vm.prank(alice);
-        usd.transfer(address(bank), unit / 2);
-        assertEq(bank.sweep(), 1);
-
-        vm.prank(treasury);
-        bank.withdraw(treasury, 8);
+        assertEq(bank.totalChips(), 100, "no chip is created for them");
         vm.prank(alice);
         bank.withdraw(alice, 100);
-        assertEq(usd.balanceOf(treasury), 8 * unit);
-        assertEq(usd.balanceOf(address(bank)), 0);
+        assertEq(bank.totalChips(), 0);
+        assertEq(usd.balanceOf(address(bank)), 7 * unit + unit / 2, "they stay in the bank");
     }
 
     /// U11: `depositWithPermit` takes an EIP-2612 signature for exactly `amount · UNIT` and
@@ -424,7 +419,7 @@ contract TokenBankTest is Test {
     /// U13: a token that delivers less than the amount pulled (a fee on transfer) is rejected.
     function test_U13_shortTransferIsRejected() public {
         FeeDollar f = new FeeDollar();
-        TokenBank fb = new TokenBank(address(this), treasury, address(f));
+        TokenBank fb = new TokenBank(address(this), address(f));
         f.mint(alice, 1000 * unit);
         vm.startPrank(alice);
         f.approve(address(fb), type(uint256).max);
@@ -435,23 +430,24 @@ contract TokenBankTest is Test {
         assertEq(fb.totalChips(), 0);
     }
 
-    /// Fuzz: whatever arrives behind the bank's back, a sweep never touches the players' chips,
-    ///       keeps every chip backed and leaves less than one chip unaccounted.
-    function testFuzz_sweep(uint64 a, uint64 surplus, uint64 w) public {
+    /// Fuzz: burns and tokens arriving behind the bank's back never touch the players' free
+    ///       chips and keep every chip backed: the token balance is exactly the chips in
+    ///       existence and the burned ones, plus the stray tokens.
+    function testFuzz_burnAndStrayTokens(uint64 a, uint64 surplus, uint64 w, uint64 x) public {
         // One TestDollar mint is at most $1,000,000 (1e8 chips).
         uint256 da = bound(a, 1, 1e8);
         uint256 extra = bound(surplus, 0, 1e12);
         usd.mint(alice, da * unit);
         _deposit(alice, da);
-        bank.lock(alice, bound(w, 0, da));
+        uint256 locked = bound(w, 0, da);
+        bank.lock(alice, locked);
+        uint256 burned = bound(x, 0, locked);
+        bank.burn(burned);
         usd.mint(address(bank), extra);
-        bank.sweep();
-        assertEq(bank.balanceOf(treasury), extra / unit);
-        assertEq(bank.balanceOf(alice) + bank.totalLocked(), da);
-        assertEq(bank.totalChips(), da + extra / unit);
-        uint256 held = usd.balanceOf(address(bank));
-        assertGe(held, bank.totalChips() * unit);
-        assertLt(held - bank.totalChips() * unit, unit);
+        assertEq(bank.balanceOf(alice), da - locked, "free chips untouched");
+        assertEq(bank.totalChips(), da - burned);
+        assertEq(bank.balanceOf(alice) + bank.totalLocked(), bank.totalChips());
+        assertEq(usd.balanceOf(address(bank)), (bank.totalChips() + bank.totalBurned()) * unit + extra);
     }
 
     /// Fuzz: any sequence of deposits and withdrawals keeps the backing exact.
@@ -496,9 +492,8 @@ contract TokenBankTest is Test {
 }
 
 /// @notice U7: a `TokenBank` core end to end: deposits, a hand to showdown, a penalty shared with
-///         the opponent, a hand where both fail (forfeited), leaving and withdrawing everything;
-///         the forfeit is in the treasury's balance and the treasury withdraws it, so the bank
-///         ends empty.
+///         the opponent, a hand where both fail (each gets its penalty back), leaving and
+///         withdrawing everything: every chip goes back to the players and the bank ends empty.
 contract TokenBankCoreTest is TableHarness {
     constructor() {
         tokenBank = true;
@@ -533,11 +528,11 @@ contract TokenBankCoreTest is TableHarness {
         _timeout();
         _assertState(HandState.Idle);
         _checkInvariants();
-        assertEq(b.totalForfeited(), 0, "nothing forfeited");
+        assertEq(b.totalBurned(), 0, "nothing burned");
         assertEq(b.totalLocked(), locked, "the share stays in custody");
 
         // The offender restores its bond and sits in; then both miss their keys: nobody is left
-        // to share with, so both penalties go to the treasury.
+        // to share with, so each gets its penalty back.
         Player memory o = seated[tid][offender];
         vm.startPrank(o.op);
         core.topUpBond(tid);
@@ -547,9 +542,9 @@ contract TokenBankCoreTest is TableHarness {
         _timeout();
         _assertState(HandState.Idle);
         _checkInvariants();
-        uint256 forfeited = b.totalForfeited();
-        assertEq(forfeited, 20, "two P_pre = 1 BB forfeited");
-        assertEq(b.balanceOf(treasury), 20, "the penalties are the treasury's");
+        assertEq(_seatView(0).bond, _tv().params.bond, "P_pre back");
+        assertEq(_seatView(1).bond, _tv().params.bond, "P_pre back");
+        assertEq(b.totalBurned(), 0, "nothing burned");
 
         // Both leave and withdraw everything to fresh addresses.
         uint256 paid;
@@ -565,13 +560,8 @@ contract TokenBankCoreTest is TableHarness {
             paid += free;
         }
         assertEq(b.totalLocked(), 0);
-        assertEq(paid + forfeited, deposited, "every chip is paid out or the treasury's");
-        assertEq(dollar.balanceOf(address(b)), forfeited * unit);
-        address payout = makeAddr("treasury payout");
-        vm.prank(treasury);
-        b.withdraw(payout, forfeited);
-        assertEq(dollar.balanceOf(payout), forfeited * unit, "the treasury withdraws the penalties");
-        assertEq(dollar.balanceOf(address(b)), 0, "nothing is burned: the bank ends empty");
+        assertEq(paid, deposited, "every chip goes back to the players");
+        assertEq(dollar.balanceOf(address(b)), 0, "the bank ends empty");
         assertEq(b.totalChips(), 0);
         vm.prank(seated[tid][0].owner);
         vm.expectRevert(IBank.InsufficientBalance.selector);

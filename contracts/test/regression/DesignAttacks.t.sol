@@ -68,7 +68,7 @@ contract DesignAttacksRegression is TableHarness {
 
     // ------------------------------------------------------------------ busted seat resurrection
 
-    /// A design that pays part of a voided hand's forfeited chips to an eliminated seat. Here a
+    /// A design that pays part of a voided hand's chips to an eliminated seat. Here a
     /// busted seat sits out, is never in the roster, and receives nothing from a failed,
     /// cancelled or voided hand of the others.
     function test_attack_bustedSeatDoesNotResurrect() public {

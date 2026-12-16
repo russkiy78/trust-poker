@@ -383,10 +383,10 @@ contract PostToEnterScenarios is TableHarness {
         _act(5, Action.Fold, 0);
         _act(1, Action.Check, 0);
         _assertState(HandState.Reveal);
-        uint256 forfeited = bank.totalForfeited();
+        uint256 burned = bank.totalBurned();
         _timeout();
         _assertState(HandState.Idle);
-        assertEq(bank.totalForfeited(), forfeited, "nothing forfeited");
+        assertEq(bank.totalBurned(), burned, "nothing burned");
         assertEq(_stack(4), before[4], "the poster's blind and dead blind returned");
         assertEq(_stack(1), before[1], "the big blind returned");
         assertEq(_stack(5), before[5] + 50, "the small blind returned, and half of the penalties");

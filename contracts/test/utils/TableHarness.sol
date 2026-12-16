@@ -54,7 +54,8 @@ import {LobbyRecords} from "./LobbyRecords.sol";
 ///
 ///         `_checkInvariants()` asserts protocol section 13 invariants 1 and 18 (no penalty pool in
 ///         `Idle`), 2, 3, 8 and 19 on the current state; invariants 4, 5, 6, 10 and 18 are checked
-///         on the `OffenderPenalized`, `PotAwarded`, `CardRevealed` and `PenaltiesShared` events
+///         on the `OffenderPenalized`, `PotAwarded`, `CardRevealed`, `PenaltiesShared` and
+///         `PenaltiesReturned` events
 ///         when logs are drained (after each settle, share submission and at the end), invariant 9
 ///         after the last key of every hand, and invariant 20 on the recovery obligations.
 abstract contract TableHarness is Test {
@@ -70,7 +71,7 @@ abstract contract TableHarness is Test {
 
     TrustPoker internal core;
     /// @notice The core's bank. A `TokenBank` suite (`tokenBank`) keeps this type: the harness
-    ///         calls only `balanceOf`, `totalLocked` and `totalForfeited`, which both banks share.
+    ///         calls only `balanceOf`, `totalLocked` and `totalBurned`, which both banks share.
     PlayChipsBank internal bank;
     /// @notice Set in a suite's constructor to run it on a `TokenBank` core (test/bank/TokenBank.t.sol).
     bool internal tokenBank;
@@ -89,9 +90,6 @@ abstract contract TableHarness is Test {
     uint256 internal claimed;
     mapping(uint256 tableId => mapping(uint8 seat => Player)) internal seated;
     address internal stranger = makeAddr("stranger");
-    /// @notice The bank's treasury: receives penalties nobody can receive and lost frozen amounts
-    ///         (protocol §10.4).
-    address internal treasury = makeAddr("treasury");
 
     /// @notice The deck chain of the current hand (and of a preparation): the last accepted deck
     ///         and the card id at each position (0 = unknown, accepting-shuffle decks).
@@ -149,9 +147,9 @@ abstract contract TableHarness is Test {
         if (tokenBank) {
             dollar = new TestDollar();
             predicted = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-            bank = PlayChipsBank(address(new TokenBank(predicted, treasury, address(dollar))));
+            bank = PlayChipsBank(address(new TokenBank(predicted, address(dollar))));
         } else {
-            bank = new PlayChipsBank(predicted, treasury);
+            bank = new PlayChipsBank(predicted);
         }
         core = new TrustPoker(address(bank), address(cardTable), sigmaAddr, shuffleAddr);
         assertEq(address(core), predicted, "core address prediction");
@@ -1426,10 +1424,9 @@ abstract contract TableHarness is Test {
     }
 
     /// @notice Invariant 1: Σ stack + Σ bond + Σ contributions + penalty pools + frozen amounts
-    ///         over all tables equals the bank's custody; the bank's free balances (the treasury's
-    ///         included: it holds the penalties nobody can receive and lost frozen amounts) plus
-    ///         custody equal all chips ever claimed (nothing minted, lost or burned). The treasury
-    ///         holds exactly what was forfeited.
+    ///         over all tables equals the bank's custody; the players' free balances plus custody
+    ///         plus the burned lost frozen amounts (protocol §10.4) equal all chips ever claimed:
+    ///         nothing minted, and no chip credited to anyone but a player.
     function _assertConservation() internal view {
         uint256 total;
         for (uint256 k; k < tableIds.length; ++k) {
@@ -1451,16 +1448,17 @@ abstract contract TableHarness is Test {
             free += bank.balanceOf(claimers[k]);
         }
         assertEq(
-            free + bank.balanceOf(treasury) + bank.totalLocked(),
+            free + bank.totalLocked() + bank.totalBurned(),
             claimed,
-            "inv 1: balances (treasury included) + custody == claimed"
+            "inv 1: balances + custody + burned == claimed"
         );
-        assertEq(bank.balanceOf(treasury), bank.totalForfeited(), "10.4: forfeits are in the treasury");
         if (tokenBank) {
+            TokenBank tb = TokenBank(address(bank));
+            assertEq(tb.totalChips(), free + bank.totalLocked(), "3.1: totalChips == balances + custody");
             assertEq(
                 dollar.balanceOf(address(bank)),
-                (free + bank.balanceOf(treasury) + bank.totalLocked()) * TokenBank(address(bank)).UNIT(),
-                "inv 1: the token balance backs every chip"
+                (free + bank.totalLocked() + bank.totalBurned()) * tb.UNIT(),
+                "inv 1: the token balance backs every chip; burned chips' tokens stay in the bank"
             );
         }
     }
@@ -1584,7 +1582,11 @@ abstract contract TableHarness is Test {
 
     /// @notice Drains recorded logs and checks invariants 4, 5 and 6 on them.
     function _drainLogs() internal view {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        _checkLogs(vm.getRecordedLogs());
+    }
+
+    /// @notice The checks of `_drainLogs` on logs a test drained itself.
+    function _checkLogs(Vm.Log[] memory logs) internal view {
         for (uint256 k; k < logs.length; ++k) {
             Vm.Log memory lg = logs[k];
             if (lg.emitter != address(core)) continue;
@@ -1592,6 +1594,7 @@ abstract contract TableHarness is Test {
             if (sig == ITrustPoker.OffenderPenalized.selector) _checkPenalty(lg);
             else if (sig == ITrustPoker.PotAwarded.selector) _checkAward(lg);
             else if (sig == ITrustPoker.PenaltiesShared.selector) _checkShare(lg);
+            else if (sig == ITrustPoker.PenaltiesReturned.selector) _checkReturn(lg);
             else if (sig == ITrustPoker.CardRevealed.selector) _checkReveal(lg);
             else if (sig == ITrustPoker.Frozen.selector) _checkFrozen(lg);
         }
@@ -1650,13 +1653,14 @@ abstract contract TableHarness is Test {
     }
 
     /// @notice Invariant 18: a penalty pool goes to exactly the participants not penalized in the
-    ///         hand (section 10.4); with none of them it is forfeited (`seats` empty).
+    ///         hand (section 10.4); with none of them it goes back to its payers (`_checkReturn`).
     function _checkShare(Vm.Log memory lg) private view {
         uint256 tableId = uint256(lg.topics[1]);
         HandView memory h = core.handView(tableId);
         if (uint64(uint256(lg.topics[2])) != h.handId) return;
         (uint128 amount, uint8[] memory seats) = abi.decode(lg.data, (uint128, uint8[]));
         assertGt(amount, 0, "inv 18: an empty pool shared");
+        assertGt(seats.length, 0, "inv 18: a pool shared among nobody");
         uint256 clean;
         for (uint256 i; i < h.n; ++i) {
             if (!h.players[i].penalized) ++clean;
@@ -1668,6 +1672,23 @@ abstract contract TableHarness is Test {
                 if (h.players[i].seat == seats[w] && !h.players[i].penalized) ok = true;
             }
             assertTrue(ok, "inv 18: a penalized or non-roster seat received a penalty share");
+        }
+    }
+
+    /// @notice Invariant 18: a pool goes back to its payers only when every participant was
+    ///         penalized in the hand, and then to each of them (section 10.4).
+    function _checkReturn(Vm.Log memory lg) private view {
+        uint256 tableId = uint256(lg.topics[1]);
+        HandView memory h = core.handView(tableId);
+        if (uint64(uint256(lg.topics[2])) != h.handId) return;
+        (uint128 amount, uint8[] memory seats) = abi.decode(lg.data, (uint128, uint8[]));
+        assertGt(amount, 0, "inv 18: an empty pool returned");
+        assertEq(seats.length, h.n, "inv 18: a pool returned while a participant was not penalized");
+        for (uint256 i; i < h.n; ++i) {
+            assertTrue(
+                h.players[i].penalized, "inv 18: a pool returned while a participant was not penalized"
+            );
+            assertEq(seats[i], h.players[i].seat, "inv 18: returned to the payers in seat order");
         }
     }
 

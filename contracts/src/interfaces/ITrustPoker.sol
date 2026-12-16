@@ -181,7 +181,8 @@ interface ITrustPoker {
     event Mucked(uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, bool forced);
 
     /// @dev `penalty` goes into the hand's penalty pool (`HandView.penaltyPool`), shared at the end
-    ///      of the hand (`PenaltiesShared`, §10.4).
+    ///      of the hand (`PenaltiesShared`), or returned to its payers if nobody can receive it
+    ///      (`PenaltiesReturned`, §10.4).
     event OffenderPenalized(
         uint256 indexed tableId,
         uint64 indexed handId,
@@ -197,8 +198,12 @@ interface ITrustPoker {
     /// @dev End of a hand with a non-empty penalty pool (§10.4), emitted before `HandEnded`: `amount`
     ///      is shared equally among `seats` (the participants not penalized in the hand), odd chips
     ///      one each to the first `amount % seats.length` of them; `seats` are in clockwise order
-    ///      from the first seat after the button. Empty `seats`: forfeited to the treasury.
+    ///      from the first seat after the button.
     event PenaltiesShared(uint256 indexed tableId, uint64 indexed handId, uint128 amount, uint8[] seats);
+    /// @dev End of a hand in which every participant was penalized (§10.4), before `HandEnded`:
+    ///      nobody can receive the pool `amount`, so each of `seats` (in seat order) got back what
+    ///      it paid (its `OffenderPenalized.penalty`), to its bond and stack as taken.
+    event PenaltiesReturned(uint256 indexed tableId, uint64 indexed handId, uint128 amount, uint8[] seats);
     /// @dev A failing contender's frozen amount (§8.12): `fromBond` and `fromStack` were taken from its
     ///      bond and stack and are held apart from the penalty pool until the end of the hand.
     ///      `withheld`: the deck indices of the community cards it owed shares for.
@@ -210,11 +215,11 @@ interface ITrustPoker {
         uint128 fromStack,
         uint32 withheld
     );
-    /// @dev End of a hand with a frozen amount (§8.12), before `HandEnded`: `forfeited` = a new deck
-    ///      replaced one of its withheld cards and `amount` went to the treasury; otherwise it was
-    ///      returned to the seat's bond and stack as taken.
+    /// @dev End of a hand with a frozen amount (§8.12), before `HandEnded`: `burned` = a new deck
+    ///      replaced one of its withheld cards and `amount` was burned (`IBank.burn`, no address
+    ///      receives it); otherwise it was returned to the seat's bond and stack as taken.
     event FrozenSettled(
-        uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, uint128 amount, bool forfeited
+        uint256 indexed tableId, uint64 indexed handId, uint8 indexed seat, uint128 amount, bool burned
     );
     event HandEnded(uint256 indexed tableId, uint64 indexed handId, HandOutcome outcome);
 

@@ -10,11 +10,6 @@ export const tokenBankAbi = [
         "internalType": "address"
       },
       {
-        "name": "treasury_",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "token_",
         "type": "address",
         "internalType": "address"
@@ -53,6 +48,19 @@ export const tokenBankAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "burn",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -115,19 +123,6 @@ export const tokenBankAbi = [
   },
   {
     "type": "function",
-    "name": "forfeit",
-    "inputs": [
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "lock",
     "inputs": [
       {
@@ -164,19 +159,6 @@ export const tokenBankAbi = [
   },
   {
     "type": "function",
-    "name": "sweep",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "token",
     "inputs": [],
     "outputs": [
@@ -190,7 +172,7 @@ export const tokenBankAbi = [
   },
   {
     "type": "function",
-    "name": "totalChips",
+    "name": "totalBurned",
     "inputs": [],
     "outputs": [
       {
@@ -203,7 +185,7 @@ export const tokenBankAbi = [
   },
   {
     "type": "function",
-    "name": "totalForfeited",
+    "name": "totalChips",
     "inputs": [],
     "outputs": [
       {
@@ -229,19 +211,6 @@ export const tokenBankAbi = [
   },
   {
     "type": "function",
-    "name": "treasury",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "withdraw",
     "inputs": [
       {
@@ -260,14 +229,8 @@ export const tokenBankAbi = [
   },
   {
     "type": "event",
-    "name": "Deposited",
+    "name": "Burned",
     "inputs": [
-      {
-        "name": "player",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
       {
         "name": "amount",
         "type": "uint256",
@@ -279,8 +242,14 @@ export const tokenBankAbi = [
   },
   {
     "type": "event",
-    "name": "Forfeited",
+    "name": "Deposited",
     "inputs": [
+      {
+        "name": "player",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
       {
         "name": "amount",
         "type": "uint256",
@@ -319,19 +288,6 @@ export const tokenBankAbi = [
         "indexed": true,
         "internalType": "address"
       },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "Swept",
-    "inputs": [
       {
         "name": "amount",
         "type": "uint256",
@@ -404,11 +360,6 @@ export const tokenBankAbi = [
   {
     "type": "error",
     "name": "ZeroRecipient",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "ZeroTreasury",
     "inputs": []
   }
 ] as const;

@@ -7,7 +7,7 @@
 //        --network-id plasma-testnet --network "Plasma Testnet" --rpc-url <url> --explorer <url> \
 //        --gas-symbol XPL --gas-decimals 18 --commit <sha> --dirty false --tool "<forge --version>"
 //
-// The record keeps the keys of deployments/local.json (core, bank, treasury, token,
+// The record keeps the keys of deployments/local.json (core, bank, token,
 // cardTable, tableChat, verifiers {sigma, shuffle}, chainId, deployer, startBlock, tableId, eip712*)
 // so clients read both the same way, and adds the libraries, every transaction (hash,
 // block, gas, price), totals and the source commit. Addresses come from the
@@ -96,7 +96,6 @@ function main() {
     startBlock: null,
     core: null,
     bank: null,
-    treasury: null,
     token: null,
     cardTable: null,
     tableChat: null,
@@ -160,12 +159,9 @@ function main() {
       if (section) record[section][key] = addr;
       else record[key] = addr;
       if (name === 'TokenBank') {
-        // Constructor arguments (core, treasury, token): the treasury receives penalties
-        // (protocol §10.4); the token is the network's dollar (§3.1).
-        const [, t, tok] = tx.arguments ?? [];
-        if (!/^0x[0-9a-fA-F]{40}$/.test(t ?? '')) fail('TokenBank: no treasury among the constructor arguments');
+        // Constructor arguments (core, token): the token is the network's dollar (§3.1).
+        const [, tok] = tx.arguments ?? [];
         if (!/^0x[0-9a-fA-F]{40}$/.test(tok ?? '')) fail('TokenBank: no token among the constructor arguments');
-        record.treasury = checksum(t);
         record.token = checksum(tok);
       }
     } else if (LIBRARIES.has(name)) {

@@ -59,7 +59,7 @@ contract ReviewFindingsRegression is TableHarness {
         vm.prank(alice);
         core.leaveTable(tid);
         assertEq(bank.balanceOf(alice) - before, 510 + 100, "alice gets her stack and bond, nothing more");
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _checkInvariants();
     }
 

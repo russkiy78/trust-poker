@@ -229,8 +229,8 @@ export interface HandPlayerView {
   cover: number;
   /** PROTOCOL §8.12: the amount frozen in this hand (from bond and stack); 0 if none. */
   frozen: bigint;
-  /** A new deck replaced a card the seat withheld: `frozen` goes to the treasury at the end of the hand. */
-  frozenForfeit: boolean;
+  /** A new deck replaced a card the seat withheld: `frozen` is burned at the end of the hand. */
+  frozenBurned: boolean;
 }
 
 /** `HandView.tier` (PROTOCOL §6, §6.8, §6.11). */
@@ -271,7 +271,8 @@ export interface HandView {
   pot: bigint;
   /**
    * PROTOCOL §10.4: penalties charged in this hand, shared at its end among the participants that
-   * were not penalized (event `PenaltiesShared`); 0 in `Idle`.
+   * were not penalized (event `PenaltiesShared`), or returned to their payers if every participant
+   * was penalized (event `PenaltiesReturned`); 0 in `Idle`.
    */
   penaltyPool: bigint;
   /** Card ids 1..52, 0 = not revealed. */

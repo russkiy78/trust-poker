@@ -6,8 +6,8 @@ import {IBank} from "./interfaces/IBank.sol";
 /// @title Play-chip bank for free play (docs/PROTOCOL.md section 3, docs/ARCHITECTURE.md section 6).
 /// @notice Chips have no value. Anyone may `claim` a fixed amount at any time. Bound to one
 ///         core contract, set at deployment (the deploy script predicts the core address and
-///         the core checks `core()` in its constructor). Forfeited chips go to the `treasury`,
-///         also set at deployment. No owner, no setters.
+///         the core checks `core()` in its constructor). Burned chips go to no address.
+///         No owner, no setters.
 contract PlayChipsBank is IBank {
     /// @notice Chips credited by every `claim`.
     uint256 public constant CLAIM_AMOUNT = 1_000_000;
@@ -15,20 +15,16 @@ contract PlayChipsBank is IBank {
     event Claimed(address indexed player, uint256 amount);
 
     address public immutable override core;
-    address public immutable override treasury;
 
     mapping(address player => uint256) public override balanceOf;
     uint256 public override totalLocked;
-    uint256 public override totalForfeited;
+    uint256 public override totalBurned;
 
     error ZeroCore();
-    error ZeroTreasury();
 
-    constructor(address core_, address treasury_) {
+    constructor(address core_) {
         if (core_ == address(0)) revert ZeroCore();
-        if (treasury_ == address(0)) revert ZeroTreasury();
         core = core_;
-        treasury = treasury_;
     }
 
     modifier onlyCore() {
@@ -56,11 +52,10 @@ contract PlayChipsBank is IBank {
         emit Released(player, amount);
     }
 
-    function forfeit(uint256 amount) external onlyCore {
+    function burn(uint256 amount) external onlyCore {
         totalLocked -= amount;
-        balanceOf[treasury] += amount;
-        totalForfeited += amount;
-        emit Forfeited(amount);
+        totalBurned += amount;
+        emit Burned(amount);
     }
 
     /// @notice Play chips have no off-chain value: withdrawing only debits the free balance.

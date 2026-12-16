@@ -145,7 +145,7 @@ library HandLib {
         h.offenderMask = 0;
         h.struckMask = 0;
         h.frozenMask = 0;
-        h.forfeitMask = 0;
+        h.burnMask = 0;
         h.toActMask = 0;
         h.holders = everyone;
         // Section 6.1: a resilient table escrows the keys of a hand of three or more.

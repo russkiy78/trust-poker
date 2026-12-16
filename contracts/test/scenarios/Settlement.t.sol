@@ -87,7 +87,7 @@ contract SettlementScenarios is TableHarness {
         _headsUp(0, 100, 1, 1000);
         _cancelWithOffender(1);
         assertEq(_stack(0), 110, "bob's P_pre goes to alice, the only other participant");
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _dealHand(_deal2("AsAd", "KcKh", "2c7d9hJs3d"));
         assertEq(_hv().pot, 15, "blinds only");
         assertEq(_hv().penaltyPool, 0, "the pool ended with its hand");
@@ -99,7 +99,7 @@ contract SettlementScenarios is TableHarness {
         // Level 110: 220 to alice. Level 300: bob's 190 returned. No penalty in any pot.
         assertEq(_stack(0), 220);
         assertEq(_stack(1), 1000 - 300 + 190);
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 

@@ -55,7 +55,6 @@ contract InvariantsTest is Test {
     PlayChipsBank internal bank;
     Handler internal handler;
     uint256 internal tid;
-    address internal treasury = makeAddr("treasury");
 
     function setUp() public {
         // Accepting verifiers: the fuzzer's decks carry any plaintext (also a non-card point); the
@@ -64,7 +63,7 @@ contract InvariantsTest is Test {
         address shf = address(new AcceptAllShuffle());
         CardTable cardTable = new CardTable();
         address predicted = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        bank = new PlayChipsBank(predicted, treasury);
+        bank = new PlayChipsBank(predicted);
         core = new TrustPoker(address(bank), address(cardTable), sig, shf);
         TableParams memory p;
         p.maxSeats = 9;
@@ -122,8 +121,8 @@ contract InvariantsTest is Test {
         targetContract(address(handler));
     }
 
-    /// Inv. 1: every chip at the table is in the bank's custody; nothing is minted or burned
-    /// (forfeited chips are in the treasury's free balance).
+    /// Inv. 1: every chip at the table is in the bank's custody; nothing is minted, and only
+    /// lost frozen amounts are burned (§10.4): no chip is credited to anyone but a player.
     function invariant_chipConservation() public view {
         TableView memory t = core.tableView(tid);
         HandView memory h = core.handView(tid);
@@ -142,11 +141,10 @@ contract InvariantsTest is Test {
             free += bank.balanceOf(handler.owners(i)) + bank.balanceOf(handler.sessions(i));
         }
         assertEq(
-            free + bank.balanceOf(treasury) + bank.totalLocked(),
+            free + bank.totalLocked() + bank.totalBurned(),
             handler.claimedTotal(),
-            "inv 1: balances (treasury included) + custody == claimed"
+            "inv 1: balances + custody + burned == claimed"
         );
-        assertEq(bank.balanceOf(treasury), bank.totalForfeited(), "10.4: forfeits are in the treasury");
     }
 
     /// Inv. 2: from any reachable state, `timeout()` and `settle()` alone reach `Idle`.
@@ -316,9 +314,9 @@ contract InvariantsTest is Test {
         emit log_named_uint("prepared hands adopted", handler.adoptions());
         emit log_named_uint("players dealt in by posting", handler.posters());
         emit log_named_uint("penalty pools shared", handler.penaltyShares());
-        emit log_named_uint("penalty pools forfeited", handler.penaltyForfeits());
+        emit log_named_uint("penalty pools returned", handler.penaltyReturns());
         emit log_named_uint("amounts frozen", handler.freezes());
-        emit log_named_uint("frozen amounts forfeited", handler.frozenForfeits());
+        emit log_named_uint("frozen amounts burned", handler.frozenBurns());
     }
 }
 
@@ -331,7 +329,7 @@ contract InvariantsStrictTest is InvariantsTest {
 }
 
 /// @notice The same invariants on a resilient table with dynamic penalties (protocol §4.1, §8.12):
-///         tiers by cover, frozen amounts returned or forfeited.
+///         tiers by cover, frozen amounts returned or burned.
 contract InvariantsDynamicTest is InvariantsTest {
     function _dynamicPenalty() internal pure override returns (uint8) {
         return 100;

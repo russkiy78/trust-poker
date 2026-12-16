@@ -81,7 +81,6 @@ contract CheckDeployment is DeployBase {
     struct Record {
         address core;
         address bank;
-        address treasury;
         address token;
         address cardTable;
         address tableChat;
@@ -114,7 +113,6 @@ contract CheckDeployment is DeployBase {
     function _load() internal {
         rec.core = json.readAddress(".core");
         rec.bank = json.readAddress(".bank");
-        rec.treasury = json.readAddress(".treasury");
         rec.token = json.readAddress(".token");
         rec.cardTable = json.readAddress(".cardTable");
         rec.tableChat = json.readAddress(".tableChat");
@@ -159,8 +157,6 @@ contract CheckDeployment is DeployBase {
             decimals >= 2 && bank.UNIT() == 10 ** (uint256(decimals) - 2),
             "bank: one chip is not 0.01 of the token"
         );
-        _require(rec.treasury != address(0), "record: zero treasury");
-        _require(bank.treasury() == rec.treasury, "bank.treasury() != treasury");
         _require(core.bank() == rec.bank, "core.bank() != bank");
         _require(core.cardTable() == rec.cardTable, "core.cardTable() != cardTable");
         _require(core.sigmaVerifier() == rec.sigma, "core.sigmaVerifier() != record");

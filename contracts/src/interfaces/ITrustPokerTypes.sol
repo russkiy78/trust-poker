@@ -288,9 +288,9 @@ struct HandPlayerView {
     ///      contenders (§6.11): the contender's cover `min(4, ⌊4·(bond + stack)/L⌋)`; 0 otherwise.
     uint8 cover;
     /// @dev Frozen amount of the hand (§8.12), and whether a new deck replaced one of its withheld
-    ///      cards (forfeited to the treasury at the end of the hand; otherwise returned).
+    ///      cards (burned at the end of the hand; otherwise returned).
     uint128 frozen;
-    bool frozenForfeit;
+    bool frozenBurned;
 }
 
 /// @notice Public view of the current hand.

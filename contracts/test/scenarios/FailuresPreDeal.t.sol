@@ -34,7 +34,7 @@ contract FailuresPreDealScenarios is TableHarness {
         assertEq(k.strikes, 0);
         assertEq(uint8(o.status), uint8(SeatStatus.SittingOut), "offender sits out");
         assertEq(uint8(k.status), uint8(SeatStatus.Ready));
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         assertEq(_hv().penaltyPool, 0, "the pool is empty in Idle");
         assertFalse(_tv().hasHistory, "position history unchanged");
     }
@@ -245,7 +245,7 @@ contract FailuresPreDealScenarios is TableHarness {
         assertEq(s.bond, 0, "the bond pays the whole penalty");
         assertEq(s.stack, 500, "the stack is untouched");
         assertEq(_seatView(1).stack, 510, "bob's share");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 
@@ -273,7 +273,7 @@ contract FailuresPreDealScenarios is TableHarness {
         // top-ups of 10 were locked in between.
         assertEq(bank.balanceOf(alice), free - 10 - 10 + 500 + 90);
         assertEq(_seatView(1).stack, 530, "bob received the three penalties");
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _checkInvariants();
     }
 

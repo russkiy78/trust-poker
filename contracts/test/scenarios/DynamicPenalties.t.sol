@@ -3,7 +3,9 @@ pragma solidity ^0.8.39;
 
 import {TableHarness} from "../utils/TableHarness.sol";
 import {TestG1} from "../utils/TestG1.sol";
+import {Vm} from "forge-std/Test.sol";
 import {ITrustPoker} from "../../src/interfaces/ITrustPoker.sol";
+import {IBank} from "../../src/interfaces/IBank.sol";
 import {
     Point,
     HandState,
@@ -424,7 +426,7 @@ contract DynamicPenaltyScenarios is TableHarness {
         HandView memory h = _hv();
         assertEq(h.recoveredSeat, d, "recovered");
         assertEq(h.players[d].frozen, 350, "L - P_mid");
-        assertFalse(h.players[d].frozenForfeit);
+        assertFalse(h.players[d].frozenBurned);
         assertEq(_seatView(d).bond, 0, "P_mid, then 200 from the bond");
         assertEq(_seatView(d).stack, 250, "the other 150 from the stack");
         assertEq(h.penaltyPool, P_MID, "the frozen amount is no part of the pool");
@@ -438,7 +440,7 @@ contract DynamicPenaltyScenarios is TableHarness {
         _settle();
         assertEq(_seatView(d).bond, 200, "returned to the bond as taken");
         assertEq(_seatView(d).stack, 400, "and to the stack");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         uint256 others;
         for (uint8 s; s < 4; ++s) {
             if (s != d) others += _stack(s);
@@ -448,9 +450,9 @@ contract DynamicPenaltyScenarios is TableHarness {
     }
 
     /// M6 (R, 5): a folded seat recovered on the flop; on the turn the designated contender misses
-    ///     its tier: no recovery, a new deck; at the end of the hand its frozen amount is forfeited
-    ///     to the treasury; with its bond short it sits out.
-    function test_M6_secondFailureForfeits() public {
+    ///     its tier: no recovery, a new deck; at the end of the hand its frozen amount is burned
+    ///     (`totalBurned` grows by it, no balance does); with its bond short it sits out.
+    function test_M6_secondFailureBurns() public {
         _table("p", 100, _even(5, 500));
         _dealHand(_deal(5));
         _act(3, Action.RaiseTo, 100);
@@ -473,10 +475,30 @@ contract DynamicPenaltyScenarios is TableHarness {
         _assertState(HandState.Redeal);
         HandView memory h = _hv();
         assertEq(h.players[d].frozen, 350);
-        assertTrue(h.players[d].frozenForfeit, "the new deck replaces the turn");
-        uint256 before = bank.totalForfeited();
-        _finish();
-        assertEq(bank.totalForfeited() - before, 350, "forfeited to the treasury");
+        assertTrue(h.players[d].frozenBurned, "the new deck replaces the turn");
+        uint256 before = bank.totalBurned();
+        _untilSettle();
+        core.settle(tid);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        _checkLogs(logs);
+        // The burn is the bank's only call of the settlement and comes after every state change,
+        // `Idle` included; it credits no balance.
+        uint256 idleAt = type(uint256).max;
+        uint256 burnAt = type(uint256).max;
+        for (uint256 k; k < logs.length; ++k) {
+            bytes32 sig = logs[k].topics[0];
+            if (logs[k].emitter == address(core) && sig == ITrustPoker.StateChanged.selector) {
+                (HandState s,,) = abi.decode(logs[k].data, (HandState, Street, uint64));
+                if (s == HandState.Idle) idleAt = k;
+            } else if (logs[k].emitter == address(bank)) {
+                assertEq(sig, IBank.Burned.selector, "the bank only burns");
+                assertEq(abi.decode(logs[k].data, (uint256)), 350);
+                burnAt = k;
+            }
+        }
+        assertLt(idleAt, burnAt, "the burn follows Idle");
+        assertTrue(burnAt != type(uint256).max, "burned");
+        assertEq(bank.totalBurned() - before, 350, "burned");
         assertEq(_seatView(d).bond, 0);
         assertEq(uint8(_seatView(d).status), uint8(SeatStatus.SittingOut), "bond short: sits out");
         _checkInvariants();
@@ -484,10 +506,10 @@ contract DynamicPenaltyScenarios is TableHarness {
 
     /// M7 (R, 5): one player folded; the designated contender misses its tier on the flop; during
     ///     the recovery the folded helper misses its recovery shares: a new deck replaces the flop,
-    ///     the designated contender's frozen amount is forfeited, the folded helper pays `P_mid`
+    ///     the designated contender's frozen amount is burned, the folded helper pays `P_mid`
     ///     only. Another hand: a contender misses its recovery shares instead: it has its own
-    ///     amount frozen and forfeited as well.
-    function test_M7_brokenRecoveryForfeits() public {
+    ///     amount frozen and burned as well.
+    function test_M7_brokenRecoveryBurns() public {
         _m7Hand("p", true);
         _m7Hand("q", false);
     }
@@ -504,7 +526,7 @@ contract DynamicPenaltyScenarios is TableHarness {
         _fulfilAllBut(d);
         _timeout(); // recovered, 350 frozen
         assertEq(_frozen(d), 350);
-        uint256 before = bank.totalForfeited();
+        uint256 before = bank.totalBurned();
         uint8 x;
         if (foldedFails) {
             x = 4;
@@ -519,18 +541,18 @@ contract DynamicPenaltyScenarios is TableHarness {
             _fulfilAllBut(x);
             _timeout(); // a contender misses its recovery shares
             assertEq(_frozen(x), 350, "three contenders, the failing one counted");
-            assertTrue(_hv().players[x].frozenForfeit);
+            assertTrue(_hv().players[x].frozenBurned);
         }
         _assertState(HandState.Redeal);
-        assertTrue(_hv().players[d].frozenForfeit, "the new deck replaces the flop");
+        assertTrue(_hv().players[d].frozenBurned, "the new deck replaces the flop");
         _finish();
-        assertEq(bank.totalForfeited() - before, foldedFails ? 350 : 700, "forfeited");
+        assertEq(bank.totalBurned() - before, foldedFails ? 350 : 700, "burned");
         _checkInvariants();
     }
 
     /// M8 (R, 5): the designated contender misses its tier on the flop and is recovered, the flop
     ///     opens; on the turn another contender fails: a new deck for turn and river; the flop's
-    ///     frozen amount is returned; the turn's offender has its own amount frozen and forfeited.
+    ///     frozen amount is returned; the turn's offender has its own amount frozen and burned.
     function test_M8_revealedWithheldCardsReturn() public {
         _table("p", 100, _even(5, 500));
         _dealHand(_deal(5));
@@ -547,12 +569,12 @@ contract DynamicPenaltyScenarios is TableHarness {
         _timeout();
         _assertState(HandState.Redeal);
         HandView memory h = _hv();
-        assertFalse(h.players[d].frozenForfeit, "the flop was revealed");
-        assertTrue(h.players[d2].frozenForfeit, "the turn is replaced");
+        assertFalse(h.players[d].frozenBurned, "the flop was revealed");
+        assertTrue(h.players[d2].frozenBurned, "the turn is replaced");
         assertEq(h.players[d2].frozen, 450);
-        uint256 before = bank.totalForfeited();
+        uint256 before = bank.totalBurned();
         _finish();
-        assertEq(bank.totalForfeited() - before, 450, "the turn's amount only");
+        assertEq(bank.totalBurned() - before, 450, "the turn's amount only");
         assertEq(_seatView(d).bond, 200, "returned");
         assertEq(_seatView(d).stack, 400);
         _checkInvariants();
@@ -602,7 +624,7 @@ contract DynamicPenaltyScenarios is TableHarness {
     }
 
     /// M11 (R, 4): a frozen amount, then a protocol fault in the same reveal: returned. A frozen
-    ///      amount forfeited by a new deck, then a protocol fault in it: stays forfeited.
+    ///      amount lost by a new deck, then a protocol fault in it: still burned.
     function test_M11_protocolFaultAfterFreeze() public {
         _useAcceptingShuffle();
         _table("p", 100, _even(4, 500));
@@ -621,10 +643,10 @@ contract DynamicPenaltyScenarios is TableHarness {
         _fulfilAllBut(d);
         _timeout();
         assertEq(_frozen(d), 350);
-        uint256 before = bank.totalForfeited();
+        uint256 before = bank.totalBurned();
         _fulfilAll(); // the recovered flop opens: 53·G is no card
         _assertState(HandState.Idle);
-        assertEq(bank.totalForfeited(), before, "returned, nothing forfeited");
+        assertEq(bank.totalBurned(), before, "returned, nothing burned");
         assertEq(_seatView(d).bond, 200);
         assertEq(_seatView(d).stack, 500, "the contribution back, the frozen amount back");
         _checkInvariants();
@@ -642,17 +664,17 @@ contract DynamicPenaltyScenarios is TableHarness {
         _fulfil(u[0]);
         _timeout(); // two contenders of the first tier fail: a new deck
         _assertState(HandState.Redeal);
-        assertTrue(_hv().players[u[1]].frozenForfeit && _hv().players[u[2]].frozenForfeit);
+        assertTrue(_hv().players[u[1]].frozenBurned && _hv().players[u[2]].frozenBurned);
         Point[] memory tops = new Point[](9);
         for (uint256 k; k < 9; ++k) {
             tops[k] = TestG1.mulG(k == 0 ? 53 : 30 + k);
         }
         _redealRigged(tops);
-        before = bank.totalForfeited();
+        before = bank.totalBurned();
         _exclude();
         _fulfilAll(); // the new flop: 53·G is no card
         _assertState(HandState.Idle);
-        assertEq(bank.totalForfeited() - before, 700, "both amounts stay forfeited");
+        assertEq(bank.totalBurned() - before, 700, "both amounts still burned");
         _checkInvariants();
     }
 
@@ -737,7 +759,7 @@ contract DynamicPenaltyScenarios is TableHarness {
         _finish();
         assertEq(_seatView(d).bond, 200, "returned");
         assertEq(_seatView(d).stack, 400);
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 
@@ -773,9 +795,9 @@ contract DynamicPenaltyScenarios is TableHarness {
     /// M17 (R, 5): one player folded. The designated contender and a contender of the tier before
     ///      it wait until the others of that tier have delivered; that contender misses its shares;
     ///      the folded helper then misses its recovery shares: a new deck replaces the flop; the
-    ///      contender's frozen amount is forfeited; the folded helper pays `P_mid` only; the
+    ///      contender's frozen amount is burned; the folded helper pays `P_mid` only; the
     ///      designated contender, which missed nothing, pays nothing.
-    function test_M17_waitingPartnerForfeits() public {
+    function test_M17_waitingPartnerBurns() public {
         _table("p", 100, _even(5, 500));
         _dealHand(_deal(5));
         _act(3, Action.RaiseTo, 100);
@@ -789,13 +811,13 @@ contract DynamicPenaltyScenarios is TableHarness {
         _fulfil(u[2]);
         _timeout(); // u[0] waited and fails
         assertEq(_frozen(u[0]), 350);
-        uint256 before = bank.totalForfeited();
+        uint256 before = bank.totalBurned();
         _timeout(); // the folded helper misses its recovery shares in phase A
         _assertState(HandState.Redeal);
-        assertTrue(_hv().players[u[0]].frozenForfeit);
+        assertTrue(_hv().players[u[0]].frozenBurned);
         assertEq(_frozen(4), 0);
         _finish();
-        assertEq(bank.totalForfeited() - before, 350);
+        assertEq(bank.totalBurned() - before, 350);
         assertEq(_seatView(4).bond, BOND - P_MID, "the folded helper: P_mid only");
         assertEq(_seatView(d).bond, BOND, "the designated contender pays nothing");
         assertEq(_seatView(d).strikes, 0);
@@ -803,7 +825,7 @@ contract DynamicPenaltyScenarios is TableHarness {
     }
 
     /// M18 (R, 4): two contenders of one tier miss the same flop reveal. With four contenders: no
-    ///      recovery, a new deck among the two left, both amounts forfeited. With three: one player
+    ///      recovery, a new deck among the two left, both amounts burned. With three: one player
     ///      left, `Settle`, both amounts returned.
     function test_M18_twoFailAtOnce() public {
         _table("p", 100, _even(4, 500));
@@ -816,10 +838,10 @@ contract DynamicPenaltyScenarios is TableHarness {
         _assertState(HandState.Redeal);
         assertEq(_frozen(u[1]), 350);
         assertEq(_frozen(u[2]), 350);
-        assertTrue(_hv().players[u[1]].frozenForfeit && _hv().players[u[2]].frozenForfeit);
-        uint256 before = bank.totalForfeited();
+        assertTrue(_hv().players[u[1]].frozenBurned && _hv().players[u[2]].frozenBurned);
+        uint256 before = bank.totalBurned();
         _finish();
-        assertEq(bank.totalForfeited() - before, 700, "both forfeited");
+        assertEq(bank.totalBurned() - before, 700, "both burned");
         _checkInvariants();
 
         _table("q", 100, _even(3, 500));
@@ -834,9 +856,9 @@ contract DynamicPenaltyScenarios is TableHarness {
             assertEq(_seatView(u[k]).bond, 0);
             assertEq(_seatView(u[k]).stack, 350);
         }
-        before = bank.totalForfeited();
+        before = bank.totalBurned();
         _settle();
-        assertEq(bank.totalForfeited(), before, "both returned");
+        assertEq(bank.totalBurned(), before, "both returned");
         for (uint256 k; k < 2; ++k) {
             assertEq(_seatView(u[k]).bond, 200);
             assertEq(_seatView(u[k]).stack, 400);

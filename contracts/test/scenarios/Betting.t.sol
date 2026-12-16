@@ -236,7 +236,7 @@ contract BettingScenarios is TableHarness {
         _settle();
         assertEq(uint8(_seatView(0).status), uint8(SeatStatus.SittingOut));
         assertEq(_stack(0), 495);
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 

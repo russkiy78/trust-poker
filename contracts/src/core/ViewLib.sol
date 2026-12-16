@@ -137,7 +137,7 @@ library ViewLib {
             if (l != 0 && h.foldedMask & b == 0) pv.cover = HandOps.cover(t, i, l);
             if (live && h.frozenMask & b != 0) {
                 pv.frozen = h.frozenBond[i] + h.frozenStack[i];
-                pv.frozenForfeit = h.forfeitMask & b != 0;
+                pv.frozenBurned = h.burnMask & b != 0;
             }
         }
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -171,7 +171,7 @@ library ViewLib {
             tier: 0,
             cover: 0,
             frozen: 0,
-            frozenForfeit: false
+            frozenBurned: false
         });
     }
 

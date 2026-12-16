@@ -126,7 +126,7 @@ contract Review2FindingsRegression is TableHarness {
         assertEq(_stack(1), 25, "X gets only half of H's P_mid");
         assertEq(_seatView(0).bond, 50, "H pays P_mid");
         assertEq(_seatView(0).strikes, 1);
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _checkInvariants();
     }
 
@@ -305,7 +305,7 @@ contract Review2FindingsRegression is TableHarness {
         _submitKey(_rosterIndexOf(0));
         _timeout(); // bob misses KeyGen: P_pre = 10 to alice at the end of the hand, bob sits out
         assertEq(_stack(0), 510, "alice was in the hand: her share");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _join(_player("aliceSybil"), 2, 500);
         _dealHand(_deal2("AsKd", "QhQc", "2c7d9hJs3d"));
         assertEq(_hv().pot, 15, "blinds only");
@@ -336,11 +336,10 @@ contract ProbeBank is IBank {
     address public immutable override core;
     uint256 public probedTable;
     HandState[] public statesAtRelease;
-    HandState[] public statesAtForfeit;
+    HandState[] public statesAtBurn;
     mapping(address => uint256) public override balanceOf;
     uint256 public override totalLocked;
-    uint256 public override totalForfeited;
-    address public constant override treasury = address(0x7EA5);
+    uint256 public override totalBurned;
 
     constructor(address core_) {
         core = core_;
@@ -365,11 +364,10 @@ contract ProbeBank is IBank {
         balanceOf[player] += amount;
     }
 
-    function forfeit(uint256 amount) external {
-        statesAtForfeit.push(ITrustPoker(core).handView(probedTable).state);
+    function burn(uint256 amount) external {
+        statesAtBurn.push(ITrustPoker(core).handView(probedTable).state);
         totalLocked -= amount;
-        balanceOf[treasury] += amount;
-        totalForfeited += amount;
+        totalBurned += amount;
     }
 
     function withdraw(address, uint256) external {}
@@ -378,8 +376,8 @@ contract ProbeBank is IBank {
         return statesAtRelease.length;
     }
 
-    function forfeits() external view returns (uint256) {
-        return statesAtForfeit.length;
+    function burns() external view returns (uint256) {
+        return statesAtBurn.length;
     }
 }
 
@@ -418,14 +416,13 @@ contract Review2EndOfHandOrder is Test {
         vm.prank(bob);
         core.leaveTable(tid); // in a hand: deferred to its end
         vm.warp(block.timestamp + 61);
-        // Both miss KeyGen: cancel; both pay P_pre and nobody is left to share it with, so it is
-        // forfeited (section 10.4); bob's deferred leave is released.
+        // Both miss KeyGen: cancel; both pay P_pre and nobody is left to share it with, so each
+        // gets its own back (section 10.4) before bob's deferred leave is released.
         core.timeout(tid);
         assertEq(bank.releases(), 1, "bob's stack and bond released");
-        assertEq(bank.balanceOf(bob), 1_000_000 - 600 + 590, "stack 500 and bond 100 - P_pre");
-        assertEq(bank.forfeits(), 1, "the penalties forfeited");
-        assertEq(bank.totalForfeited(), 20, "two P_pre, nobody to share them with");
+        assertEq(bank.balanceOf(bob), 1_000_000, "stack 500 and bond 100, P_pre returned");
+        assertEq(bank.burns(), 0, "nothing burned");
+        assertEq(bank.totalBurned(), 0);
         assertEq(uint8(bank.statesAtRelease(0)), uint8(HandState.Idle), "release after Idle");
-        assertEq(uint8(bank.statesAtForfeit(0)), uint8(HandState.Idle), "forfeit after Idle");
     }
 }

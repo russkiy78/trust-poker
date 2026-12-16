@@ -334,10 +334,9 @@ contract Handler is Test {
         for (uint256 k; k < 9; ++k) {
             if (t.seats[k].owner != address(0)) ++seatedCount;
         }
-        // Stack and bond go to the owner; leaving forfeits nothing (penalties are forfeited when
-        // charged, protocol section 10.4).
+        // Stack and bond go to the owner; leaving burns nothing (protocol section 10.4).
         uint256 expected = uint256(sv.stack) + sv.bond;
-        uint256 forfeitedBefore = bank.totalForfeited();
+        uint256 burnedBefore = bank.totalBurned();
         bool inHand = _inHand(seat);
         _checkDeadlineUnchanged(true);
         vm.prank(_manager(seat, byOperator));
@@ -349,7 +348,7 @@ contract Handler is Test {
         if (!inHand && bank.balanceOf(sv.owner) != before + expected) {
             _violation("inv 12: leave did not release stack and bond to the owner");
         }
-        if (!inHand && bank.totalForfeited() != forfeitedBefore) _violation("10.4: a leave forfeited chips");
+        if (!inHand && bank.totalBurned() != burnedBefore) _violation("10.4: a leave burned chips");
         _drain();
     }
 
@@ -1424,14 +1423,15 @@ contract Handler is Test {
     mapping(uint64 handId => uint256) internal recoveryBlock;
     /// @notice Penalties a seat paid in a hand (its cover before them, section 6.11).
     mapping(uint64 handId => mapping(uint8 seat => uint256)) internal paidIn;
-    /// @notice Amounts frozen (section 8.12), and of them forfeited; checks of inv. 23.
+    /// @notice Amounts frozen (section 8.12), and of them burned; checks of inv. 23.
     uint256 public freezes;
-    uint256 public frozenForfeits;
+    uint256 public frozenBurns;
     uint256 public passesTested;
     uint256 public designationChecks;
-    /// @notice Hands that ended with a penalty pool (section 10.4); of them forfeited (nobody clean).
+    /// @notice Hands that ended with a penalty pool (section 10.4); of them returned to the payers
+    ///         (nobody clean).
     uint256 public penaltyShares;
-    uint256 public penaltyForfeits;
+    uint256 public penaltyReturns;
 
     uint64 internal deadlineBefore;
     HandState internal stateBefore;
@@ -1453,12 +1453,11 @@ contract Handler is Test {
         if (uint64(uint256(lg.topics[2])) != h.handId) return;
         (uint128 amount, uint8[] memory seats) = abi.decode(lg.data, (uint128, uint8[]));
         ++penaltyShares;
-        if (seats.length == 0) ++penaltyForfeits;
         uint256 clean;
         for (uint256 i; i < h.n; ++i) {
             if (!h.players[i].penalized) ++clean;
         }
-        if (amount == 0 || seats.length != clean) {
+        if (amount == 0 || seats.length == 0 || seats.length != clean) {
             _violation("inv 18: recipients are not the clean participants");
         }
         for (uint256 w; w < seats.length; ++w) {
@@ -1467,6 +1466,27 @@ contract Handler is Test {
                 if (h.players[i].seat == seats[w] && !h.players[i].penalized) ok = true;
             }
             if (!ok) _violation("inv 18: a penalized or non-roster seat received a penalty share");
+        }
+    }
+
+    /// @notice Inv. 18: a pool goes back to its payers only when every participant was penalized
+    ///         in the hand, and each gets what it paid (section 10.4).
+    function _checkReturn(Vm.Log memory lg) private {
+        HandView memory h = _hv();
+        uint64 handId = uint64(uint256(lg.topics[2]));
+        if (handId != h.handId) return;
+        (uint128 amount, uint8[] memory seats) = abi.decode(lg.data, (uint128, uint8[]));
+        ++penaltyShares;
+        ++penaltyReturns;
+        for (uint256 i; i < h.n; ++i) {
+            if (!h.players[i].penalized) _violation("inv 18: a pool returned while a participant was clean");
+        }
+        uint256 paid;
+        for (uint256 w; w < seats.length; ++w) {
+            paid += paidIn[handId][seats[w]];
+        }
+        if (amount == 0 || seats.length != h.n || paid != amount) {
+            _violation("inv 18: the returned pool is not what its payers paid");
         }
     }
 
@@ -1553,6 +1573,8 @@ contract Handler is Test {
                 }
             } else if (sig == ITrustPoker.PenaltiesShared.selector) {
                 _checkShare(lg);
+            } else if (sig == ITrustPoker.PenaltiesReturned.selector) {
+                _checkReturn(lg);
             } else if (sig == ITrustPoker.RedealStarted.selector) {
                 ++redealsStarted;
             } else if (sig == ITrustPoker.RecoveryStarted.selector) {
@@ -1563,8 +1585,8 @@ contract Handler is Test {
             } else if (sig == ITrustPoker.Frozen.selector) {
                 _checkFrozen(lg);
             } else if (sig == ITrustPoker.FrozenSettled.selector) {
-                (, bool forfeited) = abi.decode(lg.data, (uint128, bool));
-                if (forfeited) ++frozenForfeits;
+                (, bool burned) = abi.decode(lg.data, (uint128, bool));
+                if (burned) ++frozenBurns;
             } else if (sig == ITrustPoker.PassTested.selector) {
                 ++passesTested;
             } else if (sig == ITrustPoker.HandEnded.selector) {

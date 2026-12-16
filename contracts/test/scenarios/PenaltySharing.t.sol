@@ -14,7 +14,7 @@ import {
 } from "../../src/interfaces/ITrustPokerTypes.sol";
 
 /// @notice Protocol section 15.10: a hand's penalties are shared at its end among the
-///         participants that were not penalized in it (section 10.4); forfeited to the treasury
+///         participants that were not penalized in it (section 10.4); returned to its payers
 ///         only when every participant was penalized.
 contract PenaltySharingScenarios is TableHarness {
     function _three(TableParams memory p, uint128[3] memory stacks) internal {
@@ -60,7 +60,7 @@ contract PenaltySharingScenarios is TableHarness {
     }
 
     /// C1 (n = 3): one player misses KeyGen: cancel; its P_pre is shared equally by the other two,
-    ///    listed clockwise after the button (seat 0); nothing is forfeited.
+    ///    listed clockwise after the button (seat 0); nothing is burned.
     function test_C1_missedKeyGenSharedByTheOthers() public {
         _three(_params(), [uint128(500), 500, 500]);
         _startHand(); // button 0, SB 1, BB 2
@@ -74,7 +74,7 @@ contract PenaltySharingScenarios is TableHarness {
         assertEq(_seatView(2).bond, 90, "P_pre from the bond");
         assertEq(_seatView(0).bond, 100);
         assertEq(_seatView(1).bond, 100);
-        assertEq(bank.totalForfeited(), 0, "nothing forfeited");
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         assertEq(_hv().penaltyPool, 0);
         assertTrue(_hv().players[_rosterIndexOf(2)].penalized, "the view marks the offender");
         assertFalse(_hv().players[_rosterIndexOf(0)].penalized);
@@ -115,23 +115,65 @@ contract PenaltySharingScenarios is TableHarness {
         assertEq(_stack(1), 510 + 25, "the pot of 20 and the other share");
         assertEq(_stack(2), 490);
         assertEq(_seatView(2).bond, 50);
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 
-    /// C4 (n = 3): every participant misses KeyGen: nobody to share with, all penalties are
-    ///    forfeited to the treasury (`seats` empty).
-    function test_C4_everyoneFailsForfeited() public {
+    /// C4 (n = 3): every participant misses KeyGen: nobody to share with, so each gets its own
+    ///    P_pre back (`PenaltiesReturned`); the strikes stay and nothing is burned.
+    function test_C4_everyoneFailsPenaltiesReturned() public {
         _three(_params(), [uint128(500), 500, 500]);
         _startHand();
-        _timeoutExpectShare(30, new uint8[](0));
+        _timeoutExpectReturn(30, _all3());
         for (uint8 s; s < 3; ++s) {
-            assertEq(_stack(s), 500, "blinds back, no share");
-            assertEq(_seatView(s).bond, 90);
+            assertEq(_stack(s), 500, "blinds back");
+            assertEq(_seatView(s).bond, 100, "P_pre back");
+            assertEq(_seatView(s).strikes, 1, "the strike stays");
+            assertEq(uint8(_seatView(s).status), uint8(SeatStatus.SittingOut), "sits out the next hand");
         }
-        assertEq(bank.totalForfeited(), 30, "three P_pre forfeited");
-        assertEq(bank.balanceOf(treasury), 30);
+        assertEq(bank.totalBurned(), 0, "nothing burned");
         _checkInvariants();
+    }
+
+    /// C9 (n = 3): every participant fails, at different times: a community offender folds, then
+    ///    both holders of the new deck miss their re-encryption. Nobody can win (the hand is
+    ///    voided) and nobody can receive the pool: each gets back exactly the penalty it paid.
+    function test_C9_everyoneFailsInTurnPenaltiesReturned() public {
+        strictTables = true; // a new deck after the community failure (section 15)
+        _three(_params(), [uint128(500), 500, 500]);
+        _dealHand(_deal3("2c3d", "AsAd", "KsKd", "Ah7c9d4sJh"));
+        _act(0, Action.Call, 0);
+        _act(1, Action.Call, 0);
+        _act(2, Action.Check, 0);
+        _fulfilAllBut(0);
+        _timeout(); // p0 misses its flop shares: P_mid, folded; p1 and p2 hold the new deck
+        _assertState(HandState.Redeal);
+        _timeoutExpectReturn(150, _all3()); // both miss their re-encryption: nobody is left
+        _assertState(HandState.Idle);
+        for (uint8 s; s < 3; ++s) {
+            assertEq(_stack(s), 500, "contribution back");
+            assertEq(_seatView(s).bond, 100, "P_mid back");
+            assertEq(_seatView(s).strikes, 1, "the strike stays");
+        }
+        assertEq(bank.totalBurned(), 0, "nothing burned");
+        _checkInvariants();
+    }
+
+    /// @dev `timeout()` that must emit `PenaltiesReturned(amount, seats)`.
+    function _timeoutExpectReturn(uint128 amount, uint8[] memory seats) internal {
+        _warpPastDeadline();
+        uint64 handId = _hv().handId;
+        vm.expectEmit(true, true, false, true, address(core));
+        emit ITrustPoker.PenaltiesReturned(tid, handId, amount, seats);
+        vm.prank(stranger);
+        core.timeout(tid);
+        _drainLogs();
+    }
+
+    function _all3() internal pure returns (uint8[] memory s) {
+        s = new uint8[](3);
+        s[1] = 1;
+        s[2] = 2;
     }
 
     /// C5 (n = 3): a community offender folds; then a holder misses its round of the new deck:
@@ -160,7 +202,7 @@ contract PenaltySharingScenarios is TableHarness {
         assertEq(_stack(1), 520 + 100, "the pot of 30 and both P_mid");
         assertEq(_stack(0), 490, "the first offender gets nothing of the second penalty");
         assertEq(_stack(2), 490);
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 
@@ -198,7 +240,7 @@ contract PenaltySharingScenarios is TableHarness {
         assertEq(_stack(1), 525, "contribution refunded and half of P_mid");
         assertEq(_stack(2), 525);
         assertEq(_seatView(0).bond, 50, "the earlier penalty stands");
-        assertEq(bank.totalForfeited(), 0);
+        assertEq(bank.totalBurned(), 0);
         _checkInvariants();
     }
 

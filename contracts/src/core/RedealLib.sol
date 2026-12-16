@@ -66,8 +66,8 @@ library RedealLib {
             return;
         }
         // Section 8.12: the new deck replaces every unrevealed community card, so a frozen amount
-        // whose withheld cards are among them is forfeited (moved at the end of the hand).
-        _forfeitReplaced(t);
+        // whose withheld cards are among them is lost (burned at the end of the hand).
+        _burnReplaced(t);
         uint8 gen = h.deckGen + 1;
         h.deckGen = gen;
         h.holders = holders;
@@ -92,14 +92,14 @@ library RedealLib {
         HandOps.arm(t, tableId, t.params.timeouts.reveal);
     }
 
-    /// @notice Marks forfeited every frozen amount with a withheld card still unrevealed (section 8.12).
-    function _forfeitReplaced(Table storage t) private {
+    /// @notice Marks lost every frozen amount with a withheld card still unrevealed (section 8.12).
+    function _burnReplaced(Table storage t) private {
         Hand storage h = t.hand;
-        uint16 open = h.frozenMask & ~h.forfeitMask;
+        uint16 open = h.frozenMask & ~h.burnMask;
         if (open == 0) return;
         uint32 u = HandOps.unrevealed(t);
         for (uint256 i; open >> i != 0; ++i) {
-            if ((open >> i) & 1 != 0 && h.withheld[i] & u != 0) h.forfeitMask |= HandOps.bit(i);
+            if ((open >> i) & 1 != 0 && h.withheld[i] & u != 0) h.burnMask |= HandOps.bit(i);
         }
     }
 
