@@ -1,6 +1,6 @@
 # Trust Poker — Beta Client Specification v0.49
 
-The player-facing client of the closed beta: one React application delivered as a web app and as a desktop app (Windows, Linux), on the test network named by `networks/index.json` (Plasma Testnet), played for the network's test dollar token (USDC). It implements protocol v2.5 (`docs/PROTOCOL.md`) and plays against the deployment recorded in `contracts/deployments/<network>.json`, which must run a core with the same ABI and proof formats: v2.4 or v2.5 (`docs/DEPLOYMENT.md`). The developer test UI (`docs/TEST_UI.md`) is a separate tool.
+The player-facing client of the closed beta: one React application delivered as a web app and as a desktop app (Windows, Linux), on the test network named by `networks/index.json` (Plasma Testnet), played for the network's test dollar token (USDC). It implements protocol v2.5 (`docs/PROTOCOL.md`) and plays against the deployment recorded in `contracts/deployments/<network>.json`, which must run a core of the same protocol version (`docs/DEPLOYMENT.md`). The developer test UI (`docs/TEST_UI.md`) is a separate tool.
 
 Out of scope: real money (any deployment holding value, `docs/THREAT_MODEL.md` section 6), decentralized hosting.
 

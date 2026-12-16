@@ -1,6 +1,6 @@
 # Trust Poker — Threat Model v2.5
 
-Applies to `docs/PROTOCOL.md` v2.5 as implemented in `contracts/src` (the Plasma Testnet deployment, `contracts/deployments/plasma-testnet.json`, runs v2.4, which differs only in that precompile answers are not checked for their length, §2.7, and behaves the same on a network that has the precompiles), and to the beta client's lobby chat (`docs/CLIENT.md` §4.3, residual risk 25) and table chat (`docs/CLIENT.md` §4.4, residual risk 27). "§N" points to the protocol; "section N" and "residual risk N" point to this document. Deployments are for test-network tokens only: a deployment holding something of value is out of scope (section 6).
+Applies to `docs/PROTOCOL.md` v2.5 as implemented in `contracts/src` (the Plasma Testnet deployment, `contracts/deployments/plasma-testnet.json`, runs it), and to the beta client's lobby chat (`docs/CLIENT.md` §4.3, residual risk 25) and table chat (`docs/CLIENT.md` §4.4, residual risk 27). "§N" points to the protocol; "section N" and "residual risk N" point to this document. Deployments are for test-network tokens only: a deployment holding something of value is out of scope (section 6).
 
 ---
 
