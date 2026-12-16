@@ -13,6 +13,8 @@ amount that is lost is burned. The developers have the rights of any player. Wha
 network, the dollar token's issuer and the client you run, which is open source
 ([`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §3).
 
+![A six-player table in the Trust Poker app: the flop is open, two players are all-in and it is your turn](docs/images/table.png)
+
 ## Status
 
 - Protocol: [`docs/PROTOCOL.md`](docs/PROTOCOL.md) v2.5.
