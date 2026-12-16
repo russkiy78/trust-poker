@@ -64,18 +64,23 @@ describe('hand history from events', () => {
     expect(penaltyShares(30n, [])).toEqual([]);
   });
 
-  it('C4: penalties nobody can receive are recorded as forfeited, no share for anyone', () => {
+  it('C4: penalties nobody can receive go back to their payers: no share, net 0', () => {
     const ev: PokerEvent[] = [
       { type: 'HandStarted', handId: 4n, time: 0, roster: [0, 1], buttonSeat: 0, sbSeat: 0, bbSeat: 1 },
       { type: 'OffenderPenalized', handId: 4n, seat: 0, penalty: 10n, strikes: 1, folded: false },
       { type: 'OffenderPenalized', handId: 4n, seat: 1, penalty: 10n, strikes: 1, folded: false },
-      { type: 'PenaltiesShared', handId: 4n, amount: 20n, seats: [] },
+      { type: 'PenaltiesReturned', handId: 4n, amount: 20n, seats: [0, 1] },
       { type: 'HandEnded', handId: 4n, outcome: HandOutcome.CancelledPreDeal },
     ];
     const [rec] = buildHistory(1n, ev, { sb: 5n, bb: 10n });
     expect(rec!.shares).toEqual({});
-    expect(rec!.penaltiesForfeited).toBe(20n);
-    expect(netResult(rec!, 0)).toBe(-10n);
+    expect(rec!.penaltiesReturned).toBe(20n);
+    expect(netResult(rec!, 0)).toBe(0n);
+    expect(netResult(rec!, 1)).toBe(0n);
+    // The table history does not fetch PenaltiesReturned: the rule gives the same record.
+    const [ruled] = buildHistory(1n, ev.filter((e) => e.type !== 'PenaltiesReturned'), { sb: 5n, bb: 10n });
+    expect(ruled!.penaltiesReturned).toBe(20n);
+    expect(netResult(ruled!, 1)).toBe(0n);
   });
 
   it('a poster posts the big blind live and the small blind dead (PROTOCOL §5 rule 5a)', () => {

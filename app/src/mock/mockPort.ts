@@ -93,7 +93,6 @@ export class MockPort implements ClientPort {
         rpcListUrl: 'https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md',
         core: '0x541c26aa728414fAF0Cc4b962AD884832Fc4e248',
         bank: '0x3F4e53C97F27bA3C93336eb8F457Eb2746cd4473',
-        treasury: '0x7EA5000000000000000000000000000000007EA5',
         names: '0xF5bb3474B682779AaaC77c7A083F45a8286134E4',
       },
       setup: MOCK_SETUP(connected),

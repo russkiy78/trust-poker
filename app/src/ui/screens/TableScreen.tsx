@@ -207,7 +207,7 @@ export function TableScreen({ tableId, frame, seat, windowed = false }: { tableI
           <TableScene s={s} onSit={sit} />
         </div>
         {panel && <button type="button" className="tside-backdrop" aria-label={t('common.close')} tabIndex={-1} onClick={() => setPanel(false)} />}
-        <SidePanel s={s} treasury={state.network.treasury} open={panel} />
+        <SidePanel s={s} open={panel} />
       </div>
       <footer className={`tfoot${s.mySeat !== null ? ' tfoot--seated' : ''}`}>
         <SeatControls s={s} cmd={cmd} onLeave={leave} />

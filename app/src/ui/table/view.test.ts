@@ -64,17 +64,17 @@ describe('penalty sharing (PROTOCOL §10.4)', () => {
     expect(m[2]!.penalty).toBe(11n);
   });
 
-  it('the hand log lists each share, or the forfeit when nobody could receive', () => {
+  it('the hand log lists each share, or the return when nobody could receive', () => {
     const ev: PokerEvent[] = [
       { type: 'HandStarted', handId: 1n, time: 0, roster: [0, 1, 2], buttonSeat: 0, sbSeat: 1, bbSeat: 2 },
       { type: 'PenaltiesShared', handId: 1n, amount: 11n, seats: [1, 0] },
-      { type: 'PenaltiesShared', handId: 1n, amount: 30n, seats: [] },
+      { type: 'PenaltiesReturned', handId: 1n, amount: 30n, seats: [0, 1, 2] },
     ];
-    const lines = logEntries(ev, { sb: 5n, bb: 10n }).filter((e) => e.key === 'log.penaltyShare' || e.key === 'log.penaltyForfeited');
+    const lines = logEntries(ev, { sb: 5n, bb: 10n }).filter((e) => e.key === 'log.penaltyShare' || e.key === 'log.penaltiesReturned');
     expect(lines).toEqual([
       { kind: 'win', key: 'log.penaltyShare', vars: { amount: 6n }, who: 1 },
       { kind: 'win', key: 'log.penaltyShare', vars: { amount: 5n }, who: 0 },
-      { kind: 'bad', key: 'log.penaltyForfeited', vars: { amount: 30n } },
+      { kind: 'line', key: 'log.penaltiesReturned', vars: { amount: 30n } },
     ]);
   });
 });

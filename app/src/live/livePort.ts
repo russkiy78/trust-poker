@@ -234,8 +234,6 @@ export class LivePort implements ClientPort {
   private tableHist: { h: TableHistory; loading: boolean; error: string | null; queue: Promise<void> } | null = null;
   /** Nicknames (CLIENT §4.2), null when config.json has no registry. */
   private names: NameCache | null = null;
-  /** `bank.treasury()`, read at boot ('' = unknown or none). */
-  private treasury = '';
   private namesPending = false;
   /** Lobby chat (CLIENT §4.3), null when config.json has none (or before it is loaded). */
   private chat: LobbyChat | null = null;
@@ -350,7 +348,6 @@ export class LivePort implements ClientPort {
         rpcListUrl: cfg?.network.rpcListUrl ?? '',
         core: cfg?.deployment.core ?? '',
         bank: cfg?.deployment.bank ?? '',
-        treasury: this.treasury,
         names: cfg?.names?.registry ?? '',
       },
       setup: {
@@ -437,12 +434,6 @@ export class LivePort implements ClientPort {
       if (!code || code === '0x') throw new ConfigError(`no contract at the configured core ${this.core} on chain ${chainId}`);
       const bank = (await this.clients.publicClient.readContract({ address: this.core, abi: iTrustPokerAbi, functionName: 'bank' })) as Address;
       if (!sameAddress(bank, cfg.deployment.bank)) throw new ConfigError(`core.bank() is ${bank}, config.json says ${cfg.deployment.bank}`);
-      // Where penalties go (PROTOCOL §10.4): read from the chain, never from config.json, so the
-      // interface shows what the contract will do. A failed read hides the row ('').
-      this.treasury = await this.clients.publicClient
-        .readContract({ address: bank, abi: tokenBankAbi, functionName: 'treasury' })
-        .then((a) => a as string)
-        .catch(() => '');
       this.crypto = await getCrypto();
       const desktop = await loadDesktopAdapter();
       this.desktop = !!desktop;

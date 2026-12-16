@@ -166,8 +166,10 @@ export function logEntries(events: readonly PokerEvent[], blinds: { sb: bigint; 
         break;
       }
       case 'PenaltiesShared':
-        if (e.seats.length === 0) out.push({ kind: 'bad', key: 'log.penaltyForfeited', vars: { amount: e.amount } });
         for (const p of penaltyShares(e.amount, e.seats)) out.push({ kind: 'win', key: 'log.penaltyShare', vars: { amount: p.amount }, who: p.seat });
+        break;
+      case 'PenaltiesReturned':
+        out.push({ kind: 'line', key: 'log.penaltiesReturned', vars: { amount: e.amount } });
         break;
       case 'PotAwarded':
         for (const w of e.winners) out.push({ kind: 'win', key: 'log.pot', vars: { amount: e.amount / BigInt(e.winners.length) }, who: w });
@@ -220,8 +222,7 @@ export function HandLog({ s }: { s: TableSnapshot }) {
   );
 }
 
-/** `treasury`: the address that receives penalties (`NetworkInfo.treasury`; '' hides the row). */
-export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: string }) {
+export function TableInfo({ s }: { s: TableSnapshot }) {
   const { t, fmt } = useI18n();
   const { state } = useApp();
   const p = s.table.params;
@@ -274,15 +275,6 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
       <dd className="num">
         {fmt.chips(p.penalties.pre)} / {fmt.chips(p.penalties.deal)} / {fmt.chips(p.penalties.mid)}
       </dd>
-      {/* Penalties are not burned: they go to this public address (PROTOCOL §10.4). */}
-      {treasury !== '' && (
-        <>
-          <dt>{t('table.info.treasury')}</dt>
-          <dd className="seat-detail" data-testid="table-treasury" title={t('table.info.treasury.hint')}>
-            <span className="mono seat-detail__addr">{treasury}</span>
-          </dd>
-        </>
-      )}
       {/* Seat details: nickname and the owner's full address (CLIENT §4.2). */}
       {s.table.seats.map((x, i) =>
         x.status === SeatStatus.Empty ? null : (
@@ -304,7 +296,7 @@ export function TableInfo({ s, treasury = '' }: { s: TableSnapshot; treasury?: s
 export type SideTab = 'log' | 'history' | 'info' | 'chat';
 
 /** `open`: shown over the table in a window too narrow for the panel beside it (TableScreen). */
-export function SidePanel({ s, treasury = '', initialTab, open = false }: { s: TableSnapshot; treasury?: string; initialTab?: SideTab; open?: boolean }) {
+export function SidePanel({ s, initialTab, open = false }: { s: TableSnapshot; initialTab?: SideTab; open?: boolean }) {
   const { t } = useI18n();
   // CLIENT §4.4: at a table with chat on, the chat is the tab that opens first. Watchers read it
   // too; only seated players write (the panel and the TableChat contract).
@@ -326,7 +318,7 @@ export function SidePanel({ s, treasury = '', initialTab, open = false }: { s: T
           </button>
         ))}
       </div>
-      <div className="tside__body">{shown === 'chat' ? <TableChatPanel s={s} /> : shown === 'log' ? <HandLog s={s} /> : shown === 'history' ? <TableHistoryTab s={s} /> : <TableInfo s={s} treasury={treasury} />}</div>
+      <div className="tside__body">{shown === 'chat' ? <TableChatPanel s={s} /> : shown === 'log' ? <HandLog s={s} /> : shown === 'history' ? <TableHistoryTab s={s} /> : <TableInfo s={s} />}</div>
     </aside>
   );
 }

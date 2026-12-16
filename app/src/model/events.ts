@@ -29,9 +29,10 @@ export type PokerEvent =
   | { type: 'Designated'; handId: bigint; seat: number }
   /**
    * PROTOCOL §8.12: the amount frozen from a contender that failed at a community card, at the end
-   * of the hand: `forfeited` (a new deck replaced a card it withheld) or returned to the seat.
+   * of the hand: `burned` (a new deck replaced a card it withheld; nobody receives it) or returned
+   * to the seat.
    */
-  | { type: 'FrozenSettled'; handId: bigint; seat: number; amount: bigint; forfeited: boolean }
+  | { type: 'FrozenSettled'; handId: bigint; seat: number; amount: bigint; burned: boolean }
   /**
    * PROTOCOL §8.11: in a resilient hand the offender `seat` is recovered: the others supply its
    * shares of the community cards in `cardMask` and the hand goes on with its deck.
@@ -62,10 +63,14 @@ export type PokerEvent =
   | { type: 'PotAwarded'; handId: bigint; level: number; amount: bigint; winners: number[] }
   /**
    * PROTOCOL §10.4: the hand's penalties, shared at its end among `seats` (the players not
-   * penalized in it, clockwise after the button; odd chips to the first). No seats: nobody could
-   * receive them, so they went to the treasury.
+   * penalized in it, clockwise after the button; odd chips to the first).
    */
   | { type: 'PenaltiesShared'; handId: bigint; amount: bigint; seats: number[] }
+  /**
+   * PROTOCOL §10.4: every player of the hand was penalized, so nobody could receive the penalties:
+   * each of `seats` got its own back (`amount` is their sum).
+   */
+  | { type: 'PenaltiesReturned'; handId: bigint; amount: bigint; seats: number[] }
   | { type: 'HandEnded'; handId: bigint; outcome: HandOutcome };
 
 /** Each seat's part of a `PenaltiesShared` (PROTOCOL §10.4): equal shares, odd chips one each to the first seats. */
@@ -111,10 +116,13 @@ export interface HandRecord {
   penalties: { seat: number; penalty: bigint; folded: boolean }[];
   /** PROTOCOL §10.4: chips received per seat from the hand's penalties. */
   shares: Record<number, bigint>;
-  /** Penalties nobody could receive (every player penalized): sent to the treasury. */
-  penaltiesForfeited: bigint;
-  /** PROTOCOL §8.12: amounts frozen in the hand, lost (`forfeited`) or returned at its end. */
-  frozen?: { seat: number; amount: bigint; forfeited: boolean }[];
+  /**
+   * PROTOCOL §10.4: penalties nobody could receive (every player of the hand penalized), returned
+   * to their payers, each its own; 0 otherwise.
+   */
+  penaltiesReturned: bigint;
+  /** PROTOCOL §8.12: amounts frozen in the hand, burned or returned at its end. */
+  frozen?: { seat: number; amount: bigint; burned: boolean }[];
   awards: { level: number; amount: bigint; winners: number[] }[];
   outcome: HandOutcome | null;
   /** Chips put in per seat (blinds and street totals). */
@@ -171,7 +179,7 @@ export function buildHistory(
         mucked: [],
         penalties: [],
         shares: {},
-        penaltiesForfeited: 0n,
+        penaltiesReturned: 0n,
         awards: [],
         outcome: null,
         contributions: {},
@@ -212,7 +220,7 @@ export function buildHistory(
         cur.penalties.push({ seat: e.seat, penalty: e.penalty, folded: e.folded });
         break;
       case 'FrozenSettled':
-        (cur.frozen ??= []).push({ seat: e.seat, amount: e.amount, forfeited: e.forfeited });
+        (cur.frozen ??= []).push({ seat: e.seat, amount: e.amount, burned: e.burned });
         break;
       case 'PotAwarded': {
         cur.awards.push({ level: e.level, amount: e.amount, winners: e.winners });
@@ -230,17 +238,26 @@ export function buildHistory(
         break;
       }
       case 'PenaltiesShared':
-        if (e.seats.length === 0) cur.penaltiesForfeited += e.amount;
         for (const p of penaltyShares(e.amount, e.seats)) cur.shares[p.seat] = (cur.shares[p.seat] ?? 0n) + p.amount;
         break;
-      case 'HandEnded':
+      case 'PenaltiesReturned':
+        cur.penaltiesReturned = e.amount;
+        break;
+      case 'HandEnded': {
         cur.outcome = e.outcome;
+        // PROTOCOL §10.4: with every player penalized each gets its own penalty back. The table
+        // history does not fetch `PenaltiesReturned` (ten topics at most), so it follows the rule.
+        const rec = cur;
+        if (rec.penaltiesReturned === 0n && rec.penalties.length > 0 && rec.roster.every((seat) => rec.penalties.some((p) => p.seat === seat))) {
+          rec.penaltiesReturned = rec.penalties.reduce((s, p) => s + p.penalty, 0n);
+        }
         // Cancelled and voided hands return every contribution and dead blind (§8.1, §8.6, §8.8).
         if (e.outcome === HandOutcome.Settled || e.outcome === HandOutcome.SplitSettled) {
           for (let s = 0; s < 4; s++) flushStreet(cur, s);
           for (const b of cur.blinds) if (b.dead) cur.contributions[b.seat] = (cur.contributions[b.seat] ?? 0n) + b.dead;
         }
         break;
+      }
       default:
         break;
     }
@@ -270,8 +287,12 @@ export function clockwiseFrom(seats: readonly number[], from: number): number[] 
   return [...seats].sort((a, b) => ((a - from + 9) % 9 || 9) - ((b - from + 9) % 9 || 9));
 }
 
-/** Net result of `seat` in a hand: chips won and penalty shares received, minus chips put in and penalties. */
+/**
+ * Net result of `seat` in a hand: chips won and penalty shares received, minus chips put in and
+ * penalties not returned (PROTOCOL §10.4: a returned penalty comes back to its payer in full).
+ */
 export function netResult(rec: HandRecord, seat: number): bigint {
   const penalty = rec.penalties.filter((p) => p.seat === seat).reduce((s, p) => s + p.penalty, 0n);
-  return (rec.won[seat] ?? 0n) + (rec.shares?.[seat] ?? 0n) - (rec.contributions[seat] ?? 0n) - penalty;
+  const kept = (rec.penaltiesReturned ?? 0n) > 0n ? 0n : penalty;
+  return (rec.won[seat] ?? 0n) + (rec.shares?.[seat] ?? 0n) - (rec.contributions[seat] ?? 0n) - kept;
 }

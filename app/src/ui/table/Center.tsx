@@ -280,13 +280,13 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
   };
 
   // Hands that return every bet (PROTOCOL §8.1, §8.6, §8.8): the penalties stand.
-  // PROTOCOL §8.12: amounts frozen at a table with a pot penalty, lost or returned.
+  // PROTOCOL §8.12: amounts frozen at a table with a pot penalty, lost (burned) or returned.
   const frozenLines = (r.frozen ?? []).map((f, i) => (
     <div key={`frozen${i}`} className="banner__line">
       <span>
         {t('common.seat', { n: f.seat + 1 })} · {who(f.seat)}
       </span>
-      <span>{t(f.forfeited ? 'table.result.frozenLost' : 'table.result.frozenReturned', { amount: fmt.amount(f.amount, bb) })}</span>
+      <span>{t(f.burned ? 'table.result.frozenLost' : 'table.result.frozenReturned', { amount: fmt.amount(f.amount, bb) })}</span>
     </div>
   ));
 
@@ -315,6 +315,11 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
                 <span>{t('table.result.share', { amount: fmt.amount(p.amount, s.table.params.bigBlind) })}</span>
               </div>
             ))}
+            {(r.penaltiesReturned ?? 0n) > 0n && (
+              <div className="banner__line">
+                <span>{t('table.result.penaltiesReturned')}</span>
+              </div>
+            )}
             {frozenLines}
           </div>
         )}
@@ -328,14 +333,14 @@ export function ResultBanner({ s }: { s: TableSnapshot }) {
   if (mine > 0n) title = t('table.result.youWin', { amount: fmt.amount(mine, bb) });
   else if (main && main.winners.length > 1) title = t('table.result.split', { amount: fmt.amount(main.amount, bb) });
   else if (main && main.winners.length === 1) title = t('table.result.wins', { who: who(main.winners[0]!), amount: fmt.amount(main.amount, bb) });
-  else title = t('table.result.forfeited');
+  else title = t('table.result.noWinner');
   const myShare = mySeat !== null ? (r.shares ?? []).filter((p) => p.seat === mySeat).reduce((x, p) => x + p.amount, 0n) : 0n;
   const uncontested = Object.keys(r.shown).length === 0;
   const sub =
     r.outcome === HandOutcome.SplitSettled
       ? t('table.result.splitSettled.text')
       : !main || main.winners.length === 0
-        ? t('table.result.forfeited.text')
+        ? t('table.result.noWinner.text')
         : uncontested
           ? t('table.result.uncontested')
           : r.awards.length === 1

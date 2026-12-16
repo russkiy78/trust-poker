@@ -156,7 +156,7 @@ export function player(seatIndex: number, over: Partial<HandPlayerView> = {}): H
     tier: 0,
     cover: 0,
     frozen: 0n,
-    frozenForfeit: false,
+    frozenBurned: false,
     ...over,
   };
 }

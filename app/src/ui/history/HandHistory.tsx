@@ -211,7 +211,7 @@ export function HandDetail({ rec, mySeat, compact = false }: { rec: HandRecord; 
                 <b className="hwho">{who(Number(seat))}</b> {t('log.penaltyShare', { amount: fmt.amount(amount, rec.bigBlind) })}
               </p>
             ))}
-            {(rec.penaltiesForfeited ?? 0n) > 0n && <p className="dim">{t('log.penaltyForfeited', { amount: fmt.amount(rec.penaltiesForfeited, rec.bigBlind) })}</p>}
+            {(rec.penaltiesReturned ?? 0n) > 0n && <p className="dim">{t('log.penaltiesReturned', { amount: fmt.amount(rec.penaltiesReturned, rec.bigBlind) })}</p>}
           </>
         )}
       </div>

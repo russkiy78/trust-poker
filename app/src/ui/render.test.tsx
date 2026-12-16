@@ -131,7 +131,7 @@ describe.each(LANGS)('screens render (%s)', (lang) => {
         <TableScene s={s} onSit={() => {}} />
         <SeatControls s={s} cmd={port.commands} />
         <ActionBar s={s} onAct={() => {}} />
-        <SidePanel s={s} treasury={port.getState().network.treasury} />
+        <SidePanel s={s} />
       </>,
       port,
     );
@@ -648,11 +648,11 @@ describe('table chat visibility', () => {
     const port = new MockPort();
     const seated = withChat.find((f) => f.snapshot.mySeat !== null)!.snapshot;
     const watcher = { ...seated, mySeat: null };
-    const mine = render('en', <SidePanel s={seated} treasury={port.getState().network.treasury} />, port);
+    const mine = render('en', <SidePanel s={seated} />, port);
     expect(mine).toContain('data-testid="table-chat"');
     expect(mine).toContain('data-testid="table-chat-reaction-0"');
     expect(mine).toContain('data-testid="table-chat-input"');
-    const watching = render('en', <SidePanel s={watcher} treasury={port.getState().network.treasury} />, port);
+    const watching = render('en', <SidePanel s={watcher} />, port);
     expect(watching).toContain('data-testid="table-chat"');
     const lines = (html: string) => html.match(/data-testid="table-chat-line"/g)?.length ?? 0;
     expect(lines(mine)).toBeGreaterThan(0);

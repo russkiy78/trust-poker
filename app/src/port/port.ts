@@ -61,12 +61,6 @@ export interface NetworkInfo {
   /** Contract addresses the wizard asks the player to compare with the wallet's prompt. */
   core: string;
   bank: string;
-  /**
-   * Receiver of penalties nobody can be paid and of lost frozen amounts, read from the bank
-   * (`treasury()`, PROTOCOL §10.4).
-   * '' while unknown (the read failed): the table's info panel then hides the row.
-   */
-  treasury: string;
   /** Nickname registry (CLIENT §4.2), or '' when this deployment has none. */
   names: string;
 }

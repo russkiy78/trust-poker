@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bytesToHex, toEventSelector, toFunctionSelector, type Log } from 'viem';
+import { bytesToHex, type Log } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { deriveInviteKey, deriveSessionKey } from '@trust-poker/core';
 import { ConfigError, parseConfig } from '../config/config';
@@ -29,8 +29,6 @@ import { ensureChain } from '../wallet/wallets';
 import { loadNetwork, makeConfig, readChat } from '../../../scripts/lib/networks.mjs';
 // @ts-expect-error -- plain ESM module of the build scripts (no types): publish-release.sh's choice of run.
 import { runProblems, VERSION_JOB } from '../../../scripts/lib/release-runs.mjs';
-// @ts-expect-error -- plain ESM module of the build scripts (no types): the treasury report.
-import { SELECTORS, TOPICS, decodeLog, dollars, pages, summarize } from '../../../scripts/treasury-status.mjs';
 
 const CORE = '0x9A9f2CCfdE556A7E9Ff0848998Aa4a0CFD8863AE';
 /** config.json exactly as scripts/publish-beta.sh builds it, for a deployment on profile `id` (or a profile object). */
@@ -294,7 +292,24 @@ describe('event decoding', () => {
       { seat: 1, amount: 6n },
       { seat: 0, amount: 5n },
     ]);
-    expect(r.penaltiesForfeited).toBe(0n);
+    expect(r.penaltiesReturned).toBe(0n);
+  });
+
+  it('PenaltiesReturned and a burned FrozenSettled reach the hand result (PROTOCOL §10.4, §8.12)', () => {
+    const voided = [
+      ev('HandStarted', { handId: 8n, roster: [0, 1], buttonSeat: 0, sbSeat: 0, bbSeat: 1 }),
+      ev('OffenderPenalized', { handId: 8n, seat: 0, penalty: 50n, strikes: 1, folded: true }),
+      ev('OffenderPenalized', { handId: 8n, seat: 1, penalty: 50n, strikes: 1, folded: true }),
+      ev('FrozenSettled', { handId: 8n, seat: 1, amount: 30n, burned: true }),
+      ev('PenaltiesReturned', { handId: 8n, amount: 100n, seats: [0n, 1n] }),
+      ev('HandEnded', { handId: 8n, outcome: 4 }),
+    ];
+    const events = toPokerEvents(voided);
+    expect(events[4]).toEqual({ type: 'PenaltiesReturned', handId: 8n, amount: 100n, seats: [0, 1] });
+    const r = handResult(events)!;
+    expect(r.penaltiesReturned).toBe(100n);
+    expect(r.shares).toEqual([]);
+    expect(r.frozen).toEqual([{ seat: 1, amount: 30n, burned: true }]);
   });
 
   it('HandStarted.posters (roster bits) become seats; no bits, no posters', () => {
@@ -472,67 +487,5 @@ describe('scripts/lib/release-runs.mjs: the Release run a desktop release takes 
       'Windows x64: not finished',
       'no build job succeeded',
     ]);
-  });
-});
-
-describe('scripts/treasury-status.mjs: the treasury report (docs/DEPLOYMENT.md A10)', () => {
-  const BANK = '0x818a340c655149a425bEB855192B4aB7BcBb740e';
-  const TREASURY = '0x68483fdf9be189d48e4af712db6b7842e85023bd';
-  const OTHER = '0x00000000000000000000000000000000000000aa';
-  const word = (n: bigint | number | string) => BigInt(n).toString(16).padStart(64, '0');
-  const log = (topic: string, amount: bigint, block: number, player?: string) => ({
-    address: BANK,
-    topics: player ? [topic, `0x${word(player)}`] : [topic],
-    data: `0x${word(amount)}`,
-    blockNumber: `0x${block.toString(16)}`,
-    transactionHash: `0x${word(block)}`,
-  });
-
-  it('reads the bank functions and events the contracts declare', () => {
-    expect(SELECTORS).toEqual({
-      treasury: toFunctionSelector('treasury()'),
-      totalForfeited: toFunctionSelector('totalForfeited()'),
-      totalLocked: toFunctionSelector('totalLocked()'),
-      totalChips: toFunctionSelector('totalChips()'),
-      balanceOf: toFunctionSelector('balanceOf(address)'),
-      withdraw: toFunctionSelector('withdraw(address,uint256)'),
-    });
-    expect(TOPICS).toEqual({
-      Forfeited: toEventSelector('Forfeited(uint256)'),
-      Swept: toEventSelector('Swept(uint256)'),
-      Deposited: toEventSelector('Deposited(address,uint256)'),
-      Withdrawn: toEventSelector('Withdrawn(address,address,uint256)'),
-    });
-  });
-
-  it('pages eth_getLogs like the client: at most range + 1 blocks, nothing skipped', () => {
-    expect(pages(100, 100, 9999)).toEqual([[100, 100]]);
-    expect(pages(0, 25_000, 9999)).toEqual([
-      [0, 9999],
-      [10_000, 19_999],
-      [20_000, 25_000],
-    ]);
-  });
-
-  it('counts forfeits and sweeps as received; its own deposits and withdrawals apart', () => {
-    const logs = [
-      log(TOPICS.Forfeited, 100n, 1),
-      log(TOPICS.Forfeited, 20n, 2),
-      log(TOPICS.Swept, 3n, 3),
-      log(TOPICS.Deposited, 500n, 4, TREASURY),
-      log(TOPICS.Withdrawn, 450n, 5, TREASURY),
-      log(TOPICS.Deposited, 999n, 6, OTHER),
-    ].map(decodeLog);
-    expect(logs[3]).toMatchObject({ event: 'Deposited', player: TREASURY, amount: 500n, block: 4, bank: BANK.toLowerCase() });
-    const bank = { bank: BANK, treasury: TREASURY, totalForfeited: 120n, free: 173n };
-    const { rows, totals } = summarize([bank], logs);
-    expect(rows[0]).toMatchObject({ forfeitedLogged: 120n, forfeitEvents: 2, swept: 3n, deposited: 500n, withdrawn: 450n });
-    expect(totals).toEqual({ forfeited: 120n, swept: 3n, received: 123n, free: 173n, deposited: 500n, withdrawn: 450n });
-    // without the event scan only the bank's own counters are known
-    expect(summarize([bank], undefined).totals).toEqual({ forfeited: 120n, swept: undefined, received: undefined, free: 173n, deposited: undefined, withdrawn: undefined });
-  });
-
-  it('shows chips as dollars and cents', () => {
-    expect([dollars(0n), dollars(4n), dollars(120n), dollars(2253n), dollars(undefined)]).toEqual(['$0.00', '$0.04', '$1.20', '$22.53', '?']);
   });
 });

@@ -47,7 +47,7 @@ export function toPokerEvent(l: Log, time = 0): PokerEvent | null {
     case 'Designated':
       return { type: 'Designated', handId, seat: num(a.seat) };
     case 'FrozenSettled':
-      return { type: 'FrozenSettled', handId, seat: num(a.seat), amount: big(a.amount), forfeited: Boolean(a.forfeited) };
+      return { type: 'FrozenSettled', handId, seat: num(a.seat), amount: big(a.amount), burned: Boolean(a.burned) };
     case 'RecoveryStarted':
       return { type: 'RecoveryStarted', handId, seat: num(a.recoveredSeat), cardMask: big(a.cardMask) };
     case 'RecoverySharesSubmitted':
@@ -70,6 +70,8 @@ export function toPokerEvent(l: Log, time = 0): PokerEvent | null {
       return { type: 'PotAwarded', handId, level: num(a.level), amount: big(a.amount), winners: (a.winners as readonly (number | bigint)[]).map(num) };
     case 'PenaltiesShared':
       return { type: 'PenaltiesShared', handId, amount: big(a.amount), seats: (a.seats as readonly (number | bigint)[]).map(num) };
+    case 'PenaltiesReturned':
+      return { type: 'PenaltiesReturned', handId, amount: big(a.amount), seats: (a.seats as readonly (number | bigint)[]).map(num) };
     case 'HandEnded':
       return { type: 'HandEnded', handId, outcome: num(a.outcome) as HandOutcome };
     default:
@@ -117,8 +119,8 @@ export function handResult(events: readonly PokerEvent[]): HandResult | null {
     mucked: hand.flatMap((e) => (e.type === 'Mucked' ? [e.seat] : [])),
     penalties: hand.flatMap((e) => (e.type === 'OffenderPenalized' ? [{ seat: e.seat, penalty: e.penalty, folded: e.folded }] : [])),
     shares: hand.flatMap((e) => (e.type === 'PenaltiesShared' ? penaltyShares(e.amount, e.seats) : [])),
-    penaltiesForfeited: hand.reduce((s, e) => (e.type === 'PenaltiesShared' && e.seats.length === 0 ? s + e.amount : s), 0n),
-    frozen: hand.flatMap((e) => (e.type === 'FrozenSettled' ? [{ seat: e.seat, amount: e.amount, forfeited: e.forfeited }] : [])),
+    penaltiesReturned: hand.reduce((s, e) => (e.type === 'PenaltiesReturned' ? s + e.amount : s), 0n),
+    frozen: hand.flatMap((e) => (e.type === 'FrozenSettled' ? [{ seat: e.seat, amount: e.amount, burned: e.burned }] : [])),
   };
 }
 
