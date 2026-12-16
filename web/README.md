@@ -10,7 +10,7 @@ no ZK artifacts).
 ## Start
 
 ```bash
-export PATH=<repo>/.tools/bin:$PATH     # Node 26.14.0, forge/anvil 1.10.1 (make tools)
+export PATH=<repo>/.tools/bin:$PATH     # Node 26.15.0, forge/anvil 1.10.1 (make tools)
 (cd client/core && npm ci) && (cd web && npm ci)
 make dev                                # = bash web/scripts/dev.sh
 ```
@@ -152,18 +152,18 @@ hand's other players at its end (`PenaltiesShared`, PROTOCOL §10.4).
 ## Versions
 
 Exact pins in `package.json`, checked with `npm view <pkg> dist-tags` (registry.npmjs.org) on
-2026-12-04. The other dependencies of `client/core` (`@noble/curves`, `@noble/hashes`, `vitest`)
+2026-12-16. The other dependencies of `client/core` (`@noble/curves`, `@noble/hashes`, `vitest`)
 are pinned in `client/core/package.json`.
 
-| Package | Pinned | npm `latest` on 2026-12-04 |
+| Package | Pinned | npm `latest` on 2026-12-16 |
 |---|---|---|
 | react, react-dom | 19.3.1 | 19.3.1 |
-| viem | 2.58.10 | 2.58.10 |
-| vite | 8.4.1 | 8.4.1 |
+| viem | 2.58.13 | 2.58.13 |
+| vite | 8.4.4 | 8.4.4 |
 | @vitejs/plugin-react | 6.3.1 | 6.3.1 |
 | typescript | 7.0.2 | 7.0.2 (native compiler) |
-| @types/react / react-dom / node | 19.3.3 / 19.3.0 / 26.6.11 | the same |
-| playwright-core (`test:ui` only) | 1.65.2 | 1.65.2 |
+| @types/react / react-dom / node | 19.3.4 / 19.3.0 / 26.6.12 | the same |
+| playwright-core (`test:ui` only) | 1.66.0 | 1.66.0 |
 
 TypeScript 7 works as the type checker (`tsc --noEmit`); Vite and vitest transpile without
 TypeScript, so nothing in the toolchain needs the TypeScript 5 JS API.

@@ -1,14 +1,14 @@
 # Third-party notices — Trust Poker beta client (`app/`)
 
 Everything shipped in `app/dist/` that is not original work of this repository, with its licence.
-Checked 2026-12-04 against `app/package.json`, `client/core/package.json`, the licence fields of the
+Checked 2026-12-16 against `app/package.json`, `client/core/package.json`, the licence fields of the
 installed packages and the build output.
 
 ## Fonts
 
 | Asset | Version | Licence | Source | Notes |
 |---|---|---|---|---|
-| Inter (variable, weight axis), subsets latin, latin-ext, cyrillic, cyrillic-ext, greek, greek-ext, vietnamese | `@fontsource-variable/inter` 5.3.0 | SIL Open Font License 1.1 | https://github.com/rsms/inter (licence: https://github.com/rsms/inter/blob/master/LICENSE.txt), packaged by https://fontsource.org/fonts/inter | "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)". The full licence text ships with the build as `licenses/Inter-OFL-1.1.txt` (from `public/licenses/`, identical to the npm package's `LICENSE`). The font files are bundled unmodified. |
+| Inter (variable, weight axis), subsets latin, latin-ext, cyrillic, cyrillic-ext, greek, greek-ext, vietnamese | `@fontsource-variable/inter` 5.3.2 | SIL Open Font License 1.1 | https://github.com/rsms/inter (licence: https://github.com/rsms/inter/blob/master/LICENSE.txt), packaged by https://fontsource.org/fonts/inter | "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)". The full licence text ships with the build as `licenses/Inter-OFL-1.1.txt` (from `public/licenses/`, identical to the npm package's `LICENSE`). The font files are bundled unmodified. |
 
 ## JavaScript runtime dependencies
 
@@ -17,11 +17,11 @@ Bundled into `app/dist/`:
 | Package | Version | Licence | Where |
 |---|---|---|---|
 | react, react-dom, scheduler | 19.3.1 / 19.3.1 / 0.28.0 | MIT | main bundle |
-| viem, with the parts of its dependencies the build uses (ox, abitype, @noble/*, @scure/*) | 2.58.10 | MIT | main bundle |
+| viem, with the parts of its dependencies the build uses (ox, abitype, @noble/*, @scure/*) | 2.58.13 | MIT | main bundle |
 | @trust-poker/core (`client/core`) | — | MIT OR Apache-2.0 (this repository) | main bundle, prover worker |
 | @noble/curves (BLS12-381, secp256k1, hash-to-curve), @noble/hashes | 2.5.0 / 2.5.0 | MIT | main bundle and prover worker (via the core) |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | desktop adapter chunk (loaded only in the shell) |
-| @fontsource-variable/inter | 5.3.0 | OFL-1.1 | fonts (see above) |
+| @fontsource-variable/inter | 5.3.2 | OFL-1.1 | fonts (see above) |
 
 Every bundled package is under MIT, Apache-2.0 OR MIT, or (the font) OFL-1.1; the build contains
 no copyleft code. The project itself is under MIT OR Apache-2.0 (`NOTICE`).

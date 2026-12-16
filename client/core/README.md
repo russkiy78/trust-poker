@@ -17,7 +17,7 @@ The package ships **TypeScript source**; consumers bundle it with Vite.
 
 ```jsonc
 // app/package.json
-"dependencies": { "@trust-poker/core": "file:../client/core", "viem": "2.58.10" }
+"dependencies": { "@trust-poker/core": "file:../client/core", "viem": "2.58.13" }
 ```
 
 ```ts
@@ -216,5 +216,5 @@ the trigger rule), `buildJoinCall` / `buildFoldCall` for player actions, and the
 
 | Fact | Source |
 |---|---|
-| Dependency versions: exact pins in `package.json` (`@noble/curves` 2.5.0, `@noble/hashes` 2.5.0, `viem` 2.58.10; dev: `typescript` 7.0.2, `vite` 8.4.1, `vitest` 5.1.2, `@types/node` 26.6.11). Each pin was the `latest` dist-tag when checked: `@noble/curves` and `@noble/hashes` on 2026-12-16, the others on 2026-12-04 | npm registry (`npm view <pkg> dist-tags`) |
+| Dependency versions: exact pins in `package.json` (`@noble/curves` 2.5.0, `@noble/hashes` 2.5.0, `viem` 2.58.13; dev: `typescript` 7.0.2, `vite` 8.4.4, `vitest` 5.1.2, `@types/node` 26.6.12). Each pin was the `latest` dist-tag when checked on 2026-12-16 | npm registry (`npm view <pkg> dist-tags`) |
 | Network facts used through profiles (chain ids, RPCs, fees, tokens, faucets) | `networks/<id>.json` (`verified`: date, notes and sources per profile) |

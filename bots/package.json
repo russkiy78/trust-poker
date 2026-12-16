@@ -16,11 +16,11 @@
   },
   "dependencies": {
     "@trust-poker/core": "file:../client/core",
-    "viem": "2.58.10",
-    "vite": "8.4.1"
+    "viem": "2.58.13",
+    "vite": "8.4.4"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

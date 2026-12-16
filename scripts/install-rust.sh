@@ -8,7 +8,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_VERSION="1.100.1"
-CARGO_XWIN_VERSION="0.24.2"
+CARGO_XWIN_VERSION="0.25.0"
 export RUSTUP_HOME="$ROOT/.tools/rustup"
 export CARGO_HOME="$ROOT/.tools/cargo"
 mkdir -p "$RUSTUP_HOME" "$CARGO_HOME"

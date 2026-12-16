@@ -14,7 +14,7 @@ panel and settings. Scripted scenarios are available as a dev-only data source (
 ## Run
 
 ```bash
-export PATH=<repo>/.tools/bin:$PATH      # Node 26.14.0 with npm 11, forge/anvil (make tools)
+export PATH=<repo>/.tools/bin:$PATH      # Node 26.15.0 with npm 11, forge/anvil (make tools)
 (cd client/core && npm ci)               # the core's own dependencies (viem, @noble/curves, …)
 cd app && npm ci
 npm run dev:chain                        # anvil + deploy + .dev/config.json + vite on :5180
@@ -391,16 +391,16 @@ single window: tables open in-app there (no `window.open`).
 | Package | Version | Notes |
 |---|---|---|
 | react, react-dom | 19.3.1 | |
-| viem | 2.58.10 | same as the core (deduplicated) |
-| @trust-poker/core | `file:../client/core` | its own pins: @noble/curves 2.5.0, @noble/hashes 2.5.0, viem 2.58.10 |
+| viem | 2.58.13 | same as the core (deduplicated) |
+| @trust-poker/core | `file:../client/core` | its own pins: @noble/curves 2.5.0, @noble/hashes 2.5.0, viem 2.58.13 |
 | @tauri-apps/api | 2.13.0 | same as `desktop/` |
-| @fontsource-variable/inter | 5.3.0 | |
-| vite | 8.4.1 | dev |
+| @fontsource-variable/inter | 5.3.2 | |
+| vite | 8.4.4 | dev |
 | @vitejs/plugin-react | 6.3.1 | dev |
 | vitest | 5.1.2 | dev |
 | typescript | 7.0.2 | dev |
-| @types/react / react-dom / node | 19.3.3 / 19.3.0 / 26.6.11 | dev |
-| playwright-core | 1.65.2 | dev (e2e, screenshots, live runs) |
+| @types/react / react-dom / node | 19.3.4 / 19.3.0 / 26.6.12 | dev |
+| playwright-core | 1.66.0 | dev (e2e, screenshots, live runs) |
 
 ## Sources for external facts
 

@@ -11,8 +11,8 @@ mkdir -p "$BIN"
 
 FOUNDRY_VERSION="v1.10.1"
 FOUNDRY_SHA256_LINUX_AMD64="577ba5548f74748c7e75bd324a98084b8812b1a34001b5c9527c832975ad06bc"
-NODE_VERSION="v26.14.0"
-NODE_SHA256_LINUX_X64="9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1"
+NODE_VERSION="v26.15.0"
+NODE_SHA256_LINUX_X64="8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"
 
 os="$(uname -s)"; arch="$(uname -m)"
 if [ "$os" != "Linux" ] || [ "$arch" != "x86_64" ]; then

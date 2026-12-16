@@ -13,7 +13,7 @@
 # Versions: runner images ubuntu-24.04, windows-2025 and macos-26 (arm64; builds the Intel dmg
 # too) from the actions/runner-images README (checked 2026-12-01; ubuntu-22.04 is being retired,
 # unsupported from 2027-04-17, so Linux builds need glibc 2.39+); actions pinned by commit to their
-# latest releases (GitHub releases API, checked 2026-12-04): checkout v7.0.1, setup-node v7.2.0,
+# latest releases (GitHub releases API, checked 2026-12-16): checkout v7.0.1, setup-node v7.2.0,
 # upload-artifact v7.0.2. Node and Rust come from scripts/install-tools.sh and scripts/install-rust.sh. Linux
 # packages: https://v2.tauri.app/start/prerequisites/ plus patchelf and xdg-utils from
 # https://v2.tauri.app/distribute/pipelines/github/.

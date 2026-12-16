@@ -499,27 +499,27 @@ Pinned versions. Each was the latest stable release when last checked online (da
 
 | Component | Version | Pinned in | Checked | Source |
 |---|---|---|---|---|
-| Foundry (forge, cast, anvil) | 1.10.1 | `scripts/install-tools.sh` | 2026-12-04 | GitHub releases API, `foundry-rs/foundry` (not a pre-release) |
-| solc | 0.8.39; `evm_version = prague` (EIP-2537), optimizer 200 runs, `via_ir = false` | `contracts/foundry.toml` | 2026-12-04 | `binaries.soliditylang.org/linux-amd64/list.json` |
-| Node.js | 26.14.0 LTS | `scripts/install-tools.sh` (hash from nodejs.org `SHASUMS256.txt`) | 2026-12-04 | nodejs.org `dist/index.json` |
-| forge-std | v1.17.0 | git submodule `contracts/lib/forge-std` | 2026-12-04 | GitHub releases API, `foundry-rs/forge-std` |
-| solady | v0.1.27 | git submodule `contracts/lib/solady` | 2026-12-04 | GitHub releases API, `Vectorized/solady` |
+| Foundry (forge, cast, anvil) | 1.10.1 | `scripts/install-tools.sh` | 2026-12-16 | GitHub releases API, `foundry-rs/foundry` (not a pre-release) |
+| solc | 0.8.39, the latest release that solady v0.1.27 (`pragma solidity ^0.8.4`) compiles with; `evm_version = prague` (EIP-2537), optimizer 200 runs, `via_ir = false` | `contracts/foundry.toml` | 2026-12-16 | `binaries.soliditylang.org/linux-amd64/list.json` |
+| Node.js | 26.15.0 LTS | `scripts/install-tools.sh` (hash from nodejs.org `SHASUMS256.txt`) | 2026-12-16 | nodejs.org `dist/index.json` |
+| forge-std | v1.18.0 | git submodule `contracts/lib/forge-std` | 2026-12-16 | GitHub releases API, `foundry-rs/forge-std` |
+| solady | v0.1.27 | git submodule `contracts/lib/solady` | 2026-12-16 | GitHub releases API, `Vectorized/solady` |
 | `@noble/curves`, `@noble/hashes` | 2.5.0 | `client/core` | 2026-12-16 | npm registry (`npm view <pkg> dist-tags.latest`) |
-| viem | 2.58.10 | `client/core`, `app`, `web`, `bots` (one copy) | 2026-12-04 | npm registry |
-| vite | 8.4.1 | `client/core`, `app`, `web`, `bots` | 2026-12-04 | npm registry |
-| vitest | 5.1.2 | `client/core`, `app`, `bots` | 2026-12-04 | npm registry |
-| typescript | 7.0.2 | every package | 2026-12-04 | npm registry |
-| `@types/node` | 26.6.11 | every package | 2026-12-04 | npm registry |
-| react, react-dom | 19.3.1 | `app`, `web` | 2026-12-04 | npm registry |
-| `playwright-core` (browser e2e only) | 1.65.2 | `app`, `web` | 2026-12-04 | npm registry |
-| `@tauri-apps/api`, `@tauri-apps/cli` | 2.13.0 | `app`, `desktop` | 2026-12-04 | npm registry |
-| `@vitejs/plugin-react` 6.3.1, `@types/react` 19.3.3, `@types/react-dom` 19.3.0, `@fontsource-variable/inter` 5.3.0 | as listed | `app`, `web` (the font: `app` only) | 2026-12-04 | npm registry (`app/README.md` "Versions") |
-| Rust | 1.100.1 | `scripts/install-rust.sh` | 2026-12-04 | static.rust-lang.org `channel-rust-stable.toml` |
-| cargo-xwin (Windows cross-compilation) | 0.24.2 (`cargo install --locked --version`) | `scripts/install-rust.sh` | 2026-12-04 | crates.io API `https://crates.io/api/v1/crates/cargo-xwin` (`max_stable_version`); its use: v2.tauri.app/distribute/windows-installer/ |
-| Tauri crates | `tauri` 2.13.0, `tauri-build` 2.8.0, `tauri-plugin-opener` 2.7.3 (scoped `open_url` only); native dialog via `rfd` 0.18.0, the library `tauri-plugin-dialog` uses | `desktop/src-tauri/Cargo.toml` | 2026-12-04 | crates.io API; v2.tauri.app/plugin/opener/ |
-| Other crates | serde 1.0.229, serde_json 1.0.154, thiserror 2.0.21, tempfile 3.27.0 (tests) | `desktop/src-tauri/Cargo.toml` | 2026-12-04 | crates.io API |
+| viem | 2.58.13 | `client/core`, `app`, `web`, `bots` (one copy) | 2026-12-16 | npm registry |
+| vite | 8.4.4 | `client/core`, `app`, `web`, `bots` | 2026-12-16 | npm registry |
+| vitest | 5.1.2 | `client/core`, `app`, `bots` | 2026-12-16 | npm registry |
+| typescript | 7.0.2 | every package | 2026-12-16 | npm registry |
+| `@types/node` | 26.6.12 | every package | 2026-12-16 | npm registry |
+| react, react-dom | 19.3.1 | `app`, `web` | 2026-12-16 | npm registry |
+| `playwright-core` (browser e2e only) | 1.66.0 | `app`, `web` | 2026-12-16 | npm registry |
+| `@tauri-apps/api` 2.13.0, `@tauri-apps/cli` 2.13.1 | as listed | `app`, `desktop` | 2026-12-16 | npm registry |
+| `@vitejs/plugin-react` 6.3.1, `@types/react` 19.3.4, `@types/react-dom` 19.3.0, `@fontsource-variable/inter` 5.3.2 | as listed | `app`, `web` (the font: `app` only) | 2026-12-16 | npm registry (`app/README.md` "Versions") |
+| Rust | 1.100.1 | `scripts/install-rust.sh` | 2026-12-16 | static.rust-lang.org `channel-rust-stable.toml` |
+| cargo-xwin (Windows cross-compilation) | 0.25.0 (`cargo install --locked --version`) | `scripts/install-rust.sh` | 2026-12-16 | crates.io API `https://crates.io/api/v1/crates/cargo-xwin` (`max_stable_version`); its use: v2.tauri.app/distribute/windows-installer/ |
+| Tauri crates | `tauri` 2.13.1, `tauri-build` 2.8.1, `tauri-plugin-opener` 2.7.3 (scoped `open_url` only); native dialog via `rfd` 0.18.0, the library `tauri-plugin-dialog` uses | `desktop/src-tauri/Cargo.toml` | 2026-12-16 | crates.io API; v2.tauri.app/plugin/opener/ |
+| Other crates | serde 1.0.230, serde_json 1.0.157, thiserror 2.0.21, tempfile 3.27.0 (tests) | `desktop/src-tauri/Cargo.toml` | 2026-12-16 | crates.io API |
 | Release CI | runners `ubuntu-24.04`, `windows-2025` (`macos-26` entries commented out) | `.github/workflows/release.yml` | 2026-12-01 | github.com/actions/runner-images (README) |
-| GitHub Actions | pinned by commit: checkout v7.0.1 (CI, release, Pages), setup-node v7.2.0, upload-artifact v7.0.2 (release), configure-pages v6.0.0, upload-pages-artifact v5.0.0, deploy-pages v5.0.1 (Pages) | `.github/workflows/ci.yml`, `release.yml`; `scripts/publish/pages.yml` | 2026-12-04 | GitHub releases API (`repos/actions/<name>/releases/latest`), tag commits from the git refs API |
+| GitHub Actions | pinned by commit: checkout v7.0.1 (CI, release, Pages), setup-node v7.2.0, upload-artifact v7.0.2 (release), configure-pages v6.0.0, upload-pages-artifact v5.0.0, deploy-pages v5.0.1 (Pages) | `.github/workflows/ci.yml`, `release.yml`; `scripts/publish/pages.yml` | 2026-12-16 | GitHub releases API (`repos/actions/<name>/releases/latest`), tag commits from the git refs API |
 | CI | `ubuntu-latest`, run by hand (`workflow_dispatch`) | `.github/workflows/ci.yml` | — | — |
 
 Details and hashes of the desktop build: `desktop/README.md`.

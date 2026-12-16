@@ -19,21 +19,21 @@
     "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/inter": "5.3.2",
     "@tauri-apps/api": "2.13.0",
     "@trust-poker/core": "file:../client/core",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "viem": "2.58.10"
+    "viem": "2.58.13"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
-    "@types/react": "19.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "playwright-core": "1.65.2",
+    "playwright-core": "1.66.0",
     "typescript": "7.0.2",
-    "vite": "8.4.1",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }
