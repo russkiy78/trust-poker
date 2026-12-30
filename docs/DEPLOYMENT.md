@@ -15,7 +15,7 @@ Part A is the same for every network; Part B records each network's facts and it
 | Profile | Chain id | Gas token | Dollar token (bank) | Deployment |
 |---|---|---|---|---|
 | `plasma-testnet` (`beta`: test money) | 9746 | XPL | Circle USDC `0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D` (6 decimals, EIP-2612) | protocol v2.5 (§B1) |
-| `plasma` (`real`: real money) | 9745 | XPL | USDT0 `0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb` (6 decimals, EIP-2612) | not deployed (§B2) |
+| `plasma` (`real`: real money) | 9745 | XPL | USDT0 `0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb` (6 decimals, EIP-2612) | protocol v2.5 (§B2) |
 | `anvil` | 31337 | ETH (anvil) | the `TestDollar` that `Deploy.s.sol` deploys | local only (`web/scripts/dev.sh`, e2e tests) |
 
 Adding a network: write `networks/<id>.json` from the official sources (every fact verified online and cited in `verified`), check it (`node scripts/lib/networks.mjs check <id>`), add its explorer and the links of `faucets[]` to the desktop link allow-list (`desktop/adapter/index.ts`, `desktop/src-tauri/capabilities/main.json`; a test enforces it), rehearse, dry-run, deploy, then switch `networks/index.json`. Requirements on the chain: `docs/ARCHITECTURE.md` §12.
@@ -225,8 +225,30 @@ The network with real money.
 | Where to get the tokens (`faucets[]`) | USDT0: the Stargate bridge that Plasma's docs link, with source and destination filled in. XPL: CoinGecko's list of its markets, linked from plasma.org | docs.plasma.org; plasma.org |
 | Source verification | Etherscan API v2 and Sourcify list chain 9745 | docs.etherscan.io/supported-chains; `sourcify.dev/server/chains` |
 
-### Deployment
+### Current deployment
 
-None recorded: `contracts/deployments/plasma.json` does not exist, and the app has test money only until it does.
+Protocol v2.5, `contracts/deployments/plasma.json`: source commit `321a7a3cf1a0d919f7db9315bbfbb5ed3f5b92ae` (forge 1.10.1), deployer `0x2bDf9D773aAA055107FDfB3658a62610E074DC46`, start block 41686858, deployed 2026-12-30 20:43:34 UTC; 14 transactions, 41,518,167 gas, 0.000415 XPL.
+
+| Contract | Address |
+|---|---|
+| `TrustPoker` (core) | `0xB0c8Da29F25f89F9eb38240535fc1b64c4F06B85` |
+| `TokenBank` (dollar token: USDT0 `0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb`) | `0x6b3c1778e6DF37F9A2D747AE342D0759eC4E7e42` |
+| `SigmaVerifier` | `0x9b538BBd35bd6a5482C3ADB4DcEf92FDD8663BB5` |
+| `ShuffleVerifier` | `0xfFE2e9f44cFb82f90825b9cAe4D048B153EB9644` |
+| `CardTable` | `0x3789B02787286e7C41Dd062A2A21a8b0b96f62C6` |
+| `TableChat` | `0xFEDdf8615777D04B6cF385f3190554588052aBF6` |
+| `PrepLib` | `0xd89FE58Bd042bcA8292C1Ff5c8d5664ea00d50CE` |
+| `ViewLib` | `0xc9D24324c1Dc12f8771Fb1D11056D8cd56922136` |
+| `SettlementLib` | `0x1C7fddE9F9C7A5A26F464c82d5f09201B31B3cad` |
+| `ComplaintLib` | `0x1e8b70cA8495342F8bae6Cc2c6b4216775088B0A` |
+| `RedealLib` | `0xFCaB067848e8ABD9a8e5E0c5aaf078E8368fB033` |
+| `SeatsLib` | `0xbFEfBFeCb10Aa2f72114F9C9ee99D863c8736f2A` |
+| `HandLib` | `0xE4784BCDB2fB30a266D971db73b937B2341E7067` |
+| `CryptoLib` | `0xC0885370C65a6DEE198A09b5C741595623e1e6D4` |
+| `NameRegistry` (`plasma-names.json`: start block 41687017, commit `321a7a3cf1a0`) | `0x7B88764d4cF073A74a7783758D54Be6f61adfa64` |
+
+The libraries have the addresses of the testnet's: the same code through the same CREATE2 deployer and salt.
+
+Checks: the 157 post-deploy checks passed (A5, simulated smoke). Source verification (A8, 2026-12-30): creation and runtime code of all 14 contracts and of the `NameRegistry` equal the build of `321a7a3`; all are `exact_match` on Sourcify and verified on plasmascan.to.
 
 Rehearsals: `--rehearse` passes the 163 and 157 assertions of A5; `--rehearse --fork`, with the real USDT0, passes the 157 of the simulation (14 transactions, 41,518,167 gas). On a local copy of the network, with the real USDT0, `client/core/scripts/live.sh` plays its three heads-up hands (74 transactions, 31.2M gas), and the built app in a browser is set up, adds money with the token's permit (`depositWithPermit`) and sits down at a table.

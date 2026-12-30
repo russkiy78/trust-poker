@@ -21,7 +21,7 @@ network, the dollar token's issuer and the client you run, which is open source
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).
-- The same app plays for real dollars (USDT0) on Plasma once the contracts are deployed there: a switch between
+- The same app plays for real dollars (USDT0) on Plasma: a switch between
   test and real money, test money by default ([`docs/CLIENT.md`](docs/CLIENT.md) §1.1,
   [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §B2).
 - License: MIT or Apache-2.0, at your option ([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE));

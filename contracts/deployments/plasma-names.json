@@ -1,0 +1,21 @@
+{
+  "chainId": 9745,
+  "commit": "321a7a3cf1a0",
+  "deployer": "0x2bDf9D773aAA055107FDfB3658a62610E074DC46",
+  "registry": "0x7B88764d4cF073A74a7783758D54Be6f61adfa64",
+  "startBlock": 41687017,
+  "verification": {
+    "checkedAt": "2026-12-30T20:46:05.298Z",
+    "commit": "321a7a3cf1a0d919f7db9315bbfbb5ed3f5b92ae",
+    "tool": "forge Version: 1.10.1",
+    "sourcify": "https://sourcify.dev/server",
+    "explorer": "https://plasmascan.to",
+    "contracts": {
+      "NameRegistry": {
+        "bytecode": "match",
+        "sourcify": "exact_match",
+        "explorer": "verified"
+      }
+    }
+  }
+}
