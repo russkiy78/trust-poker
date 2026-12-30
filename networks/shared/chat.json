@@ -1,5 +1,5 @@
 {
-  "$comment": "Lobby chat (docs/CLIENT.md section 4.3): public Nostr relays and the channel tag, the same for every network. Ephemeral events only; nothing to deploy. Replace a relay here if it starts refusing or limiting.",
+  "$comment": "Lobby chat (docs/CLIENT.md section 4.3): public Nostr relays, the same for every network, and the channel tags: channel for the test-money lobby, realChannel for the real-money one. Ephemeral events only; nothing to deploy. Replace a relay here if it starts refusing or limiting.",
   "relays": [
     "wss://relay.damus.io",
     "wss://nos.lol",
@@ -8,6 +8,7 @@
     "wss://nostr.mom"
   ],
   "channel": "trust-poker-lobby",
+  "realChannel": "trust-poker-lobby-real",
   "verified": {
     "date": "2026-12-02",
     "notes": [

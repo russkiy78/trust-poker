@@ -1,0 +1,60 @@
+{
+  "id": "plasma",
+  "name": "Plasma",
+  "chainId": 9745,
+  "testnet": false,
+  "rpcUrls": ["https://rpc.plasma.to", "https://plasma.gateway.tenderly.co"],
+  "rpcListUrl": "https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md",
+  "explorerUrl": "https://plasmascan.to",
+  "nativeCurrency": { "name": "XPL", "symbol": "XPL", "decimals": 18 },
+  "money": {
+    "token": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb",
+    "symbol": "USDT0",
+    "decimals": 6,
+    "permit": { "name": "USDT0", "version": "1" },
+    "sharesNativeBalance": false
+  },
+  "fees": { "minMaxFeePerGasWei": "0", "priorityFeeWei": "10000000" },
+  "gasBudget": { "sessionTarget": "0.03", "sessionMin": "0.005", "ownerReserve": "0.02" },
+  "rpc": { "logsBlockRange": 9999, "retryCodes": [], "requestsPerSecond": 10 },
+  "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "gasUsdFeeds": [
+    { "url": "https://api.coinbase.com/v2/prices/XPL-USD/spot", "path": "data.amount" },
+    { "url": "https://api.coingecko.com/api/v3/simple/price?ids=plasma&vs_currencies=usd", "path": "plasma.usd" },
+    { "url": "https://api.kraken.com/0/public/Ticker?pair=XPLUSD", "path": "result.XPLUSD.c.0" }
+  ],
+  "faucets": [
+    {
+      "asset": "money",
+      "name": "Stargate (USDT0)",
+      "url": "https://stargate.finance/bridge?srcChain=ethereum&srcToken=0xdAC17F958D2ee523a2206206994597C13D831ec7&dstChain=plasma&dstToken=0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+    },
+    { "asset": "gas", "name": "CoinGecko (XPL)", "url": "https://www.coingecko.com/en/coins/plasma" }
+  ],
+  "tooling": { "hardfork": "prague" },
+  "verified": {
+    "date": "2026-12-30",
+    "notes": [
+      "Plasma Mainnet Beta: chain id 9745, RPC (rate-limited, not for production systems), explorer, ~1 s blocks, XPL gas: docs.plasma.org mainnet-details and connect-to-plasma; eth_chainId on both RPCs.",
+      "Dollar token USDT0 0xB8CE...5ebb: the issuer's deployments page lists it for Plasma, and the bridge link in the Plasma docs carries the same address. Read on chain: symbol and name 'USDT0', 6 decimals, supply about 504.5M; the EIP-2612 domain name 'USDT0', version '1' gives the contract's DOMAIN_SEPARATOR. Exercised on a local fork through TokenBank: approve + deposit, deposit with permit, withdraw, balances exact. Not chosen: USDC 0x2d66...F67F (supply about 1.08M).",
+      "Measured on the RPC: base fee 8 wei, priority fee median 1 wei (p90 5 wei), blocks about 7% full, block gas limit 36M, 'finalized' 2 blocks behind.",
+      "RPC endpoints: Plasma's own rpc.plasma.to and Tenderly's public gateway plasma.gateway.tenderly.co (Tenderly is an official Plasma RPC partner) are two independent operators, so the client's quorum check (THREAT_MODEL 4.5) works by default. Measured on both: 100 single calls at 10 per second without HTTP 429, open CORS (rpc.plasma.to echoes the origin, also tauri://localhost), eth_getLogs over 9,999 blocks also for old ranges, historical eth_call 3M blocks back. 20,000 blocks -> HTTP 413 on rpc.plasma.to; batches right after a burst -> HTTP 429 on Tenderly. Rejected: plasma.drpc.org (paid plans only).",
+      "EIP-2537 BLS12-381 precompiles checked with eth_call: G1ADD and G1MSM agree, MAP_FP_TO_G1 answers, points outside the subgroup are refused. The constructors of ShuffleVerifier, SigmaVerifier and CardTable succeed in eth_call. Multicall3 and the CREATE2 deployer present (eth_getCode).",
+      "Gas budgets: a hand costs about 0.00005 XPL per player at these fees. There is no faucet here, so the budgets are ten times those of the testnet: fewer top-ups, still about $0.001 per player at $0.025 per XPL. They rise with the fee (sessionGasBudget).",
+      "XPL price feeds (gasUsdFeeds; keyless public APIs with open CORS, all about $0.025): Coinbase spot XPL-USD, CoinGecko simple price id 'plasma', Kraken ticker XPLUSD. Display only (CLIENT 3.3).",
+      "faucets[] on a network with real money lists where to get each asset: the Stargate bridge for USDT0 (the bridge docs.plasma.org links, with source and destination filled in) and CoinGecko's list of XPL markets (linked from plasma.org).",
+      "Source verification: Etherscan API v2 and Sourcify both list chain 9745."
+    ],
+    "sources": [
+      "https://docs.plasma.org/docs/guides/network-configuration/mainnet-details.md",
+      "https://docs.plasma.org/docs/plasma-chain/network-information/connect-to-plasma.md",
+      "https://docs.plasma.org/docs/plasma-chain/network-information/plasma-contracts.md",
+      "https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md",
+      "https://docs.plasma.org/llms.txt",
+      "https://docs.tenet.network/technical-documentation/deployments",
+      "https://www.plasma.org/",
+      "https://docs.etherscan.io/supported-chains",
+      "https://sourcify.dev/server/chains"
+    ]
+  }
+}

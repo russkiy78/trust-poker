@@ -5,10 +5,11 @@
 #   bash scripts/publish-beta.sh [--dry-run] [--placeholder] [--network <id>]
 #
 # Steps:
-#   1. Web app: builds app/ from a clean export of HEAD and writes dist/config.json for the beta
-#      network (networks/index.json "beta", override with --network <id>) from its profile and
-#      its deployment records (contracts/deployments/<id>.json, <id>-names.json;
-#      scripts/lib/networks.mjs). --placeholder publishes a holding page instead.
+#   1. Web app: builds app/ from a clean export of HEAD and writes dist/config.json for the app's
+#      default network (networks/index.json "beta", override with --network <id>) and, once it is
+#      deployed, its network with real money ("real"), from their profiles and deployment records
+#      (contracts/deployments/<id>.json, <id>-names.json; scripts/lib/networks.mjs). --placeholder
+#      publishes a holding page instead.
 #   2. Site: replaces site/ in the public repository with the build, writes the Pages workflow
 #      (scripts/publish/pages.yml), commits and pushes; the repository's Pages workflow deploys.
 #
@@ -39,7 +40,8 @@ die() { echo "publish-beta: $*" >&2; exit 1; }
 
 [ -n "$NETWORK" ] || NETWORK="$(node "$NETWORKS" beta)"
 NETWORK_NAME="$(node -p "require('$ROOT/networks/$NETWORK.json').name")" || die "unknown network $NETWORK"
-echo "network: $NETWORK ($NETWORK_NAME)"
+REAL="$(node "$NETWORKS" real)"
+echo "network: $NETWORK ($NETWORK_NAME); real money: ${REAL:-not deployed, the app has test money only}"
 COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 # Version shown in the app: X.Y of the desktop app, patch = commits in HEAD (docs/CLIENT.md §8).
 VERSION="$(node "$ROOT/desktop/scripts/version.mjs" --web)"
@@ -60,7 +62,7 @@ if [ "$PLACEHOLDER" = 1 ]; then
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trust Poker beta</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1512;color:#e8efe9;font:16px/1.5 system-ui,sans-serif}main{max-width:36rem;padding:2rem}h1{margin:0 0 .5rem}p{color:#a9b8ad}</style>
-</head><body><main><h1>Trust Poker beta</h1><p>Fully on-chain No-Limit Hold'em on __NETWORK__, test-network dollars only. The client will appear here soon.</p></main></body></html>
+</head><body><main><h1>Trust Poker beta</h1><p>Fully on-chain No-Limit Hold'em on __NETWORK__. The client will appear here soon.</p></main></body></html>
 HTML
   sed -i "s/__NETWORK__/$NETWORK_NAME/" "$SITE/index.html"
 else

@@ -2,7 +2,8 @@
 // Network profiles (networks/<id>.json, docs/ARCHITECTURE.md §13): loading, validation, the
 // files that belong to a network, and the config.json the client reads (docs/CLIENT.md §1).
 // Every script that touches a network goes through this module, so moving the service to
-// another chain means adding a profile, deploying there and changing networks/index.json.
+// another chain means adding a profile, deploying there and changing networks/index.json, which
+// names the app's two networks: test money (the default) and real money.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,11 +108,22 @@ export function loadNetwork(id) {
   return validateProfile(JSON.parse(fs.readFileSync(file, 'utf8')), id);
 }
 
-/** The network the published beta runs on (networks/index.json). */
+const networkIndex = () => JSON.parse(fs.readFileSync(path.join(NETWORKS_DIR, 'index.json'), 'utf8'));
+
+/** The network the app plays on by default, with test money (networks/index.json "beta"). */
 export function betaNetworkId() {
-  const idx = JSON.parse(fs.readFileSync(path.join(NETWORKS_DIR, 'index.json'), 'utf8'));
+  const idx = networkIndex();
   if (typeof idx.beta !== 'string') throw new ProfileError('networks/index.json: "beta" must name a profile');
   return idx.beta;
+}
+
+/** The network of the app's real-money mode (networks/index.json "real"), or undefined: the app has test money only. */
+export function realNetworkId() {
+  const idx = networkIndex();
+  if (idx.real === undefined || idx.real === null) return undefined;
+  if (typeof idx.real !== 'string') throw new ProfileError('networks/index.json: "real" must name a profile');
+  if (loadNetwork(idx.real).testnet) throw new ProfileError(`networks/index.json: "real" names ${idx.real}, a test network`);
+  return idx.real;
 }
 
 /** Files that belong to a deployment on network `id` (contracts/deployments/). */
@@ -159,9 +171,10 @@ export function coreLibraries(dir = CORE_LIBRARY_DIR) {
 
 /**
  * The lobby chat's relays and channel (networks/shared/chat.json), validated: 1–10 distinct
- * `wss://` URLs and a channel of [a-z0-9-], at most 64 characters.
+ * `wss://` URLs and channels of [a-z0-9-], at most 64 characters. `real`: the channel of the
+ * real-money lobby, which is another one than the test lobby's.
  */
-export function readChat(file = CHAT_FILE) {
+export function readChat({ real = false, file = CHAT_FILE } = {}) {
   const fail = (m) => {
     throw new ProfileError(`${path.relative(ROOT, file)}: ${m}`);
   };
@@ -178,8 +191,11 @@ export function readChat(file = CHAT_FILE) {
     if (u.protocol !== 'wss:') fail(`relay ${r} must use wss://`);
   }
   if (new Set(relays).size !== relays.length) fail('relays must be distinct');
-  if (typeof c.channel !== 'string' || !/^[a-z0-9-]{1,64}$/.test(c.channel)) fail('channel must be 1-64 characters of [a-z0-9-]');
-  return { relays: [...relays], channel: c.channel };
+  for (const k of ['channel', 'realChannel']) {
+    if (typeof c[k] !== 'string' || !/^[a-z0-9-]{1,64}$/.test(c[k])) fail(`${k} must be 1-64 characters of [a-z0-9-]`);
+  }
+  if (c.channel === c.realChannel) fail('channel and realChannel must differ');
+  return { relays: [...relays], channel: real ? c.realChannel : c.channel };
 }
 
 /**
@@ -207,13 +223,12 @@ export function networkBlock(profile, token) {
 }
 
 /**
- * config.json for a deployment on `profile` (CLIENT §1). `deployment` must be a record of the core in
- * these sources: `verifiers.sigma`, `verifiers.shuffle`, `tableChat`, and, in a network record (which lists
- * `libraries`), exactly the core's external libraries (`coreLibraries`); a local record of
- * `script/Deploy.s.sol` lists none and comes from these sources. `names`: the registry record or undefined;
- * `chat`: the lobby chat's { relays, channel } or undefined (no chat); `build`: { commit, version? }.
+ * One network of config.json (CLIENT §1): `network`, `deployment`, `names`, `chat`. `deployment` must be
+ * a record of the core in these sources: `verifiers.sigma`, `verifiers.shuffle`, `tableChat`, and, in a
+ * network record (which lists `libraries`), exactly the core's external libraries (`coreLibraries`); a
+ * local record of `script/Deploy.s.sol` lists none and comes from these sources.
  */
-export function makeConfig({ profile, deployment, names, chat, build }) {
+function networkPart({ profile, deployment, names, chat }) {
   if (deployment.chainId !== profile.chainId) throw new ProfileError(`deployment chain id ${deployment.chainId} differs from ${profile.id} (${profile.chainId})`);
   if (!deployment.verifiers?.sigma || !deployment.verifiers?.shuffle) {
     throw new ProfileError(`deployment of ${profile.id} has no verifiers.sigma / verifiers.shuffle: not the current core`);
@@ -231,29 +246,60 @@ export function makeConfig({ profile, deployment, names, chat, build }) {
     }
   }
   return {
-    version: CONFIG_VERSION,
     network: networkBlock(profile, deployment.token),
     deployment,
     ...(names ? { names: { registry: names.registry, startBlock: names.startBlock } } : {}),
     ...(chat ? { chat: { relays: chat.relays, channel: chat.channel } } : {}),
-    build: { commit: build.commit, ...(build.version ? { version: build.version } : {}) },
   };
 }
 
 /**
- * config.json of the published beta for network `id` (default: networks/index.json "beta"):
- * the deployment record, the names record if present, the lobby chat (not on a local chain: a
- * dev build must not write into the players' channel) and the build.
+ * config.json (CLIENT §1): the app's default network, one with test money, at the top level and,
+ * if `real` is given, the network of the real-money mode in the block of that name. `profile`,
+ * `deployment` (a record of the core in these sources), `names` (the registry record or undefined) and
+ * `chat` (the lobby chat's { relays, channel } or undefined: no chat) describe a network, in `real`
+ * too; `build`: { commit, version? }.
  */
-export function betaConfig({ id = betaNetworkId(), commit, version }) {
+export function makeConfig({ profile, deployment, names, chat, real, build }) {
+  if (real) {
+    if (!profile.testnet) throw new ProfileError(`${profile.id} is not a test network: only a test network can be the default beside a real-money one`);
+    if (real.profile.testnet) throw new ProfileError(`${real.profile.id} is a test network: it cannot be the real-money one`);
+    if (real.profile.chainId === profile.chainId) throw new ProfileError(`${profile.id} and ${real.profile.id} have the same chain id ${profile.chainId}`);
+  }
+  return {
+    version: CONFIG_VERSION,
+    ...networkPart({ profile, deployment, names, chat }),
+    ...(real ? { real: networkPart(real) } : {}),
+    build: { commit: build.commit, ...(build.version ? { version: build.version } : {}) },
+  };
+}
+
+/** What `networkPart` needs for network `id`: its profile, records and lobby chat (none on a local chain: a dev build must not write into the players' channel). */
+function publishedPart(id) {
   const profile = loadNetwork(id);
-  return makeConfig({
+  return {
     profile,
     deployment: readDeployment(id),
     names: readNames(id),
-    chat: profile.chainId === 31337 ? undefined : readChat(),
-    build: { commit, version },
-  });
+    chat: profile.chainId === 31337 ? undefined : readChat({ real: !profile.testnet }),
+  };
+}
+
+/** The real-money network the published app offers: networks/index.json "real" once it has a deployment record; else undefined. */
+export function publishedRealNetworkId() {
+  const id = realNetworkId();
+  return id !== undefined && fs.existsSync(deploymentFiles(id).record) ? id : undefined;
+}
+
+/**
+ * config.json of the published app: the default network `id` (networks/index.json "beta") and the
+ * real-money network `realId` (`publishedRealNetworkId`; null: leave it out), each with its deployment
+ * record, its names record if present and its lobby chat, and the build.
+ */
+export function betaConfig({ id = betaNetworkId(), realId = publishedRealNetworkId(), commit, version }) {
+  const part = publishedPart(id);
+  if (!part.profile.testnet) throw new ProfileError(`${id} is not a test network: the app's default network has test money (networks/index.json "beta")`);
+  return makeConfig({ ...part, real: realId ? publishedPart(realId) : undefined, build: { commit, version } });
 }
 
 /** Command-line helper: `node scripts/lib/networks.mjs <command> [id]`. */
@@ -266,10 +312,18 @@ function main() {
   switch (cmd) {
     case 'beta':
       return out(betaNetworkId());
+    case 'real':
+      // The real-money network the published app offers; an empty line while it has no deployment record.
+      return out(publishedRealNetworkId() ?? '');
     case 'list':
       return out(networkIds().join('\n'));
     case 'check':
       for (const n of id ? [id] : networkIds()) loadNetwork(n);
+      if (!id) {
+        if (!loadNetwork(betaNetworkId()).testnet) throw new ProfileError('networks/index.json: "beta" must name a test network');
+        realNetworkId();
+        readChat();
+      }
       return out(`ok: ${id ?? networkIds().join(', ')}`);
     case 'json':
       return out(loadNetwork(id ?? betaNetworkId()));
@@ -301,7 +355,7 @@ function main() {
       return out(Object.entries(vars).map(([k, v]) => `${k}=${q(v)}`).join('\n'));
     }
     default:
-      process.stderr.write('usage: node scripts/lib/networks.mjs beta | list | check [id] | json [id] | env [id] | config [id] --commit <id> [--version <v>]\n');
+      process.stderr.write('usage: node scripts/lib/networks.mjs beta | real | list | check [id] | json [id] | env [id] | config [id] --commit <id> [--version <v>]\n');
       process.exit(2);
   }
 }

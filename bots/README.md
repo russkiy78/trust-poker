@@ -82,7 +82,7 @@ leave.
 
 ## Running on a test network
 
-1. **Keys, outside the repository.** `bash scripts/new-testnet-keys.sh plasma-testnet` writes fresh
+1. **Keys, outside the repository.** `bash scripts/new-keys.sh plasma-testnet` writes fresh
    testnet keys to `~/.config/trust-poker/plasma-testnet.env` (permissions 600; `DEPLOYER`,
    `PLAYER1..3`) and prints the addresses only. The default bots are `PLAYER1` and
    `PLAYER2`; `PLAYER3` is kept for playing by hand and never used as a bot. More bots: an

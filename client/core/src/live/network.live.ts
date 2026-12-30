@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Live heads-up hands on a test network of networks/ (LIVE_NETWORK, default the beta network of
+// Live heads-up hands on a network of networks/ (LIVE_NETWORK, default the beta network of
 // networks/index.json) against its committed deployment (contracts/deployments/<id>.json), with real
 // proofs computed in this process (LocalProver).
 //   0. checks: chain id, core code, bank binding and token, key ↔ address
@@ -17,8 +17,8 @@
 //   4. both leave (chips return to the owners); session gas is swept back to the owners
 // Writes a JSON log (LIVE_LOG). Keys come from the process environment only (scripts/live.sh
 // sources ~/.config/trust-poker/<id>.env) and are never logged.
-// TESTNET ONLY: chips are bought with test-network dollars of no value. Chips stay in the owners'
-// bank balances and are reused by the next run.
+// Chips stay in the owners' bank balances and are reused by the next run. On a network with real money
+// (LIVE_REAL_MONEY=1) the dollars are real: both players are ours, so the run costs only the fees.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,7 +64,7 @@ const sum = (xs: readonly TxRecord[], f: (x: TxRecord) => bigint) => xs.reduce((
 const tally = (keys: readonly string[]) => keys.reduce<Record<string, number>>((o, k) => ((o[k] = (o[k] ?? 0) + 1), o), {});
 describe.skipIf(!LIVE)(`live: heads-up hands on ${NETWORK_ID}`, () => {
   const profile = repoNetwork(NETWORK_ID);
-  if (!profile.testnet) throw new Error(`${NETWORK_ID} is not a test network`);
+  if (!profile.testnet && process.env.LIVE_REAL_MONEY !== '1') throw new Error(`${NETWORK_ID} is a network with real money: set LIVE_REAL_MONEY=1 to play there`);
   const CHAIN_ID = profile.chainId;
   const gasDecimals = profile.nativeCurrency.decimals;
   const gasUnits = (wei: bigint) => formatUnits(wei, gasDecimals);

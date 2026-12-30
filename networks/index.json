@@ -1,4 +1,5 @@
 {
-  "$comment": "The network the published beta runs on (scripts/publish-beta.sh, desktop builds, bots, live runs). Switching networks: deploy there (scripts/deploy-network.sh <id> --yes), then change this one line. See docs/ARCHITECTURE.md section 13.",
-  "beta": "plasma-testnet"
+  "$comment": "The app's two networks. beta: test money, the default (scripts/publish-beta.sh, desktop builds, bots, live runs). real: real money, offered by the app's switch once contracts/deployments/<id>.json exists. Changing one: deploy there (scripts/deploy-network.sh <id>), then change its line. See docs/ARCHITECTURE.md section 13.",
+  "beta": "plasma-testnet",
+  "real": "plasma"
 }

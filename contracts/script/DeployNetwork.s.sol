@@ -16,7 +16,9 @@ import {DeployBase} from "./DeployBase.sol";
 ///         Environment (set by scripts/deploy-network.sh from the profile):
 ///           NETWORK_ID            the profile's id (networks/<id>.json)
 ///           EXPECT_CHAIN_ID       the profile's chain id; any other chain is refused
-///           NETWORK_TESTNET       must be true
+///           NETWORK_TESTNET       true for a test network
+///           NETWORK_REAL_MONEY    must be true for any other: the script sets it, and broadcasts
+///                                 there only with `--real-money`
 ///           MONEY_TOKEN           the profile's dollar token
 ///           DEPLOYER_PRIVATE_KEY  deployer key (required; never passed on the command line)
 ///           DEPLOYER_ADDRESS      optional; if set, must be the address of the key
@@ -26,7 +28,10 @@ contract DeployNetwork is DeployBase {
         require(
             block.chainid == vm.envUint("EXPECT_CHAIN_ID"), "DeployNetwork: chain id differs from the profile"
         );
-        require(vm.envBool("NETWORK_TESTNET"), "DeployNetwork: test networks only (docs/DEPLOYMENT.md)");
+        require(
+            vm.envBool("NETWORK_TESTNET") || vm.envOr("NETWORK_REAL_MONEY", false),
+            "DeployNetwork: a network with real money (docs/DEPLOYMENT.md)"
+        );
         address token = vm.envAddress("MONEY_TOKEN");
         uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.addr(pk);

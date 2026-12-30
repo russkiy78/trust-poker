@@ -9,23 +9,28 @@
 #                                                   bytecode against the record's commit (read-only)
 #   bash scripts/deploy-network.sh <id> --rehearse  full run against a local node with the chain id
 #
-# Options: --allow-dirty  broadcast although contracts/ has uncommitted changes
+# Options: --real-money   required with --yes on a network whose profile is not a test network: the
+#                         deployment costs real gas and players will bring real money to it
+#          --fork         with --rehearse: the local node is a copy (fork) of the network at its latest
+#                         block, with the real dollar token and precompiles; nothing reaches the network
+#          --allow-dirty  broadcast although contracts/ has uncommitted changes
 #
 # Everything network-specific comes from the profile: chain id, public RPC, explorer, gas token,
 # the dollar token the bank is bound to, the fee policy (fees.minMaxFeePerGasWei,
 # fees.priorityFeeWei) and the hardfork of the local rehearsal (tooling.hardfork).
-# Only test networks are accepted. The network must have the EIP-2537 BLS12-381 precompiles (the
-# shuffle verifier's constructor uses them on chain; CheckDeployment recomputes its commitment key).
+# The network must have the EIP-2537 BLS12-381 precompiles (the shuffle verifier's constructor uses
+# them on chain; CheckDeployment recomputes its commitment key).
 #
 # Environment file (default ~/.config/trust-poker/<id>.env, override with NETWORK_ENV_FILE),
-# written by scripts/new-testnet-keys.sh <id>: DEPLOYER_PRIVATE_KEY, DEPLOYER_ADDRESS, optional
+# written by scripts/new-keys.sh <id>: DEPLOYER_PRIVATE_KEY, DEPLOYER_ADDRESS, optional
 # RPC_URL (a private endpoint; never written into the record).
 # The key is exported to forge through the environment only; it is never printed and never put
 # on a command line. Fee overrides: TIP_WEI, MAX_FEE_WEI.
 #
 # The rehearsal starts anvil with the profile's chain id and hardfork and places the code of
 # contracts/src/dev/TestDollar.sol at the dollar token's address, so the smoke players can mint
-# test dollars.
+# test dollars. With --fork the token is the network's own: the smoke is simulated, as after a real
+# deployment.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTRACTS="$ROOT/contracts"
@@ -33,17 +38,21 @@ BIN="$ROOT/.tools/bin"
 NODE="$BIN/node"
 
 ID="${1:-}"
-[ -n "$ID" ] && [[ "$ID" != --* ]] || { sed -n '3,28p' "${BASH_SOURCE[0]}"; exit 2; }
+[ -n "$ID" ] && [[ "$ID" != --* ]] || { sed -n '3,34p' "${BASH_SOURCE[0]}"; exit 2; }
 shift
 MODE=dry
 ALLOW_DIRTY=0
+REAL_MONEY=0
+FORK=0
 for a in "$@"; do
   case "$a" in
     --yes) MODE=broadcast ;;
     --check) MODE=check ;;
     --rehearse) MODE=rehearse ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
-    -h|--help) sed -n '3,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --real-money) REAL_MONEY=1 ;;
+    --fork) FORK=1 ;;
+    -h|--help) sed -n '3,34p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -54,7 +63,10 @@ say() { echo "== $*"; }
 PROFILE_ENV="$("$NODE" "$ROOT/scripts/lib/networks.mjs" env "$ID")" || die "no valid profile networks/$ID.json"
 eval "$PROFILE_ENV"
 [ "$NETWORK_ID" != anvil ] || die "the local anvil uses contracts/script/Deploy.s.sol (web/scripts/dev.sh)"
-[ "$NETWORK_TESTNET" = true ] || die "$NETWORK_ID is not a test network"
+if [ "$NETWORK_TESTNET" != true ] && [ "$MODE" = broadcast ] && [ "$REAL_MONEY" != 1 ]; then
+  die "$NETWORK_NAME is a network with real money: add --real-money to --yes to deploy there"
+fi
+[ "$FORK" = 0 ] || [ "$MODE" = rehearse ] || die "--fork is an option of --rehearse"
 [ -n "$NETWORK_MONEY_TOKEN" ] || die "networks/$ID.json names no dollar token (money.token)"
 CHAIN_ID="$NETWORK_CHAIN_ID"
 
@@ -95,26 +107,31 @@ SMOKE_MINT=false
 if [ "$MODE" = rehearse ]; then
   RPC="http://127.0.0.1:$REHEARSAL_PORT"
   RECORD_NAME="$NETWORK_ID-rehearsal"
+  [ "$FORK" = 0 ] || RECORD_NAME="$NETWORK_ID-fork-rehearsal"
   RECORD_RPC="$RPC"
-  RECORD_NETWORK="$NETWORK_NAME rehearsal (local anvil)"
+  RECORD_NETWORK="$NETWORK_NAME rehearsal (local anvil$([ "$FORK" = 0 ] || echo " fork"))"
   LOG="$(mktemp -d)"
   export FOUNDRY_BROADCAST="$LOG/broadcast"   # keep the real broadcast log untouched
-  say "starting anvil --hardfork $NETWORK_HARDFORK --chain-id $CHAIN_ID on port $REHEARSAL_PORT"
-  "$ANVIL" --hardfork "$NETWORK_HARDFORK" --chain-id "$CHAIN_ID" --port "$REHEARSAL_PORT" >"$LOG/anvil.log" 2>&1 &
+  FORK_ARGS=()
+  [ "$FORK" = 0 ] || FORK_ARGS=(--fork-url "$NETWORK_RPC")
+  say "starting anvil --hardfork $NETWORK_HARDFORK --chain-id $CHAIN_ID ${FORK_ARGS[*]} on port $REHEARSAL_PORT"
+  "$ANVIL" --hardfork "$NETWORK_HARDFORK" --chain-id "$CHAIN_ID" "${FORK_ARGS[@]}" --port "$REHEARSAL_PORT" >"$LOG/anvil.log" 2>&1 &
   ANVIL_PID=$!
   for _ in $(seq 1 50); do "$CAST" chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 0.2; done
   # Public dev account 0 of the well-known anvil mnemonic: never a secret.
   DEPLOYER_PRIVATE_KEY="$("$CAST" wallet private-key --mnemonic "$ANVIL_MNEMONIC" --mnemonic-index 0)"
   DEPLOYER_ADDRESS="$("$CAST" wallet address --mnemonic "$ANVIL_MNEMONIC" --mnemonic-index 0)"
   export DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS
-  say "placing TestDollar code at the dollar token $NETWORK_MONEY_TOKEN (rehearsal only)"
   (cd "$CONTRACTS" && "$FORGE" build >/dev/null)
-  CODE="$(cd "$CONTRACTS" && "$FORGE" inspect src/dev/TestDollar.sol:TestDollar deployedBytecode)"
-  "$CAST" rpc --rpc-url "$RPC" anvil_setCode "$NETWORK_MONEY_TOKEN" "$CODE" >/dev/null
-  SMOKE_MINT=true
+  if [ "$FORK" = 0 ]; then
+    say "placing TestDollar code at the dollar token $NETWORK_MONEY_TOKEN (rehearsal only)"
+    CODE="$(cd "$CONTRACTS" && "$FORGE" inspect src/dev/TestDollar.sol:TestDollar deployedBytecode)"
+    "$CAST" rpc --rpc-url "$RPC" anvil_setCode "$NETWORK_MONEY_TOKEN" "$CODE" >/dev/null
+    SMOKE_MINT=true
+  fi
 else
   ENV_FILE="${NETWORK_ENV_FILE:-$HOME/.config/trust-poker/$NETWORK_ID.env}"
-  [ -f "$ENV_FILE" ] || die "$ENV_FILE not found (scripts/new-testnet-keys.sh $NETWORK_ID writes it)"
+  [ -f "$ENV_FILE" ] || die "$ENV_FILE not found (scripts/new-keys.sh $NETWORK_ID writes it)"
   set -a
   # shellcheck disable=SC1090
   . "$ENV_FILE"
@@ -131,6 +148,9 @@ else
   fi
 fi
 export NETWORK_ID NETWORK_TESTNET
+# DeployNetwork.s.sol accepts a network with real money only from this script, which has asked for
+# --real-money before any broadcast.
+export NETWORK_REAL_MONEY="$([ "$NETWORK_TESTNET" = true ] && echo false || echo true)"
 export EXPECT_CHAIN_ID="$CHAIN_ID" MONEY_TOKEN="$NETWORK_MONEY_TOKEN"
 RECORD_REL="deployments/$RECORD_NAME.json"
 RECORD="$CONTRACTS/$RECORD_REL"
@@ -200,7 +220,7 @@ DEPLOY=("$FORGE" script script/DeployNetwork.s.sol:DeployNetwork --rpc-url "$RPC
   --with-gas-price "$MAX_FEE" --priority-gas-price "$TIP")
 
 if [ "$MODE" = dry ]; then
-  say "dry run: simulation only, nothing is sent (use --yes to broadcast)"
+  say "dry run: simulation only, nothing is sent (use --yes$([ "$NETWORK_TESTNET" = true ] || echo " --real-money") to broadcast)"
   (cd "$CONTRACTS" && "${DEPLOY[@]}")
   exit 0
 fi
@@ -227,7 +247,10 @@ LOG_DIR="${FOUNDRY_BROADCAST:-$CONTRACTS/broadcast}"
   --gas-symbol "$NETWORK_GAS_SYMBOL" --gas-decimals "$NETWORK_GAS_DECIMALS" \
   --commit "$COMMIT" --dirty "$DIRTY" --tool "$TOOL"
 
-if [ "$MODE" = rehearse ]; then
+if [ "$MODE" = rehearse ] && [ "$FORK" = 1 ]; then
+  run_checks simulate
+  verify_sources --check-only
+elif [ "$MODE" = rehearse ]; then
   run_checks broadcast
   say "smoke transactions on the rehearsal node (gas used)"
   "$NODE" -e '

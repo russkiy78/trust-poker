@@ -232,5 +232,5 @@ export function ownerGasReserve(p: NetworkProfile, maxFeePerGas: bigint): bigint
   return needed > p.gasBudget.ownerReserve ? needed : p.gasBudget.ownerReserve;
 }
 
-/** Faucets for the gas token or the dollar token (test networks). */
+/** Where to get the gas token or the dollar token: faucets on a test network, a bridge or markets on one with real money. */
 export const faucetsFor = (p: NetworkProfile, asset: Faucet['asset']): Faucet[] => p.faucets.filter((f) => f.asset === asset);

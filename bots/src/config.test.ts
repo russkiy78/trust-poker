@@ -31,6 +31,14 @@ describe('deployment record of the current core', () => {
   });
 });
 
+describe('real money', () => {
+  it('the bots refuse the network with real money, deployed or not', () => {
+    const { real } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'networks/index.json'), 'utf8')) as { real: string };
+    expect(() => testnetNetwork(real)).toThrow(`${real} is not a test network: the bots play on test networks only`);
+    expect(() => testnetNetwork(real, ['https://rpc.example.org'])).toThrow(/test networks only/);
+  });
+});
+
 describe('own addresses', () => {
   it('reads every *_ADDRESS of the env files, nothing else', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-env-'));

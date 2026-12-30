@@ -69,9 +69,10 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "### Trust Poker $v ($GITHUB_REF_TYPE $GITHUB_REF_NAME, ${GITHUB_SHA:0:12})" >> "$GITHUB_STEP_SUMMARY"
 
-      # The bundled config.json talks to the core of the beta network's record (networks/index.json
-      # -> contracts/deployments/<id>.json); players of the site and of the app must meet at the same
-      # core. A release tag stops on a mismatch; a test build only warns.
+      # The bundled config.json talks to the cores of the app's networks (networks/index.json ->
+      # contracts/deployments/<id>.json: test money, and real money once deployed); players of the site
+      # and of the app must meet at the same cores. A release tag stops on a mismatch; a test build only
+      # warns.
       - name: The public site plays on the same core
         run: |
           level=warning; [ "$GITHUB_REF_TYPE" = tag ] && level=error
@@ -80,9 +81,13 @@ jobs:
           site=https://russkiy78.github.io/trust-poker-beta
           beta="$(node scripts/lib/networks.mjs beta)"
           core="$(node -p "require('./contracts/deployments/$beta.json').core")"
-          site_core="$(curl -fsSL --retry 3 "$site/config.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).deployment.core))')"
-          echo "core $core, site core $site_core"
+          real="$(node scripts/lib/networks.mjs real)"
+          real_core="none"
+          [ -z "$real" ] || real_core="$(node -p "require('./contracts/deployments/$real.json').core")"
+          read -r site_core site_real_core < <(curl -fsSL --retry 3 "$site/config.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s);console.log(c.deployment.core, c.real?.deployment.core ?? "none")})')
+          echo "core $core, site core $site_core; with real money: core $real_core, site core $site_real_core"
           [ "${site_core,,}" = "${core,,}" ] || problem "the site plays on core $site_core, this build on $core (publish the site first)"
+          [ "${site_real_core,,}" = "${real_core,,}" ] || problem "with real money the site plays on core $site_real_core, this build on $real_core (publish the site first)"
           exit $failed
 
   build:

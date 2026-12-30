@@ -146,6 +146,22 @@ CHAIN="$(AT_TAG "contracts/deployments/$NETWORK.json" | json 'x.chainId')"
 SITE_CORE="$(curl -fsSL --retry 3 "$SITE/config.json" | json 'x.deployment.core')"
 [ "${SITE_CORE,,}" = "${CORE,,}" ] || die "the site plays on core $SITE_CORE, $TAG on $CORE: publish the site first (scripts/publish-beta.sh)"
 say "site plays on core $CORE"
+# The network with real money, once it has a deployment record at the tag (scripts/lib/networks.mjs).
+REAL="$(AT_TAG networks/index.json | json 'x.real')"
+if [ -n "$REAL" ] && ! git -C "$ROOT" cat-file -e "$COMMIT:contracts/deployments/$REAL.json" 2>/dev/null; then REAL=""; fi
+REAL_CORE=""
+if [ -n "$REAL" ]; then
+  REAL_PROFILE="$(AT_TAG "networks/$REAL.json")"
+  REAL_NAME="$(json 'x.name' <<<"$REAL_PROFILE")"
+  REAL_EXPLORER="$(json 'x.explorerUrl' <<<"$REAL_PROFILE")"
+  REAL_MONEY="$(json 'x.money.symbol' <<<"$REAL_PROFILE")"
+  REAL_GAS="$(json 'x.nativeCurrency.symbol' <<<"$REAL_PROFILE")"
+  REAL_CORE="$(AT_TAG "contracts/deployments/$REAL.json" | json 'x.core')"
+  REAL_CHAIN="$(AT_TAG "contracts/deployments/$REAL.json" | json 'x.chainId')"
+fi
+SITE_REAL_CORE="$(curl -fsSL --retry 3 "$SITE/config.json" | json 'x.real && x.real.deployment.core')"
+[ "${SITE_REAL_CORE,,}" = "${REAL_CORE,,}" ] || die "with real money the site plays on core ${SITE_REAL_CORE:-(none)}, $TAG on ${REAL_CORE:-(none)}: publish the site first (scripts/publish-beta.sh)"
+[ -z "$REAL" ] || say "with real money the site plays on core $REAL_CORE"
 gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 && die "release $TAG already exists in $PUBLIC_REPO"
 
 # ---------------------------------------------------------------- 4. release notes
@@ -175,11 +191,21 @@ else
   MAC_INSTALL=""
   MAC_CHECK=""
 fi
+BETA_NOTE="**Beta on $NETWORK_NAME.** You play with free test $MONEY_SYMBOL ($MONEY_FAUCETS) and pay the network's small fees in test $GAS_SYMBOL ($GAS_FAUCETS)."
+REAL_ROW=""
+if [ -n "$REAL" ]; then
+  BETA_NOTE+=" The switch at the top of the app changes to real money on $REAL_NAME: there you play with $REAL_MONEY and pay the fees in $REAL_GAS."
+  REAL_ROW="
+| Network with real money | $REAL_NAME (chain $REAL_CHAIN) |
+| Game contract there | [\`$REAL_CORE\`]($REAL_EXPLORER/address/$REAL_CORE) |"
+else
+  BETA_NOTE+=" Nothing here has monetary value."
+fi
 {
   cat <<EOF
 **Trust Poker** is No-Limit Texas Hold'em that runs entirely on a blockchain: the cards are shuffled and dealt with cryptography and zero-knowledge proofs, so there is no server and no dealer to trust.
 
-> **Beta on $NETWORK_NAME.** You play with free test $MONEY_SYMBOL ($MONEY_FAUCETS) and pay the network's small fees in test $GAS_SYMBOL ($GAS_FAUCETS). Nothing here has monetary value.
+> $BETA_NOTE
 
 No installation needed: you can also **play in the browser** at $SITE/
 
@@ -220,7 +246,7 @@ $MAC_CHECK- Windows (PowerShell): \`Get-FileHash .\\$EXE\`
 |---|---|
 | Version | $VERSION |
 | Network | $NETWORK_NAME (chain $CHAIN) |
-| Game contract | [\`$CORE\`]($EXPLORER/address/$CORE) |
+| Game contract | [\`$CORE\`]($EXPLORER/address/$CORE) |$REAL_ROW
 | Source revision | \`$SHORT\` |
 
 The "Source code" archives that GitHub adds below hold this build repository only, not the game's source code.

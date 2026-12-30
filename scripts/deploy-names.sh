@@ -7,22 +7,26 @@
 # the path), never argv.
 #
 #   bash scripts/deploy-names.sh <id>          simulate
-#   bash scripts/deploy-names.sh <id> --yes    deploy and record
+#   bash scripts/deploy-names.sh <id> --yes    deploy and record; on a network that is not a test
+#                                              network also --real-money
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$ROOT/.tools/bin:$PATH"
 ID="${1:-}"
-[ -n "$ID" ] && [[ "$ID" != --* ]] || { sed -n '3,10p' "${BASH_SOURCE[0]}"; exit 2; }
+[ -n "$ID" ] && [[ "$ID" != --* ]] || { sed -n '3,11p' "${BASH_SOURCE[0]}"; exit 2; }
 die() { echo "deploy-names: $*" >&2; exit 1; }
-YES=0
-case "${2:-}" in
-  "") ;;
-  --yes) YES=1 ;;
-  *) die "unknown argument: $2" ;;
-esac
+YES=0 REAL_MONEY=0
+for a in "${@:2}"; do
+  case "$a" in
+    --yes) YES=1 ;;
+    --real-money) REAL_MONEY=1 ;;
+    *) die "unknown argument: $a" ;;
+  esac
+done
 eval "$(node "$ROOT/scripts/lib/networks.mjs" env "$ID")" || die "no valid profile networks/$ID.json"
 [ "$NETWORK_ID" != anvil ] || die "on the local anvil run script/DeployNames.s.sol directly"
-[ "$NETWORK_TESTNET" = true ] || die "$NETWORK_ID is not a test network"
+[ "$NETWORK_TESTNET" = true ] || [ "$YES" = 0 ] || [ "$REAL_MONEY" = 1 ] \
+  || die "$NETWORK_NAME is a network with real money: add --real-money to --yes to deploy there"
 ENV_FILE="${NETWORK_ENV_FILE:-$HOME/.config/trust-poker/$NETWORK_ID.env}"
 RECORD="deployments/$NETWORK_ID-names.json"
 [ -f "$ENV_FILE" ] || die "missing $ENV_FILE"
