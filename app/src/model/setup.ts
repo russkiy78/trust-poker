@@ -86,6 +86,15 @@ export function setupProgress(s: SetupInputs, nowSec: number): SetupProgress {
 }
 
 /**
+ * The step the wizard opens by itself: the first unfinished one, or step 1 while the built-in wallet
+ * is locked — every unfinished step needs it, and step 1 has the form that unlocks it (a device set
+ * up for the other kind of money, a reload in the middle of the setup).
+ */
+export function resumeStep(p: Pick<SetupProgress, 'current'>, wallet: SetupInputs['setup']['wallet']): number | null {
+  return p.current !== null && wallet === 'locked' ? 1 : p.current;
+}
+
+/**
  * Wallet confirmations the wizard announces up front: a browser wallet asks eight times after
  * connecting (network, nickname, master key twice, session permission, move fees, and two for
  * adding money: the token's permit signature and the deposit — or approve and deposit where the

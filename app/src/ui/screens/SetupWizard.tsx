@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MASTER_KEY_PURPOSE, dollarsInput, parseDollars } from '@trust-poker/core';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
-import { SETUP_STEP_COUNT, expectedConfirmations, isUserRejection, setupInputsKnown, setupProgress, type SetupProgress, type SetupStepId } from '../../model/setup';
+import { SETUP_STEP_COUNT, expectedConfirmations, isUserRejection, resumeStep, setupInputsKnown, setupProgress, type SetupProgress, type SetupStepId } from '../../model/setup';
 import type { AppState } from '../../port/port';
 import { clock } from '../../port/clock';
 import { navigate, setupHref, type SetupRoute } from '../app/router';
@@ -154,7 +154,7 @@ export function WizardOverview({ compact, route }: { compact?: boolean; route?: 
   const { state } = useApp();
   const progress = useSetupProgress();
   const kind = state.account.wallet?.kind ?? null;
-  const next = progress.current ?? SETUP_STEP_COUNT;
+  const next = resumeStep(progress, state.setup.wallet) ?? SETUP_STEP_COUNT;
   return (
     <div className={`wiz-overview${compact ? ' wiz-overview--compact' : ''}`} data-testid="wiz-overview">
       {!compact && <p className="wiz-lead">{t('wiz.overview.lead')}</p>}
@@ -234,7 +234,7 @@ export function SetupWizard({ route }: { route: SetupRoute }) {
           : 'ready'
         : progress.doneCount === 0 && su.wallet === 'none'
           ? 'overview'
-          : progress.current!;
+          : resumeStep(progress, su.wallet)!;
   const go = (v: SetupRoute['step']) => navigate(setupHref(v, { check: route.check, ret: route.ret }));
   const step = typeof view === 'number' ? progress.steps[view - 1]! : null;
 
@@ -316,7 +316,7 @@ export function SetupWizard({ route }: { route: SetupRoute }) {
           <div className="wiz-ready__icon">
             <Icon name={progress.complete ? 'check' : 'alert'} size={30} />
           </div>
-          <p className="wiz-lead">{progress.complete ? t('wiz.ready.lead') : t('wiz.continue', { n: progress.current ?? 1 })}</p>
+          <p className="wiz-lead">{progress.complete ? t('wiz.ready.lead') : t('wiz.continue', { n: resumeStep(progress, su.wallet) ?? 1 })}</p>
           <dl className="wiz-kv">
             {a.wallet && (
               <div className="wiz-kv__row">
@@ -360,8 +360,8 @@ export function SetupWizard({ route }: { route: SetupRoute }) {
                 <Icon name="chevronRight" size={18} />
               </a>
             ) : (
-              <button className="btn btn--primary btn--lg" onClick={() => go(progress.current)}>
-                {t('wiz.continue', { n: progress.current ?? 1 })}
+              <button className="btn btn--primary btn--lg" onClick={() => go(resumeStep(progress, su.wallet))}>
+                {t('wiz.continue', { n: resumeStep(progress, su.wallet) ?? 1 })}
               </button>
             )}
           </div>

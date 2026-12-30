@@ -3,7 +3,7 @@
 // resume at the first unfinished step.
 import { describe, expect, it } from 'vitest';
 import { UserRejectedRequestError } from 'viem';
-import { expectedConfirmations, grantUsable, isUserRejection, setupInputsKnown, setupProgress, type SetupInputs } from './setup';
+import { expectedConfirmations, grantUsable, isUserRejection, resumeStep, setupInputsKnown, setupProgress, type SetupInputs } from './setup';
 
 const NOW = 1_800_000_000;
 
@@ -96,6 +96,17 @@ describe('setupProgress', () => {
     expect(setupProgress(s, NOW).complete).toBe(true);
     s.setup.wallet = 'none';
     expect(setupProgress(s, NOW).current).toBe(1);
+  });
+
+  // Found by the switch to real money (CLIENT §1.1): the wallet of the device is locked and nothing is
+  // set up on the other network; the wizard opened step 2 and described a browser wallet's prompt.
+  it('with a locked built-in wallet an unfinished setup resumes at step 1, which unlocks it', () => {
+    const s = fresh();
+    s.setup.wallet = 'locked';
+    expect(setupProgress(s, NOW).current).toBe(2);
+    expect(resumeStep(setupProgress(s, NOW), 'locked')).toBe(1);
+    expect(resumeStep(setupProgress(s, NOW), 'connected')).toBe(2);
+    expect(resumeStep(setupProgress(all(), NOW), 'locked')).toBeNull();
   });
 
   it('an expired or revoked grant reopens step 4; low session gas reopens step 5; no free chips step 6', () => {
