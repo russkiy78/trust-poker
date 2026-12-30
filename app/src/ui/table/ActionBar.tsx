@@ -16,6 +16,7 @@ import {
   presets,
   raiseLabel,
   sliderToAmount,
+  takesText,
   toAct,
   type ActCall,
   type Choice,
@@ -118,12 +119,6 @@ function PresetButton({ p, range, bb, pressed, onPick }: { p: Preset; range: Rai
   );
 }
 
-function isTyping(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement | null;
-  const tag = el?.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el?.isContentEditable;
-}
-
 export function ActionBar({ s, onAct }: { s: TableSnapshot; onAct: (c: ActCall) => void }) {
   const { t, fmt } = useI18n();
   const now = useNow(250);
@@ -173,7 +168,7 @@ export function ActionBar({ s, onAct }: { s: TableSnapshot; onAct: (c: ActCall) 
   useEffect(() => {
     if (!legal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e) || document.querySelector('.dialog')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || takesText(e.target as HTMLInputElement | null) || document.querySelector('.dialog')) return;
       const c = choiceForKey(e.key);
       if (!c) return;
       e.preventDefault();

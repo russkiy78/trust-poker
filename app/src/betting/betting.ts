@@ -247,6 +247,16 @@ export function allInPress(armedAt: number | null, now: number): { send: boolean
   return { send: false, armedAt: now };
 }
 
+/**
+ * The element takes typed text, so a letter there is no shortcut. A ticked switch ("Sit out next
+ * hand") or the raise slider keeps the focus after a click and takes no text.
+ */
+export function takesText(el: { tagName: string; type?: string; isContentEditable?: boolean } | null): boolean {
+  if (!el) return false;
+  if (el.tagName === 'INPUT') return !['checkbox', 'radio', 'range', 'button'].includes(el.type ?? 'text');
+  return el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.isContentEditable;
+}
+
 export function choiceForKey(key: string): Choice | null {
   const k = key.toUpperCase();
   for (const [choice, sk] of Object.entries(SHORTCUTS) as [Choice, string][]) if (sk === k) return choice;

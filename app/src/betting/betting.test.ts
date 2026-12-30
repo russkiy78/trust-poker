@@ -15,6 +15,7 @@ import {
   presets,
   raiseLabel,
   sliderToAmount,
+  takesText,
   toAct,
   type BettingContext,
 } from './betting';
@@ -259,6 +260,17 @@ describe('toAct and shortcuts', () => {
     expect(choiceForKey('r')).toBe('raise');
     expect(choiceForKey('a')).toBe('allIn');
     expect(choiceForKey('x')).toBeNull();
+  });
+
+  // After a click on "Sit out next hand" the switch kept the focus and the keys did nothing: the
+  // player's turn ran out (browser test of a hand, scripts/e2e-money.mjs).
+  it('the keys work while a switch or the slider has the focus, not while text is typed', () => {
+    for (const type of ['checkbox', 'radio', 'range']) expect(takesText({ tagName: 'INPUT', type })).toBe(false);
+    for (const type of ['text', 'password', 'number', undefined]) expect(takesText({ tagName: 'INPUT', type })).toBe(true);
+    expect(takesText({ tagName: 'TEXTAREA' })).toBe(true);
+    expect(takesText({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(takesText({ tagName: 'BUTTON' })).toBe(false);
+    expect(takesText(null)).toBe(false);
   });
 
   // One A press sent an all-in at once; now the first arms, a second within 2 s sends.
