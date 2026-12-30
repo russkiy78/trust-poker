@@ -5,6 +5,7 @@ import { HandState, SeatStatus, Street, isZeroAddress } from '../../model/types'
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
 import { navigate } from '../app/router';
+import { RealMoneyBadge } from '../app/MoneySwitch';
 import { NetworkBadge } from '../app/Shell';
 import { useApp } from '../app/store';
 import { setupGateHref, useSetupProgress } from './SetupWizard';
@@ -187,6 +188,7 @@ export function TableScreen({ tableId, frame, seat, windowed = false }: { tableI
             </span>
           ))}
         </nav>
+        <RealMoneyBadge />
         <SoundToggle />
         <button
           type="button"

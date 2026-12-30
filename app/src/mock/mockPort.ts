@@ -6,8 +6,9 @@ import type { ActCall } from '../betting/betting';
 import { lobbyTableFromView } from '../model/lobby';
 import type { LobbyTable, RpcEndpoint, TableSnapshot } from '../model/snapshot';
 import { HandState, SeatStatus, Street, type Hex, type TableParams, type TableView } from '../model/types';
-import type { AppState, ClientPort, Commands, CreatedTable, DevControls, SetupState, Toast } from '../port/port';
+import type { AppState, ClientPort, Commands, CreatedTable, DevControls, NetworkInfo, SetupState, Toast } from '../port/port';
 import { clock } from '../port/clock';
+import { openMode } from '../config/moneyMode';
 import { ME, MY_SESSION, emptySeat, idleHand, mkAddr, snap, table as mkTable } from './build';
 import { HISTORY_MY_SEAT, NO_ACCOUNT, mockAccount, mockDevice, mockHistory, mockLobby, mockNames, mockRpc, mockTableChat, mockTables } from './data';
 import { SCENARIOS, scenarioForTable } from './scenarios';
@@ -15,6 +16,8 @@ import { SCENARIOS, scenarioForTable } from './scenarios';
 export interface MockOptions {
   /** Start with a connected wallet (true) or on the welcome screen (false). */
   connected?: boolean;
+  /** The app as it is on the network with real money (CLIENT §1.1). */
+  real?: boolean;
   /** Called when a mock action advances the scenario, to keep the URL in sync. */
   onFrame?: (tableId: bigint, frame: number) => void;
 }
@@ -25,6 +28,32 @@ function inviteLink(tableId: bigint): string {
   const base = typeof location !== 'undefined' ? `${location.origin}${location.pathname}${location.search}` : 'https://example.invalid/';
   return `${base}#/join/${tableId}/0x${key}`;
 }
+
+/** What differs between the two networks of the app (networks/plasma-testnet.json, networks/plasma.json). */
+const MOCK_TEST = {
+  name: 'Plasma Testnet',
+  chainId: 9746,
+  real: false,
+  other: 'Plasma',
+  money: { symbol: 'USDC', decimals: 6, token: '0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D', sharesNativeBalance: false },
+  faucets: [
+    { asset: 'money', name: 'Circle (USDC)', url: 'https://faucet.circle.com' },
+    { asset: 'gas', name: 'OpenFaucet (XPL)', url: 'https://openfaucet.org/' },
+  ],
+  rpcUrl: 'https://testnet-rpc.plasma.to',
+} satisfies Partial<NetworkInfo>;
+const MOCK_REAL = {
+  name: 'Plasma',
+  chainId: 9745,
+  real: true,
+  other: 'Plasma Testnet',
+  money: { symbol: 'USDT0', decimals: 6, token: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', sharesNativeBalance: false },
+  faucets: [
+    { asset: 'money', name: 'Stargate (USDT0)', url: 'https://stargate.finance/bridge' },
+    { asset: 'gas', name: 'CoinGecko (XPL)', url: 'https://www.coingecko.com/en/coins/plasma' },
+  ],
+  rpcUrl: 'https://rpc.plasma.to',
+} satisfies Partial<NetworkInfo>;
 
 /** A connected mock account has finished steps 1–6 of the wizard (the proving files are partial). */
 const MOCK_SETUP = (connected: boolean): SetupState => ({
@@ -76,20 +105,13 @@ export class MockPort implements ClientPort {
       boot: { kind: 'ready' },
       shell: 'web',
       network: {
-        name: 'Plasma Testnet',
-        chainId: 9746,
+        ...(opts.real ? MOCK_REAL : MOCK_TEST),
         gas: { symbol: 'XPL', decimals: 18 },
-        money: { symbol: 'USDC', decimals: 6, token: '0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D', sharesNativeBalance: false },
-        faucets: [
-          { asset: 'money', name: 'Circle (USDC)', url: 'https://faucet.circle.com' },
-          { asset: 'gas', name: 'OpenFaucet (XPL)', url: 'https://openfaucet.org/' },
-        ],
         gasPrice: 10_000_007n,
         gasUsd: 0.047,
         local: false,
         commit: 'mock',
         version: '0.0.0',
-        rpcUrl: 'https://testnet-rpc.plasma.to',
         rpcListUrl: 'https://docs.plasma.org/docs/plasma-chain/tools/rpc-providers.md',
         core: '0x541c26aa728414fAF0Cc4b962AD884832Fc4e248',
         bank: '0x3F4e53C97F27bA3C93336eb8F457Eb2746cd4473',
@@ -107,7 +129,7 @@ export class MockPort implements ClientPort {
       account: connected ? mockAccount() : NO_ACCOUNT,
       lobby: mockLobby(),
       device: mockDevice(),
-      rpc: mockRpc(),
+      rpc: mockRpc(opts.real),
       invites: [40n],
       table: null,
       tableHistory: null,
@@ -387,6 +409,12 @@ export class MockPort implements ClientPort {
       this.set({ tableHistory: { tableId, records, loading: false, complete: true, error: null } });
     },
     canCloseWindow: async () => true,
+    // Nothing is stored: `?mock&money=real` in the address is the whole state (main.tsx).
+    switchMoney: async (real, hash = '') => {
+      if (this.state.stayOnline) return false;
+      openMode(real ? 'real' : 'test', hash);
+      return true;
+    },
     diagnostics: () => '# Trust Poker diagnostics\nmock data (no chain)',
     dismissToast: (id) => this.set({ toasts: this.state.toasts.filter((t) => t.id !== id) }),
     setEmptyTablesAge: () => {},

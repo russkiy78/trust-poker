@@ -53,8 +53,8 @@
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "CardGame",
-    "shortDescription": "On-chain No-Limit Texas Hold'em with mental-poker cryptography (beta, test dollars)",
-    "longDescription": "Trust Poker is a fully on-chain No-Limit Texas Hold'em client. Cards are shuffled and dealt with mental-poker cryptography and zero-knowledge proofs; there is no server and no dealer. Beta on a test network with test dollars only.",
+    "shortDescription": "On-chain No-Limit Texas Hold'em with mental-poker cryptography (beta)",
+    "longDescription": "Trust Poker is a fully on-chain No-Limit Texas Hold'em client. Cards are shuffled and dealt with mental-poker cryptography and zero-knowledge proofs; there is no server and no dealer. Beta: test dollars on a test network by default, real dollars on a network of their own.",
     "copyright": "Copyright 2026 Trust Poker contributors",
     "publisher": "Trust Poker contributors"
   }

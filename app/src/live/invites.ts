@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Private-table invites (docs/CLIENT.md §4, client decisions): the host derives a per-table
 // invite key from its master secret (deriveInviteKey, `n` = rotation counter), sets its address as
-// `inviteSigner`, and shares `…/#/join/<tableId>/<inviteKey>`. The key stays in the URL fragment
-// (never sent to a server). Any holder signs `Invite(tableId, owner)` for their own owner address.
+// `inviteSigner`, and shares `…/?money=<test or real>#/join/<tableId>/<inviteKey>`. The key stays in
+// the URL fragment (never sent to a server). Any holder signs `Invite(tableId, owner)` for their own
+// owner address.
 import { getAddress, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { deriveInviteKey } from '@trust-poker/core';
+import { modeInSearch, type MoneyMode } from '../config/moneyMode';
 import { kvGet, kvSet } from '../storage/kv';
 
 export interface InviteScope {
@@ -19,10 +21,18 @@ export function inviteLink(pageUrl: string, tableId: bigint, key: Hex): string {
   return `${base}#/join/${tableId}/${key}`;
 }
 
-/** Parses an invite link or bare fragment (`#/join/<id>/<key>`). */
-export function parseInviteLink(text: string): { tableId: bigint; key: Hex } | null {
-  const m = /#\/join\/(\d+)\/(0x[0-9a-fA-F]{64})(?![0-9a-fA-F])/.exec(text.trim());
-  return m ? { tableId: BigInt(m[1]!), key: m[2]!.toLowerCase() as Hex } : null;
+/**
+ * Parses an invite link or bare fragment (`#/join/<id>/<key>`). `mode`: the network the link's address
+ * names (CLIENT §1.1), test money when it names none, or null for a bare fragment (no address: the
+ * network this window is on).
+ */
+export function parseInviteLink(text: string): { tableId: bigint; key: Hex; mode: MoneyMode | null } | null {
+  const m = /^(.*?)#\/join\/(\d+)\/(0x[0-9a-fA-F]{64})(?![0-9a-fA-F])/s.exec(text.trim());
+  if (!m) return null;
+  // The address may stand in a message: only its query counts.
+  const page = m[1]!.split(/\s/).pop()!;
+  const mode = page === '' ? null : (modeInSearch(page.includes('?') ? page.slice(page.indexOf('?')) : '') ?? 'test');
+  return { tableId: BigInt(m[2]!), key: m[3]!.toLowerCase() as Hex, mode };
 }
 
 /** Address that signs invites made with `key`. */

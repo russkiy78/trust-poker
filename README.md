@@ -21,6 +21,9 @@ network, the dollar token's issuer and the client you run, which is open source
 - Public beta on Plasma Testnet, played for test USDC (one chip = $0.01): web app and desktop installers at
   https://github.com/russkiy78/trust-poker-beta. Contract addresses: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
   §B1 and [`contracts/deployments/`](contracts/deployments/).
+- The same app plays for real dollars (USDT0) on Plasma once the contracts are deployed there: a switch between
+  test and real money, test money by default ([`docs/CLIENT.md`](docs/CLIENT.md) §1.1,
+  [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §B2).
 - License: MIT or Apache-2.0, at your option ([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE));
   third-party code in [`NOTICE`](NOTICE).
 
@@ -49,7 +52,7 @@ The next hand is prepared during the current one. Details: [`docs/PROTOCOL.md`](
 | [`docs/BOARD_KEY.md`](docs/BOARD_KEY.md) | Why the key escrow of a resilient hand opens no hole card: the argument and what it requires of contract and client |
 | [`docs/CLIENT.md`](docs/CLIENT.md) | Beta client specification (web and desktop) |
 | [`docs/TEST_UI.md`](docs/TEST_UI.md) | Developer test UI specification |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deploying to a network, the current deployment |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deploying to a network, facts and deployments per network |
 | [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md) | Guide for beta players |
 | [`docs/references/`](docs/references/) | External documents the protocol relies on (papers, EIPs, RFC 9380) |
 
@@ -63,7 +66,7 @@ The next hand is prepared during the current one. Details: [`docs/PROTOCOL.md`](
 | `desktop/` | Desktop shell (Tauri 2): wallet storage, close guard, allow-listed links |
 | `web/` | Developer test UI for manual testing on a local chain |
 | `bots/` | Bot players for testing tables |
-| `networks/` | Network profiles (chain, RPCs, dollar token, fees, faucets); `index.json` names the beta network |
+| `networks/` | Network profiles (chain, RPCs, dollar token, fees, where to get tokens); `index.json` names the networks for test and for real money |
 | `scripts/` | Toolchain installers, network-profile library, deploy, source verification and publish scripts |
 | `docs/` | Specifications and documentation (above) |
 

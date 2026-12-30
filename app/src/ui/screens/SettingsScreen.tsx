@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RpcEndpoint } from '../../model/snapshot';
 import { useI18n } from '../../i18n';
 import { clock } from '../../port/clock';
+import { MoneySwitch } from '../app/MoneySwitch';
 import { LangMenu, Page } from '../app/Shell';
 import { isRpcUrl } from '../../model/rpcUrl';
 import { useApp } from '../app/store';
@@ -89,12 +90,21 @@ export function SettingsScreen({ section }: { section: string }) {
                     {t('set.network.text')}
                   </p>
                 </div>
-                <span className="badge badge--ok">
+                <span className={`badge ${state.network.real ? 'badge--gold' : 'badge--ok'}`}>
                   <span className="dot" />
                   {state.network.name} · {state.network.chainId}
                 </span>
               </div>
               <div className="panel__body">
+                {state.network.other !== null && (
+                  <div className="pref" data-testid="settings-money">
+                    <div>
+                      <b>{t('mode.title')}</b>
+                      <p className="field__hint">{t('set.money.text')}</p>
+                    </div>
+                    <MoneySwitch />
+                  </div>
+                )}
                 {/* THREAT_MODEL §4.5 / residual risk 13: card shares are computed only on data that two endpoints agree on. */}
                 {new Set(state.rpc.filter((r) => r.enabled).map((r) => r.url)).size < 2 && (
                   <div className="callout" role="note" data-testid="rpc-single" style={{ marginBottom: 12 }}>

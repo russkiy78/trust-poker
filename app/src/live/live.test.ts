@@ -32,7 +32,7 @@ import { runProblems, VERSION_JOB } from '../../../scripts/lib/release-runs.mjs'
 
 const CORE = '0x9A9f2CCfdE556A7E9Ff0848998Aa4a0CFD8863AE';
 /** config.json exactly as scripts/publish-beta.sh builds it, for a deployment on profile `id` (or a profile object). */
-const configFor = (id: string | Record<string, any>) => {
+const partFor = (id: string | Record<string, any>) => {
   const profile = typeof id === 'string' ? loadNetwork(id) : id;
   const deployment = {
     chainId: profile.chainId,
@@ -45,8 +45,11 @@ const configFor = (id: string | Record<string, any>) => {
     verifiers: { sigma: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6', shuffle: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318' },
     tableChat: '0x0165878A594ca255338adfa4d48449f69242Eb8F',
   };
-  return makeConfig({ profile, deployment, names: undefined, chat, build: { commit: 'abc123' } }) as Record<string, any>;
+  return { profile, deployment, names: undefined, chat };
 };
+const configFor = (id: string | Record<string, any>) => makeConfig({ ...partFor(id), build: { commit: 'abc123' } }) as Record<string, any>;
+/** The same with the network of real money beside the default one (CLIENT §1.1). */
+const bothConfig = () => JSON.parse(JSON.stringify(makeConfig({ ...partFor('plasma-testnet'), real: partFor('plasma'), build: { commit: 'abc123', version: '1.2.3' } }))) as Record<string, any>;
 let chat: unknown = undefined;
 const goodConfig = () => configFor('plasma-testnet');
 
@@ -59,6 +62,33 @@ describe('config.json (CLIENT §1)', () => {
     expect(c.deployment.token).toBe('0xE67Fb267022cBA8064Dd388CC2FED724F3120D9D');
     expect(c.deployment.startBlock).toBe(123);
     expect(c.deployment.verifiers.shuffle).toBe('0x8A791620dd6260079BF849Dc5567aDC3F2FdC318');
+  });
+
+  it('reads the optional network with real money (CLIENT §1.1): same shape, same checks, the same build', () => {
+    expect(parseConfig(goodConfig()).real).toBeUndefined();
+    const c = parseConfig(bothConfig());
+    expect(c.network).toMatchObject({ id: 'plasma-testnet', chainId: 9746, testnet: true });
+    expect(c.real!.network).toMatchObject({ id: 'plasma', chainId: 9745, testnet: false, money: { symbol: 'USDT0', token: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb' } });
+    expect(c.real!.deployment.chainId).toBe(9745);
+    expect(c.real!.build).toEqual({ commit: 'abc123', version: '1.2.3' });
+    const bad = (f: (c: Record<string, any>) => void) => () => {
+      const x = bothConfig();
+      f(x);
+      return parseConfig(x);
+    };
+    expect(bad((x) => (x.real.deployment.chainId = 9746))).toThrow(/config\.json: real: deployment\.chainId/);
+    expect(bad((x) => (x.real.deployment.token = x.deployment.token))).toThrow(/real: deployment\.token/);
+    expect(bad((x) => (x.real = 'plasma'))).toThrow(/real: must be an object/);
+    // Test money and real money can never be mixed up: the flags and the chains must differ.
+    expect(bad((x) => (x.real.network.testnet = true))).toThrow(/real: network\.testnet must be false/);
+    expect(bad((x) => (x.network.testnet = false))).toThrow(/network\.testnet must be true/);
+    expect(bad((x) => ((x.real.network.chainId = 9746), (x.real.deployment.chainId = 9746)))).toThrow(/same chain id/);
+  });
+
+  it('the build scripts refuse a mix-up of the two networks too', () => {
+    const make = (a: string, b: string) => () => makeConfig({ ...partFor(a), real: partFor(b), build: { commit: 'x' } });
+    expect(make('plasma', 'plasma-testnet')).toThrow(/plasma is not a test network/);
+    expect(make('plasma-testnet', 'plasma-testnet')).toThrow(/plasma-testnet is a test network/);
   });
 
   it('reads the optional nickname registry (CLIENT §4.2; written by publish-beta.sh)', () => {
@@ -127,10 +157,25 @@ describe('invite links (CLIENT §4 decisions)', () => {
     const key = deriveInviteKey(master, { ...scope, tableId: 9n, host }, 0n).privateKey;
     const link = inviteLink('https://russkiy78.github.io/trust-poker-beta/#/lobby', 9n, key);
     expect(link).toBe(`https://russkiy78.github.io/trust-poker-beta/#/join/9/${key}`);
-    expect(parseInviteLink(link)).toEqual({ tableId: 9n, key });
+    expect(parseInviteLink(link)).toEqual({ tableId: 9n, key, mode: 'test' });
     expect(parseInviteLink(`x#/join/9?k=${key.slice(2)}`)).toBeNull();
     expect(parseInviteLink(`x#/join/9/${key.slice(2)}`)).toBeNull();
     expect(parseInviteLink('https://example.com/#/lobby')).toBeNull();
+  });
+
+  it('an invite link names its money (CLIENT §1.1); one without it is for test money', () => {
+    const key = deriveInviteKey(master, { ...scope, tableId: 9n, host }, 0n).privateKey;
+    const link = (page: string) => inviteLink(page, 9n, key);
+    expect(link('https://beta.test/app/?money=real#/lobby')).toBe(`https://beta.test/app/?money=real#/join/9/${key}`);
+    const mode = (text: string) => parseInviteLink(text)?.mode;
+    expect(mode(link('https://beta.test/app/?money=real#/lobby'))).toBe('real');
+    expect(mode(link('https://beta.test/app/?lang=ru&money=real'))).toBe('real');
+    expect(mode(link('https://beta.test/app/?money=test'))).toBe('test');
+    expect(mode(link('https://beta.test/app/'))).toBe('test');
+    expect(mode(`Join us (?money=real): ${link('https://beta.test/app/')}`)).toBe('test');
+    expect(mode(`Join us: ${link('https://beta.test/app/?money=real')} see you`)).toBe('real');
+    // The bare fragment names no page: the network this window is on.
+    expect(mode(`#/join/9/${key}`)).toBeNull();
   });
 
   it('the host finds the current rotation counter from the on-chain inviteSigner', () => {
@@ -431,6 +476,8 @@ describe('production config.json from scripts/publish-beta.sh', () => {
       expect(c.chat?.channel).toBe('trust-poker-lobby');
       expect(c.chat?.relays.length).toBeGreaterThanOrEqual(2);
       expect(c.chat?.relays.every((r) => r.startsWith('wss://'))).toBe(true);
+      // The lobby of real money talks on a channel of its own, over the same relays.
+      expect(readChat({ real: true })).toEqual({ relays: c.chat?.relays, channel: 'trust-poker-lobby-real' });
     } finally {
       chat = undefined;
     }

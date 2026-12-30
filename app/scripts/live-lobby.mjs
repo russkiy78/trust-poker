@@ -35,10 +35,13 @@ const OUT = path.join(APP, 'e2e-results');
 const SHOTS = path.join(APP, 'screenshots');
 const NETWORK = process.env.LOBBY_NETWORK ?? betaNetworkId();
 const PROFILE = loadNetwork(NETWORK);
+if (!PROFILE.testnet) {
+  console.error(`live-lobby: ${PROFILE.name} is a network with real money: this run plays on test networks only`);
+  process.exit(2);
+}
 const ENV_FILE = process.env.LOBBY_ENV ?? path.join(os.homedir(), `.config/trust-poker/${NETWORK}-lobby.env`);
 const PASSWORD = 'live-lobby-run-password';
 const PORT = 4300 + Math.floor(Math.random() * 500);
-const BASE = `http://127.0.0.1:${PORT}/`;
 const args = new Set(process.argv.slice(2));
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -87,6 +90,9 @@ const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO
 // The same builder as scripts/publish-beta.sh (profile, deployment and names records).
 const config = betaConfig({ id: NETWORK, commit: `${commit}-local` });
 const deployment = config.deployment;
+// The network in the address, as the app writes it when it has two (CLIENT §1.1): a `goto` then changes
+// the route only and the built-in wallet stays unlocked.
+const BASE = `http://127.0.0.1:${PORT}/${config.real ? '?money=test' : ''}`;
 const RPC_URLS = PROFILE.rpcUrls;
 const CONFIG_PATH = path.join(APP, '.dev', `${NETWORK}-config.json`);
 fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });

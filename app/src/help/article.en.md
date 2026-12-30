@@ -162,7 +162,7 @@ The preparation records a fingerprint of the line-up (a hash of the seats, their
 
 ## Money
 
-The players' money is held by a separate bank contract, and no address has the right to move it: there is no owner, no administrator, no upgradeable proxy and no emergency withdrawal, and all dependencies are fixed at deployment. One chip is one cent of a test stablecoin. Only the player deposits and withdraws their free balance. Only the game contract, and only by the rules of the hand, can lock chips when a player sits down and return them to the seat's owner. No address outside the table ever receives money: there is no fee, no rake and no treasury, and the developers have no more rights than any player. A penalty goes to the other players of the hand, or back to the players who paid it if every player of the hand missed a step; a frozen amount that was lost is burned, and tokens sent to the bank without a deposit stay there, credited to nobody.
+The players' money is held by a separate bank contract, and no address has the right to move it: there is no owner, no administrator, no upgradeable proxy and no emergency withdrawal, and all dependencies are fixed at deployment. One chip is one cent of a dollar stablecoin: a test one when you play for test money, a real one when you play for real money. Only the player deposits and withdraws their free balance. Only the game contract, and only by the rules of the hand, can lock chips when a player sits down and return them to the seat's owner. No address outside the table ever receives money: there is no fee, no rake and no treasury, and the developers have no more rights than any player. A penalty goes to the other players of the hand, or back to the players who paid it if every player of the hand missed a step; a frozen amount that was lost is burned, and tokens sent to the bank without a deposit stay there, credited to nobody.
 
 The sum of stacks, bonds, bets, penalties and frozen amounts always equals what was locked minus what was returned and what was burned. This invariant is checked after every step in fuzz tests where random players sit down, play, break hands and leave. Moves are signed by a temporary session key so that the wallet does not ask for confirmation on every action. Its budget and lifetime are limited by the owner's signature, and it cannot withdraw money: every return goes to the owner only.
 
@@ -184,7 +184,7 @@ Provable security does not mean absolute security. Here is what the protocol doe
 
 ## Summary
 
-Each property comes down to a concrete mechanism and assumption, and none of them relies on a trusted third party, because there is none: no operator, no dealer, no administrator, and nobody outside the table who receives a chip. What remains to trust is the network, the issuer of the test dollar and the client you run, which is open source:
+Each property comes down to a concrete mechanism and assumption, and none of them relies on a trusted third party, because there is none: no operator, no dealer, no administrator, and nobody outside the table who receives a chip. What remains to trust is the network, the issuer of the dollar token and the client you run, which is open source:
 
 | Property | Provided by | Relies on |
 |---|---|---|

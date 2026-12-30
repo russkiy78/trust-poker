@@ -6,6 +6,7 @@ import type { ClientPort, DepositStep, PromptKind, StartupRpcResult, Toast } fro
 import { Icon } from '../kit/Icon';
 import { Logo } from '../kit/kit';
 import { usePrefs } from '../prefs';
+import { isSwitchingMoney } from '../../config/moneyMode';
 import { networkVars } from '../../model/costs';
 import { isRpcUrl } from '../../model/rpcUrl';
 import { ArticleScreen } from '../screens/ArticleScreen';
@@ -18,6 +19,7 @@ import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { syncDesktopCloseGuard } from '../../wallet/desktop';
 import { isClosingByApp, openTable, showInMainWindow, staysInTableWindow, tableHash, tableWindowId } from '../tableWindow';
 import { DevSwitcher } from './DevSwitcher';
+import { MoneySwitch } from './MoneySwitch';
 import { navigate, useRoute, type Route } from './router';
 import { TopBar } from './Shell';
 import { AppProvider, useApp } from './store';
@@ -141,6 +143,8 @@ export function BootScreen() {
               {t('common.retry')}
             </button>
             <OwnRpcForm />
+            {/* The other network may work while this one does not. */}
+            <MoneySwitch />
           </div>
         )
       )}
@@ -221,8 +225,9 @@ function Routed({ opts }: { opts: AppOptions }) {
   useEffect(() => {
     if (!state.stayOnline || opts.shot) return;
     const onUnload = (e: BeforeUnloadEvent) => {
-      // A table window closing itself after the player left (nothing of this window is needed).
-      if (isClosingByApp()) return;
+      // A table window closing itself after the player left, or the switch to the other money: nothing
+      // of this window is needed.
+      if (isClosingByApp() || isSwitchingMoney()) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -257,12 +262,13 @@ export function App({ port, opts }: { port: ClientPort; opts: AppOptions }) {
   const varsKey = useSyncExternalStore(port.subscribe, () => {
     const s = port.getState();
     const n = s.network;
-    return [n.name, n.gas.symbol, n.gas.decimals, n.money.symbol, n.money.sharesNativeBalance, n.gasPrice, n.gasUsd, s.setup.sessionGasTarget].join('|');
+    return [n.real, n.name, n.gas.symbol, n.gas.decimals, n.money.symbol, n.money.sharesNativeBalance, n.gasPrice, n.gasUsd, s.setup.sessionGasTarget].join('|');
   });
   const defaults = useMemo(() => {
     const s = port.getState();
     return networkVars(s.network, s.setup.sessionGasTarget, localeOf(prefs.lang));
   }, [varsKey, prefs.lang, port]);
+  const real = useSyncExternalStore(port.subscribe, () => port.getState().network.real);
   // How far back the lobby looks for empty tables follows the player's "hide empty" age (CLIENT §4).
   useEffect(() => port.commands.setEmptyTablesAge(prefs.hideEmptyHours * 3600), [prefs.hideEmptyHours, port]);
   useEffect(() => {
@@ -271,7 +277,7 @@ export function App({ port, opts }: { port: ClientPort; opts: AppOptions }) {
     if (opts.shot) document.documentElement.dataset.shot = '';
   }, [prefs.lang, prefs.fourColor, opts.shot]);
   return (
-    <I18nProvider lang={prefs.lang} showBB={prefs.showBB} defaults={defaults}>
+    <I18nProvider lang={prefs.lang} showBB={prefs.showBB} defaults={defaults} real={real}>
       <AppProvider port={port}>
         <Routed opts={opts} />
       </AppProvider>

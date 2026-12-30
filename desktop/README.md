@@ -119,9 +119,12 @@ The window itself never navigates away from the app. External https links open i
 | Circle faucet (USDC) | `https://faucet.circle.com`, `https://faucet.circle.com/*` |
 | Plasma Testnet explorer | `https://testnet.plasmascan.to`, `https://testnet.plasmascan.to/*` |
 | XPL faucet (Plasma Testnet) | `https://openfaucet.org`, `https://openfaucet.org/*` |
+| Plasma explorer | `https://plasmascan.to`, `https://plasmascan.to/*` |
+| USDT0 bridge (Plasma) | `https://stargate.finance`, `https://stargate.finance/*` |
+| XPL markets (Plasma) | `https://www.coingecko.com/en/coins/plasma`, `https://www.coingecko.com/en/coins/plasma/*` |
 | Public beta repository | `https://github.com/russkiy78/trust-poker-beta`, `https://github.com/russkiy78/trust-poker-beta/*` |
 
-(Glob patterns matched against the whole URL; `*` follows a `/`, so look-alike hosts such as `faucet.circle.com.evil.org` and `http:` never match.) Two ways to use it: `openExternal(url)` in the adapter (checks the same list first and rejects with kind `invalid`; `adapter/index.test.ts` keeps the list equal to the capability), or a plain `<a href="https://faucet.circle.com/" target="_blank">`: the plugin's click handler sends `target="_blank"` links (and Ctrl/Shift-clicks) to `open_url`, so allow-listed links just work and other links do nothing. `open_path`, `reveal_item_in_dir` and the plugin's default "any http(s)/mailto/tel URL" permission are not granted. Other links need an entry in both lists; so do the explorer and faucets of every network profile (`networks/*.json`), which `adapter/index.test.ts` checks. (The Settings link to the profile's list of RPC providers is shown on the web only.)
+(Glob patterns matched against the whole URL; `*` follows a `/`, so look-alike hosts such as `faucet.circle.com.evil.org` and `http:` never match.) Two ways to use it: `openExternal(url)` in the adapter (checks the same list first and rejects with kind `invalid`; `adapter/index.test.ts` keeps the list equal to the capability), or a plain `<a href="https://faucet.circle.com/" target="_blank">`: the plugin's click handler sends `target="_blank"` links (and Ctrl/Shift-clicks) to `open_url`, so allow-listed links just work and other links do nothing. `open_path`, `reveal_item_in_dir` and the plugin's default "any http(s)/mailto/tel URL" permission are not granted. Other links need an entry in both lists; so do the explorer and the `faucets[]` links of every network profile (`networks/*.json`), which `adapter/index.test.ts` checks. (The Settings link to the profile's list of RPC providers is shown on the web only.)
 
 ## Wallet storage
 

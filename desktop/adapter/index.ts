@@ -75,12 +75,16 @@ export function setCloseGuard(active: boolean, options: CloseGuardOptions = {}):
  * Links the desktop app may open in the system browser: these origins, and for entries with a
  * path that path and below. Must match the opener scope in src-tauri/capabilities/main.json (the
  * shell enforces that one; this copy gives a clear error early), and must cover the explorer and
- * faucets of every test-network profile in networks/. Checked by adapter/index.test.ts.
+ * the `faucets` (where to get the money and the gas token) of every profile in networks/. Checked by
+ * adapter/index.test.ts.
  */
 export const EXTERNAL_LINKS: readonly string[] = [
   'https://faucet.circle.com',
   'https://testnet.plasmascan.to',
   'https://openfaucet.org',
+  'https://plasmascan.to',
+  'https://stargate.finance',
+  'https://www.coingecko.com/en/coins/plasma',
   'https://github.com/russkiy78/trust-poker-beta',
 ];
 

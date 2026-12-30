@@ -69,21 +69,27 @@ export function RulesIcons({ params }: { params: Rules }) {
   );
 }
 
-/** The lobby's two rule filters: bots and chat, each any / with / without. */
+/**
+ * The lobby's two rule filters: bots and chat, each any / with / without. Tables with real money
+ * admit no bots (CLIENT §1.1): no filter for them there.
+ */
 export function RulesFilters({ bots, chat, onBots, onChat }: { bots: RulesFilter; chat: RulesFilter; onBots: (v: RulesFilter) => void; onChat: (v: RulesFilter) => void }) {
   const { t } = useI18n();
+  const { state } = useApp();
   return (
     <>
-      <Seg
-        label={t('rules.bots')}
-        value={bots}
-        onChange={onBots}
-        options={[
-          { value: 'all', label: <Icon name="bot" size={15} aria-label={t('lobby.filter.bots.all')} /> },
-          { value: 'yes', label: t('lobby.filter.bots.yes') },
-          { value: 'no', label: t('lobby.filter.bots.no') },
-        ]}
-      />
+      {!state.network.real && (
+        <Seg
+          label={t('rules.bots')}
+          value={bots}
+          onChange={onBots}
+          options={[
+            { value: 'all', label: <Icon name="bot" size={15} aria-label={t('lobby.filter.bots.all')} /> },
+            { value: 'yes', label: t('lobby.filter.bots.yes') },
+            { value: 'no', label: t('lobby.filter.bots.no') },
+          ]}
+        />
+      )}
       <Seg
         label={t('rules.chat')}
         value={chat}
@@ -133,26 +139,32 @@ export function Counter({ label, value, max, onChange, testId }: { label: string
 
 /**
  * Bot counters and the chat switch with the plain summary under them: the create form and the
- * private host's dialog. The counters never let the sum pass `maxSeats − 1`.
+ * private host's dialog. The counters never let the sum pass `maxSeats − 1`. With real money there
+ * are no counters: a table there admits no bots (CLIENT §1.1).
  */
 export function RulesFields({ maxSeats, value, onChange }: { maxSeats: number; value: TableRules; onChange: (v: TableRules) => void }) {
   const { t } = useI18n();
+  const { state } = useApp();
   const room = maxSeats - 1;
   const set = (patch: Partial<TableRules>) => onChange({ ...value, ...patch });
   return (
     <div className="rules-fields">
-      <div className="rules-fields__row">
-        <span>
-          <b>{t('rules.bots.medium')}</b>
-        </span>
-        <Counter label={t('rules.bots.medium')} value={value.maxMediumBots} max={room - value.maxStrongBots} onChange={(n) => set({ maxMediumBots: n })} testId="rules-medium" />
-      </div>
-      <div className="rules-fields__row">
-        <span>
-          <b>{t('rules.bots.strong')}</b>
-        </span>
-        <Counter label={t('rules.bots.strong')} value={value.maxStrongBots} max={room - value.maxMediumBots} onChange={(n) => set({ maxStrongBots: n })} testId="rules-strong" />
-      </div>
+      {!state.network.real && (
+        <>
+          <div className="rules-fields__row">
+            <span>
+              <b>{t('rules.bots.medium')}</b>
+            </span>
+            <Counter label={t('rules.bots.medium')} value={value.maxMediumBots} max={room - value.maxStrongBots} onChange={(n) => set({ maxMediumBots: n })} testId="rules-medium" />
+          </div>
+          <div className="rules-fields__row">
+            <span>
+              <b>{t('rules.bots.strong')}</b>
+            </span>
+            <Counter label={t('rules.bots.strong')} value={value.maxStrongBots} max={room - value.maxMediumBots} onChange={(n) => set({ maxStrongBots: n })} testId="rules-strong" />
+          </div>
+        </>
+      )}
       <p className="field__hint">{t('rules.bots.hint')}</p>
       {!botLimitsFit(maxSeats, value.maxMediumBots, value.maxStrongBots) && <p className="field__error">{t('rules.err.bots', { max: room })}</p>}
       <div className="toggle-row">
@@ -209,9 +221,11 @@ export function TableRulesBlock({ tableId, info, isHost }: { tableId: bigint; in
 /** PROTOCOL §4.3: the host of a private table changes the bot limits and the chat switch. */
 export function TableRulesDialog({ tableId, info, onClose }: { tableId: bigint; info: RulesInfo; onClose: () => void }) {
   const { t } = useI18n();
-  const { port } = useApp();
+  const { state, port } = useApp();
   const p = info;
-  const [rules, setRules] = useState<TableRules>({ maxMediumBots: p.maxMediumBots, maxStrongBots: p.maxStrongBots, chat: p.chat });
+  // With real money no bots: saving also clears the limits of a table made elsewhere.
+  const bots = state.network.real ? { maxMediumBots: 0, maxStrongBots: 0 } : { maxMediumBots: p.maxMediumBots, maxStrongBots: p.maxStrongBots };
+  const [rules, setRules] = useState<TableRules>({ ...bots, chat: p.chat });
   const [busy, setBusy] = useState(false);
   const valid = botLimitsFit(p.maxSeats, rules.maxMediumBots, rules.maxStrongBots);
   const same = rules.maxMediumBots === p.maxMediumBots && rules.maxStrongBots === p.maxStrongBots && rules.chat === p.chat;

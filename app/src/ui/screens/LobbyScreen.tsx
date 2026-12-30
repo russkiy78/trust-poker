@@ -14,7 +14,8 @@ import type { LobbyTable } from '../../model/snapshot';
 import { HandState, SeatStatus, TableMode, sameAddress } from '../../model/types';
 import { useI18n } from '../../i18n';
 import type { MsgKey } from '../../i18n/en';
-import { navigate, type Route } from '../app/router';
+import { SwitchMoneyDialog } from '../app/MoneySwitch';
+import { href, navigate, type Route } from '../app/router';
 import { Page } from '../app/Shell';
 import { useApp } from '../app/store';
 import { Icon } from '../kit/Icon';
@@ -67,6 +68,8 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
     setSheet(true);
   };
   const [inviteText, setInviteText] = useState('');
+  /** A pasted invite to a table of the other money (CLIENT §1.1). */
+  const [otherInvite, setOtherInvite] = useState<{ real: boolean; hash: string } | null>(null);
 
   useEffect(() => {
     if (invite?.key) void port.commands.acceptInvite(invite.tableId, invite.key as Hex);
@@ -190,16 +193,27 @@ export function LobbyScreen({ create, invite }: { create: boolean; invite?: Extr
                 onSubmit={(e) => {
                   e.preventDefault();
                   const m = parseInviteLink(inviteText);
-                  if (m) navigate({ name: 'join', tableId: m.tableId, key: m.key });
+                  if (!m) return;
+                  const real = m.mode === null ? state.network.real : m.mode === 'real';
+                  if (real === state.network.real) navigate({ name: 'join', tableId: m.tableId, key: m.key });
+                  else setOtherInvite({ real, hash: href({ name: 'join', tableId: m.tableId, key: m.key }) });
                 }}
               >
-                <input className="input" placeholder={t('lobby.invite.placeholder')} value={inviteText} onChange={(e) => setInviteText(e.target.value)} />
+                <input className="input" placeholder={t('lobby.invite.placeholder')} value={inviteText} onChange={(e) => (setInviteText(e.target.value), setOtherInvite(null))} />
                 <button className="btn" disabled={!inviteText}>
                   <Icon name="link" size={16} />
                   {t('lobby.invite.join')}
                 </button>
               </form>
+              {otherInvite && state.network.other !== null && (
+                <SwitchMoneyDialog real={otherInvite.real} hash={otherInvite.hash} title={t(otherInvite.real ? 'mode.invite.cash' : 'mode.invite.test')} onClose={() => setOtherInvite(null)} />
+              )}
             </div>
+            {otherInvite && state.network.other === null && (
+              <p className="field__error" role="alert" data-testid="invite-no-real">
+                {t('mode.invite.none')}
+              </p>
+            )}
             {privateRows.length === 0 ? (
               <p className="muted">{t('lobby.private.empty')}</p>
             ) : (

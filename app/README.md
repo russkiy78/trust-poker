@@ -39,14 +39,15 @@ mints $1,000 of `TestDollar`, without a wallet prompt.
 | `npm run build` | Static bundle in `dist/` (relative asset URLs; no `config.json`, `scripts/publish-beta.sh` writes it) |
 | `npm run preview` | Serves `dist/` on port 4180 with the same `/config.json` as `dev` (`APP_CONFIG` overrides the file) |
 | `npm run typecheck` | `tsc --noEmit` (TypeScript 7), app and the core sources it imports |
-| `npm test` | vitest: betting rules and pre-actions, pots, hand ranking, history and event decoding, protocol status, table parameters and rules, costs, config, keystore and backups, invites, nicknames, lobby model and chat, diagnostics, chain switching, RPC cool-down and stale-log handling, Web Locks, the table engine and its History tab loader, finishing hands, roster changes, the connection wizard's step state, the result banner, table windows, sound cues, scenario consistency, server-side render of every screen, wizard step and mock frame in every language, dictionary completeness and placeholders |
-| `npm run test:e2e` | `scripts/e2e.sh`: the built app in headless Chrome contexts against a throwaway anvil (below) |
+| `npm test` | vitest: betting rules and pre-actions, pots, hand ranking, history and event decoding, protocol status, table parameters and rules, costs, config, test and real money, keystore and backups, invites, nicknames, lobby model and chat, diagnostics, chain switching, RPC cool-down and stale-log handling, Web Locks, the table engine and its History tab loader, finishing hands, roster changes, the connection wizard's step state, the result banner, table windows, sound cues, scenario consistency, server-side render of every screen, wizard step and mock frame in every language, dictionary completeness and placeholders |
+| `npm run test:e2e` | `scripts/e2e.sh`: the built app in headless Chrome contexts against throwaway local chains (below) |
 | `npm run screenshots` | Review screenshots of the mock scenarios (`?mock&shot`) into `screenshots/`; `LANGS=de,es,zh` takes every shot again in those languages |
 | `node scripts/live-lobby.mjs` | **Live** lobby run on a test network with the built app (below); sends testnet transactions |
 
 URL switches (before the `#`): `?mock` scripted scenarios instead of the chain (with `?dev` the
 scenario switcher shows in a production build; `&fresh` starts without a connected wallet),
-`?shot` screenshot mode (with `?mock`: a frozen clock), `?lang=en|de|es|ru|zh`.
+`?shot` screenshot mode (with `?mock`: a frozen clock), `?lang=en|de|es|ru|zh`, `?money=test|real` the
+network the window plays on (CLIENT §1.1; with `?mock` the look of real money).
 
 Routes (hash based): `#/welcome`, `#/setup[/overview|/1–7|/ready][?check][&ret=<hash>]` (connection
 wizard), `#/lobby`, `#/lobby/create`, `#/join/<tableId>/<inviteKey>`,
@@ -56,12 +57,13 @@ wizard), `#/lobby`, `#/lobby/create`, `#/join/<tableId>/<inviteKey>`,
 ## End-to-end test
 
 ```bash
-npm run test:e2e        # HEADED=1 to watch, CHROME=<path> for another browser
+npm run test:e2e        # HEADED=1 to watch, CHROME=<path> for another browser, E2E_ONLY=play|money for one part
 ```
 
 `scripts/e2e.sh` snapshots `contracts/` at the committed HEAD (`git archive`, so work in progress
 in the tree cannot interfere; `CONTRACTS_DIR` uses a directory as it is) into a temporary
-directory, deploys the core and the nickname registry to a throwaway anvil, writes `config.json`,
+directory, deploys the core and the nickname registry to a throwaway anvil and the core to a second one
+that stands for the network with real money, writes `config.json` with both,
 builds the app and serves it with `vite preview`. `scripts/e2e.mjs` then runs headless Chrome
 contexts (installed Chrome via `playwright-core`, nothing downloaded):
 
@@ -110,6 +112,15 @@ contexts (installed Chrome via `playwright-core`, nothing downloaded):
    and keeps step 4 open until its encrypted backup file is downloaded; on another device (D2, same
    wallet) the key is restored from that file and gives the same session key;
 10. lobby (the header counts the listed tables), settings, diagnostics (no 64-hex secrets).
+
+At the same time `scripts/e2e-money.mjs` goes through test and real money (CLIENT §1.1): a new device
+starts with test money; the switch opens the other network, where the same wallet is set up again; a
+private table of real money has its mark, its own window and an invite link that names the money; a seat
+that waits for a hand holds the switch; a second new device opens the invite, starts with real money, is
+set up and joins; the two play a hand to the showdown, with the switch refused during it; a seat that sits
+out does not hold the switch; a pasted invite of the other money asks and opens there; a link that names
+no money opens test money; when the network with real money stops answering, the error screen leads back to
+test money. Screenshots: `screenshots/money-*.png`.
 
 Timings go to `e2e-results/timings.json`, screenshots of the real flow to `screenshots/real-*.png`
 and `screenshots/wizard-*.png` (all git-ignored).
@@ -184,8 +195,8 @@ wallet, two of them for adding money; none with the built-in one; 3–5 minutes)
 the header "Step N of 7 — …" and a 7-segment bar (done ✓ / current / grey) and explains, before
 its button, what the wallet will show (signature or transaction, the values to compare: site,
 chain, addresses, amounts, the master-key message and that it is asked twice), why it is needed,
-what it cannot do, and the warnings that are expected on this beta (no wallet security scanning on
-the test network; the wallet may not decode a contract call ("unknown method"), so compare the
+what it cannot do, and the warnings that are expected on this beta (wallets may not scan
+the network for security; the wallet may not decode a contract call ("unknown method"), so compare the
 contract address — its verified source is on the explorer; `SessionGrant` looks like a
 permit) with "stop if the site, chain or amounts differ". While a browser-wallet prompt is open the
 app says what it is for (adding money names its step: the permit or `approve`, then the deposit). A
@@ -407,6 +418,7 @@ single window: tables open in-app there (no `window.open`).
 | Fact | Source |
 |---|---|
 | Plasma Testnet (the beta network): chain id 9746, RPC, explorer, XPL gas, Circle USDC and its permit domain, faucets, price feeds (verified 2026-12-01) | `networks/plasma-testnet.json` (`verified`, with its sources), `docs/DEPLOYMENT.md` |
+| Plasma (real money): chain id 9745, RPC, explorer, XPL gas, USDT0 and its permit domain, bridge and markets, price feeds (verified 2026-12-30) | `networks/plasma.json` (`verified`, with its sources), `docs/DEPLOYMENT.md` |
 | PBKDF2-HMAC-SHA256 work factor (OWASP: 600,000) | https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html (see `src/wallet/keystore.ts`) |
 | Inter, SIL OFL 1.1 | https://github.com/rsms/inter/blob/master/LICENSE.txt |
 | One chip = 0.01 of the dollar token (`TokenBank.UNIT = 10^(decimals − 2)`, 1e4 for 6-decimal USDC) | `contracts/src/TokenBank.sol`; the token's decimals in `networks/<id>.json` |

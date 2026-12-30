@@ -2,12 +2,14 @@
 // Account menu on the header's avatar / nickname: wallet, nickname,
 // revoke the session on chain, disconnect this device, forget the built-in wallet.
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { grantUsable } from '../../model/setup';
 import { clock } from '../../port/clock';
 import { Icon } from '../kit/Icon';
 import { Dialog, Identicon, useDismiss } from '../kit/kit';
 import { PlayerName } from '../names';
+import { MoneySwitch } from './MoneySwitch';
 import { NetworkBadge } from './NetworkBadge';
 import { useApp } from './store';
 
@@ -120,13 +122,16 @@ export function AccountMenu() {
               {t('account.forget')}
             </button>
           )}
-          {/* A phone's top bar has no room for the network and version (CLIENT.md §6). */}
+          {/* A phone's top bar has no room for the switch, the network and the version (CLIENT.md §6). */}
           <div className="account-menu__net">
+            {state.network.other !== null && <span className="field__hint">{t('mode.title')}</span>}
+            <MoneySwitch />
             <NetworkBadge />
           </div>
         </div>
       )}
-      {dialog && <SignOutDialog forgetWallet={dialog === 'forget'} onClose={() => setDialog(null)} />}
+      {/* In the page's body: the top bar's blur would otherwise hold a fixed box inside the bar. */}
+      {dialog && createPortal(<SignOutDialog forgetWallet={dialog === 'forget'} onClose={() => setDialog(null)} />, document.body)}
     </div>
   );
 }

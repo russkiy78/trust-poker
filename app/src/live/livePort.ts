@@ -48,12 +48,14 @@ import {
 } from '@trust-poker/core';
 import type { ActCall } from '../betting/betting';
 import { ConfigError, isLocalDevChain, loadConfig, type AppConfig } from '../config/config';
+import { configFor, openMode, pinMode, startMode, type MoneyMode } from '../config/moneyMode';
 import type { AccountState, DeviceInfo, LobbyTable, RpcEndpoint } from '../model/snapshot';
 import { isUserRejection } from '../model/setup';
 import type { TableParams, TableView } from '../model/types';
 import { clock } from '../port/clock';
 import type { AppState, ClientPort, Commands, CreatedTable, PromptKind, SetupState, StartupRpcResult, Toast } from '../port/port';
 import { isRpcUrl, rpcHost } from '../model/rpcUrl';
+import { tableWindowId } from '../model/windowName';
 import { kvGet, kvSet } from '../storage/kv';
 import { walletBackupKey } from '../wallet/backup';
 import { loadDesktopAdapter } from '../wallet/desktop';
@@ -136,6 +138,8 @@ const TABLE_POLL_MS = 1000;
 const SEATED_POLL_MS = 3000;
 const HIDDEN_WATCH_POLL_MS = 30_000;
 const BROWSER_WALLET_KEY = 'browser-wallet';
+/** The player's last choice between test and real money on this device (CLIENT §1.1). */
+const MONEY_MODE_KEY = 'money-mode';
 /** Contract `sitIn` (PROTOCOL §4.2): the seat is ready again and waits for the big blind. */
 const SITTING_IN = { status: SeatStatus.Ready, established: false, sitOutNext: false } as const;
 
@@ -169,6 +173,9 @@ export class LivePort implements ClientPort {
   private scheduled = false;
 
   readonly log = new ClientLog();
+  /** config.json: both networks, and the one this window plays on (`cfg`). */
+  private app: AppConfig | null = null;
+  private mode: MoneyMode = 'test';
   private cfg: AppConfig | null = null;
   private clients!: Clients;
   private source!: ChainSource;
@@ -226,8 +233,8 @@ export class LivePort implements ClientPort {
   private unwatchChain: (() => void) | null = null;
   /** Per-table protocol leadership across this player's windows (Web Locks). */
   private leadership: { owner: string; l: TableLeadership } | null = null;
-  /** This window was opened for one table (`tp-table-<id>`): it leads that table. */
-  private readonly tableWindowId: string | null = typeof window !== 'undefined' ? (/^tp-table-(\d+)$/.exec(window.name)?.[1] ?? null) : null;
+  /** This window was opened for one table (its name, model/windowName.ts): it leads that table. */
+  private readonly tableWindowId: string | null = tableWindowId()?.toString() ?? null;
   /** Another app window queues for the open table: it continues the protocol if this one closes. */
   private otherWindow: boolean | null = null;
   /** The open table's hand history (History tab), once asked for; dropped when another table opens. */
@@ -331,6 +338,8 @@ export class LivePort implements ClientPort {
       network: {
         name: cfg?.network.name ?? '…',
         chainId: cfg?.network.chainId ?? 0,
+        real: this.mode === 'real',
+        other: (this.mode === 'real' ? this.app?.network.name : this.app?.real?.network.name) ?? null,
         gas: { symbol: cfg?.network.nativeCurrency.symbol ?? '', decimals: cfg?.network.nativeCurrency.decimals ?? 18 },
         money: {
           symbol: cfg?.network.money.symbol ?? '',
@@ -409,8 +418,8 @@ export class LivePort implements ClientPort {
     // best effort, browsers may decide silently (THREAT_MODEL residual risk 14).
     if (typeof navigator !== 'undefined') void navigator.storage?.persist?.().catch(() => {});
     try {
-      this.cfg = await loadConfig();
-      const cfg = this.cfg;
+      const cfg = await this.pickConfig();
+      this.cfg = cfg;
       // The network profile drives fees, RPC limits, gas budgets and the dollar token (core network.ts).
       registerNetwork(cfg.network);
       // Lobby chat (CLIENT §4.3): public relays, independent of the chain and the RPC list.
@@ -469,6 +478,35 @@ export class LivePort implements ClientPort {
       this.log.add('error', msg);
       this.setBoot({ kind: 'error', message: msg });
     }
+  }
+
+  /** config.json and this window's network in it (CLIENT §1.1). */
+  private async pickConfig(): Promise<AppConfig> {
+    const app = await loadConfig();
+    this.app = app;
+    this.mode = startMode({ search: location.search, hash: location.hash, remembered: await kvGet('state', MONEY_MODE_KEY).catch(() => undefined), hasReal: !!app.real });
+    const cfg = configFor(app, this.mode);
+    if (app.real) pinMode(this.mode);
+    return cfg;
+  }
+
+  /**
+   * This window works for the player right now: a command, wallet prompt, transaction or proof is in
+   * progress, or it runs the protocol of a table where the owner sits and no other app window is
+   * queued to take that over. `sittingOut`: a seat that sits out and is in no hand needs nobody.
+   */
+  private async windowNeeded(opts: { sittingOut: boolean }): Promise<boolean> {
+    if (this.busy !== null || this.prompt !== null) return true;
+    const owner = this.wallet?.address;
+    for (const [id, e] of this.engines) {
+      if (e.busy) return true;
+      const s = e.snapshot;
+      const seat = owner && s ? s.table.seats.find((x) => x.status !== SeatStatus.Empty && sameAddress(x.owner, owner)) : undefined;
+      if (!s || !seat || !e.automation) continue;
+      if (opts.sittingOut && seat.status === SeatStatus.SittingOut && !stayOnlineRequired(s.hand, s.table, owner!)) continue;
+      if ((await this.leadership?.l.otherWindowWaits(id)) !== true) return true;
+    }
+    return false;
   }
 
   private enabledRpc(): string[] {
@@ -1758,7 +1796,7 @@ export class LivePort implements ClientPort {
     addStartupRpc: async (raw): Promise<StartupRpcResult> => {
       const url = raw.trim();
       if (!isRpcUrl(url)) return 'invalid';
-      const cfg = this.cfg ?? (await loadConfig().catch(() => null));
+      const cfg = this.cfg ?? (await this.pickConfig().catch(() => null));
       if (!cfg) return 'unreachable';
       const id = await probeChainId(url);
       if (id === null) return 'unreachable';
@@ -1820,16 +1858,13 @@ export class LivePort implements ClientPort {
       th.queue = th.queue.then(run, run);
       return th.queue;
     },
-    canCloseWindow: async () => {
-      if (this.busy !== null || this.prompt !== null) return false;
-      const owner = this.wallet?.address;
-      for (const [id, e] of this.engines) {
-        if (e.busy) return false;
-        const seated = !!owner && !!e.snapshot && e.snapshot.table.seats.some((x) => x.status !== SeatStatus.Empty && sameAddress(x.owner, owner));
-        if (!seated || !e.automation) continue;
-        // This window runs the protocol of a table where the owner sits: another window must take it over.
-        if ((await this.leadership?.l.otherWindowWaits(id)) !== true) return false;
-      }
+    canCloseWindow: async () => !(await this.windowNeeded({ sittingOut: false })),
+    switchMoney: async (real, hash = '') => {
+      const mode: MoneyMode = real ? 'real' : 'test';
+      if (!this.app || (real && !this.app.real)) return false;
+      if (await this.windowNeeded({ sittingOut: true })) return false;
+      await kvSet('state', MONEY_MODE_KEY, mode).catch((e: unknown) => this.log.add('warn', `the choice of money is not remembered: ${(e as Error).message}`));
+      openMode(mode, hash);
       return true;
     },
     diagnostics: () =>

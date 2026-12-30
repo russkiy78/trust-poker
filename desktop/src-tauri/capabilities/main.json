@@ -33,6 +33,24 @@
           "url": "https://openfaucet.org/*"
         },
         {
+          "url": "https://plasmascan.to"
+        },
+        {
+          "url": "https://plasmascan.to/*"
+        },
+        {
+          "url": "https://stargate.finance"
+        },
+        {
+          "url": "https://stargate.finance/*"
+        },
+        {
+          "url": "https://www.coingecko.com/en/coins/plasma"
+        },
+        {
+          "url": "https://www.coingecko.com/en/coins/plasma/*"
+        },
+        {
           "url": "https://github.com/russkiy78/trust-poker-beta"
         },
         {

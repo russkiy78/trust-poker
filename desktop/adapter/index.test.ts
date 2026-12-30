@@ -13,6 +13,9 @@ test('allowed external links', () => {
     'https://testnet.plasmascan.to/tx/0xabc',
     'https://TESTNET.plasmascan.to/address/0x1#tokens',
     'https://openfaucet.org/',
+    'https://plasmascan.to/address/0x1',
+    'https://stargate.finance/bridge?srcChain=ethereum&dstChain=plasma',
+    'https://www.coingecko.com/en/coins/plasma',
     'https://github.com/russkiy78/trust-poker-beta',
     'https://github.com/russkiy78/trust-poker-beta/releases/latest',
   ]) {
@@ -32,7 +35,9 @@ test('refused external links', () => {
     'https://github.com/russkiy78/trust-poker-beta/../../evil/repo',
     'https://github.com/russkiy78',
     'https://docs.plasma.org/',
-    'https://plasmascan.to/',
+    'https://evil.plasmascan.to/',
+    'https://www.coingecko.com/en/coins/bitcoin',
+    'https://www.coingecko.com/en/coins/plasma-fake',
     'https://faucet.quicknode.com/plasma',
     'javascript:alert(1)',
     'file:///etc/passwd',
@@ -49,7 +54,7 @@ test('the list matches the opener scope of the capability', () => {
   assert.deepEqual(urls, EXTERNAL_LINKS.flatMap((u) => [u, `${u}/*`]).sort());
 });
 
-test('every test-network profile can open its explorer and faucets', () => {
+test('every network profile can open its explorer and the pages where to get its tokens', () => {
   const dir = new URL('../../networks/', import.meta.url);
   const profiles = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'index.json');
   assert.ok(profiles.length > 0, 'no profiles in networks/');

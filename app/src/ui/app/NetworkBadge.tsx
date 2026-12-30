@@ -5,10 +5,14 @@ import { useApp } from './store';
 export function NetworkBadge() {
   const { state } = useApp();
   return (
-    <span className="badge badge--ok net" title={`chain ${state.network.chainId}`}>
+    <span className={`badge ${state.network.real ? 'badge--gold' : 'badge--ok'} net`} title={`${state.network.name} · chain ${state.network.chainId}`}>
       <span className="dot dot--pulse" />
-      {state.network.name}
-      {state.network.version !== '' && <span data-testid="app-version"> · v{state.network.version}</span>}
+      <span className="net__name">{state.network.name}</span>
+      {state.network.version !== '' && (
+        <span data-testid="app-version">
+          <span className="net__name">· </span>v{state.network.version}
+        </span>
+      )}
     </span>
   );
 }

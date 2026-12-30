@@ -3,6 +3,7 @@
 // seven steps, confirmations, download size; "Start" opens step 1 (Connect wallet).
 import { cards } from '../../model/cards';
 import { useI18n } from '../../i18n';
+import { MoneySwitch } from '../app/MoneySwitch';
 import { LangMenu, NetworkBadge } from '../app/Shell';
 import { PlayingCard } from '../cards/PlayingCard';
 import { Icon } from '../kit/Icon';
@@ -20,6 +21,7 @@ export function WelcomeScreen() {
         <b style={{ fontSize: 18 }}>{t('app.name')}</b>
         <span className="badge badge--gold">{t('app.beta')}</span>
         <div className="row">
+          <MoneySwitch />
           <NetworkBadge />
           <LangMenu />
         </div>

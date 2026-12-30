@@ -27,7 +27,7 @@ if (shot && mock) clock.freeze();
 
 // The mock layer is a separate chunk: production sessions never download it.
 const port: ClientPort = mock
-  ? new (await import('./mock/mockPort')).MockPort({ connected: !params.has('fresh'), onFrame: (tableId, frame) => navigate({ name: 'table', tableId, frame }) })
+  ? new (await import('./mock/mockPort')).MockPort({ connected: !params.has('fresh'), real: params.get('money') === 'real', onFrame: (tableId, frame) => navigate({ name: 'table', tableId, frame }) })
   : new LivePort();
 // For the end-to-end test and debugging from the console (no secrets are reachable through it).
 (window as unknown as { __trustPoker?: { diagnostics(): string; txs(): unknown[] } }).__trustPoker = {

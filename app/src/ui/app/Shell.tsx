@@ -6,6 +6,7 @@ import type { MsgKey } from '../../i18n/en';
 import { Icon, type IconName } from '../kit/Icon';
 import { Logo, Tip, useDismiss } from '../kit/kit';
 import { AccountMenu } from './AccountMenu';
+import { MoneySwitch } from './MoneySwitch';
 import { NetworkBadge } from './NetworkBadge';
 import { usePrefs } from '../prefs';
 import { useApp } from './store';
@@ -90,7 +91,7 @@ export function TopBar({ route }: { route: Route }) {
   const active = route.name === 'table' ? 'lobby' : route.name;
   // A phone hides it at a table, whose own header leads back to the lobby (CLIENT.md §6).
   return (
-    <header className={`topbar${route.name === 'table' ? ' topbar--table' : ''}`}>
+    <header className={`topbar${route.name === 'table' ? ' topbar--table' : ''}${state.network.real ? ' topbar--real' : ''}${a.wallet ? ' topbar--account' : ''}`}>
       <a className="brand" href="#/lobby">
         <Logo size={28} />
         <span>{t('app.name')}</span>
@@ -111,6 +112,7 @@ export function TopBar({ route }: { route: Route }) {
         ))}
       </nav>
       <div className="topbar__right">
+        <MoneySwitch />
         <NetworkBadge />
         {a.wallet && (
           <>

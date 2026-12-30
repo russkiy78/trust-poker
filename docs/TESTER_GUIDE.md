@@ -1,6 +1,8 @@
 # Trust Poker — Beta Tester Guide
 
-Trust Poker is No-Limit Texas Hold'em that runs entirely on a blockchain. There is no dealer and no server: the players' own devices shuffle and deal the cards with cryptography, and a smart contract enforces every rule. The beta runs on **Plasma Testnet** and is played for **test USDC**, which is free from Circle's faucet; the network's fees are paid in **test XPL**, also free from a faucet. Nothing in the beta has monetary value. All amounts in the client are shown in dollars.
+Trust Poker is No-Limit Texas Hold'em that runs entirely on a blockchain. There is no dealer and no server: the players' own devices shuffle and deal the cards with cryptography, and a smart contract enforces every rule. The beta runs on **Plasma Testnet** and is played for **test USDC**, which is free from Circle's faucet; the network's fees are paid in **test XPL**, also free from a faucet. Nothing you play for there has monetary value. All amounts in the client are shown in dollars.
+
+Where the app also offers **real money**, it has a **Test / Real** switch at the top (on a phone: in the account menu). On a new device it starts with test money; it asks before it changes and remembers your last choice. A link to a real-money table says so and opens the app with real money. Real money is marked in gold on every page and at every table; test and real money have separate tables, balances and invites. This guide is about test money.
 
 ---
 

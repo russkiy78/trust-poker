@@ -323,6 +323,28 @@
   cursor: not-allowed;
 }
 
+/* test or real money (CLIENT §1.1): green for test money, gold for real, as in the network badge */
+.money-switch {
+  display: inline-flex;
+}
+.money-switch .seg button {
+  white-space: nowrap;
+}
+.money-switch .seg button[aria-pressed='true'] {
+  background: var(--green-dim);
+  color: var(--green);
+}
+.money-switch--real .seg button[aria-pressed='true'] {
+  background: var(--gold-dim);
+  color: var(--gold);
+}
+.money-switch__short {
+  display: none;
+}
+.badge--real {
+  flex: none;
+}
+
 /* progress */
 .progress {
   height: 8px;

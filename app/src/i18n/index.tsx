@@ -37,9 +37,14 @@ export function detectLang(preferred: readonly string[] | undefined): Lang {
 
 export type Vars = Record<string, string | number | bigint>;
 
-/** `defaults`: variables every text may use (the network, its tokens and fees: model/costs.ts). */
-export function translate(lang: Lang, key: MsgKey, vars?: Vars, defaults?: Vars): string {
-  const s = DICTS[lang][key] ?? en[key] ?? key;
+/**
+ * `defaults`: variables every text may use (the network, its tokens and fees: model/costs.ts).
+ * `real`: the app plays for real money (CLIENT §1.1): a text that is different there has a second
+ * version under `<key>.real`, which is shown instead.
+ */
+export function translate(lang: Lang, key: MsgKey, vars?: Vars, defaults?: Vars, real = false): string {
+  const k = real && `${key}.real` in en ? (`${key}.real` as MsgKey) : key;
+  const s = DICTS[lang][k] ?? en[k] ?? k;
   const all = defaults ? { ...defaults, ...vars } : vars;
   return all ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in all ? String(all[k]) : m)) : s;
 }
@@ -71,7 +76,7 @@ export interface I18n {
   fmt: Fmt;
 }
 
-export function makeI18n(lang: Lang, showBB = false, defaults?: Vars): I18n {
+export function makeI18n(lang: Lang, showBB = false, defaults?: Vars, real = false): I18n {
   const locale = localeOf(lang);
   const nf = new Intl.NumberFormat(locale);
   const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -81,7 +86,7 @@ export function makeI18n(lang: Lang, showBB = false, defaults?: Vars): I18n {
   const chips = (v: bigint | number) => cur.format(Number(v) / 100);
   return {
     lang,
-    t: (key, vars) => translate(lang, key, vars, defaults),
+    t: (key, vars) => translate(lang, key, vars, defaults, real),
     fmt: {
       chips,
       num: (v) => nf.format(v),
@@ -102,8 +107,8 @@ export function makeI18n(lang: Lang, showBB = false, defaults?: Vars): I18n {
 
 const Ctx = createContext<I18n>(makeI18n('en'));
 
-export function I18nProvider({ lang, showBB, defaults, children }: { lang: Lang; showBB: boolean; defaults?: Vars; children: ReactNode }) {
-  const value = useMemo(() => makeI18n(lang, showBB, defaults), [lang, showBB, defaults]);
+export function I18nProvider({ lang, showBB, defaults, real = false, children }: { lang: Lang; showBB: boolean; defaults?: Vars; real?: boolean; children: ReactNode }) {
+  const value = useMemo(() => makeI18n(lang, showBB, defaults, real), [lang, showBB, defaults, real]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

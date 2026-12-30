@@ -75,4 +75,5 @@ const walk = (d) => {
 walk(OUT);
 const built = fs.statSync(path.join(DIST, 'index.html')).mtime.toISOString();
 console.log(`prepare-frontend: ${files} files, ${(bytes / 1e6).toFixed(2)} MB from ${path.relative(DESKTOP, DIST)} (index.html built ${built})`);
-console.log(`prepare-frontend: config.json from ${source}: chain ${config.network?.chainId}, core ${config.deployment?.core}`);
+const real = config.real ? `chain ${config.real.network.chainId}, core ${config.real.deployment.core}` : 'none (test money only)';
+console.log(`prepare-frontend: config.json from ${source}: chain ${config.network?.chainId}, core ${config.deployment?.core}; real money: ${real}`);

@@ -1749,10 +1749,11 @@ button.seat-empty:hover {
   .tbar__meta {
     font-size: 12px;
   }
-  .tbar > .badge,
+  .tbar > .badge:not(.badge--real),
   .tbar > .rules-badges,
   .tbar > .tbar__meta,
-  .tscreen--window .tbar .net {
+  .tscreen--window .tbar .net,
+  .badge--real__text {
     display: none;
   }
   .rail-steps {

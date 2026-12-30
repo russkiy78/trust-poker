@@ -110,7 +110,12 @@ export function mockDevice(): DeviceInfo {
 // ------------------------------------------------------------------ settings
 
 /** Mock RPC list: the Plasma Testnet endpoints (networks/plasma-testnet.json) and an example of a player's own. */
-export function mockRpc(): RpcEndpoint[] {
+export function mockRpc(real = false): RpcEndpoint[] {
+  if (real)
+    return [
+      { url: 'https://rpc.plasma.to', provider: 'primary', official: true, enabled: true, latencyMs: 71 },
+      { url: 'https://plasma.gateway.tenderly.co', provider: 'plasma.gateway.tenderly.co', official: true, enabled: true, latencyMs: 88 },
+    ];
   return [
     { url: 'https://testnet-rpc.plasma.to', provider: 'primary', official: true, enabled: true, latencyMs: 71 },
     { url: 'https://plasma-testnet.gateway.tenderly.co', provider: 'plasma-testnet.gateway.tenderly.co', official: true, enabled: true, latencyMs: 88 },

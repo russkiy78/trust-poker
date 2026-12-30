@@ -2,6 +2,8 @@
 // config.json (docs/CLIENT.md §1): the network profile (chain, RPC list, gas token, dollar token,
 // fee policy, gas budgets, faucets; built from networks/<id>.json by scripts/lib/networks.mjs) and
 // the deployment record (core, bank, Σ and shuffle verifiers, the table chat; nothing to download).
+// The top level is the default network, with test money; `real`, if present, is the network with real
+// money, of the same shape (config/moneyMode.ts picks one per window).
 // Loaded at start-up relative to the page (GitHub Pages
 // serves the app under a sub-path); the app refuses to run when the file is malformed, the chain ids
 // disagree or the bank's token is not the profile's.
@@ -41,6 +43,8 @@ export interface AppConfig {
   /** Lobby chat (CLIENT §4.3): public Nostr relays and the channel tag; absent: no chat. */
   chat?: { relays: string[]; channel: string };
   build?: { commit?: string; version?: string };
+  /** The network with real money (CLIENT §1.1), with this file's build; absent: the app has test money only. */
+  real?: AppConfig;
 }
 
 export class ConfigError extends Error {}
@@ -61,6 +65,27 @@ const addr = (v: unknown, what: string): Address => (typeof v === 'string' && is
 export function parseConfig(json: unknown): AppConfig {
   if (!isObj(json)) return fail('not a JSON object');
   if (json.version !== CONFIG_VERSION) fail(`unsupported version ${String(json.version)} (expected ${CONFIG_VERSION}; this app needs a config.json with a network profile)`);
+  const cfg: AppConfig = {
+    ...parsePart(json),
+    ...(isObj(json.build) ? { build: { commit: typeof json.build.commit === 'string' ? json.build.commit : '', version: typeof json.build.version === 'string' ? json.build.version : '' } } : {}),
+  };
+  if (json.real === undefined) return cfg;
+  let real: AppConfig;
+  try {
+    real = { ...parsePart(isObj(json.real) ? json.real : fail('must be an object { network, deployment }')), ...(cfg.build ? { build: cfg.build } : {}) };
+  } catch (e) {
+    if (e instanceof ConfigError) throw new ConfigError(e.message.replace('config.json: ', 'config.json: real: '));
+    throw e;
+  }
+  // The two are told apart by these flags everywhere: a mix-up must never start.
+  if (!cfg.network.testnet) fail('network.testnet must be true: the default network has test money');
+  if (real.network.testnet) fail('real: network.testnet must be false');
+  if (real.network.chainId === cfg.network.chainId) fail(`real: the same chain id ${cfg.network.chainId} as the default network`);
+  return { ...cfg, real };
+}
+
+/** One network of config.json: the top level or the `real` block. */
+function parsePart(json: Record<string, unknown>): AppConfig {
   let network: NetworkProfile;
   try {
     network = parseNetwork(json.network, 'network');
@@ -97,7 +122,6 @@ export function parseConfig(json: unknown): AppConfig {
     deployment,
     ...(json.names === undefined ? {} : { names: parseNames(json.names) }),
     ...(json.chat === undefined ? {} : { chat: parseChat(json.chat) }),
-    ...(isObj(json.build) ? { build: { commit: typeof json.build.commit === 'string' ? json.build.commit : '', version: typeof json.build.version === 'string' ? json.build.version : '' } } : {}),
   };
 }
 

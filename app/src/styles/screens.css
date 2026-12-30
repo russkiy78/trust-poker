@@ -23,6 +23,7 @@
   font-weight: 750;
   font-size: 16px;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 .brand:hover {
   text-decoration: none;
@@ -56,6 +57,27 @@
   align-items: center;
   gap: 12px;
   white-space: nowrap;
+}
+/* Real money (CLIENT §1.1) shows at a glance on every page and width. */
+.topbar--real {
+  border-bottom-color: var(--gold);
+}
+/* The switch's short words in the top bar until the window has room for the full ones. */
+@media (max-width: 1679px) {
+  .topbar .money-switch__full {
+    display: none;
+  }
+  .topbar .money-switch__short {
+    display: inline;
+  }
+}
+/* Beside a connected account there is no room for the network's name either: the switch says which of
+   the two it is, the account menu and the badge's tooltip name it. */
+@media (max-width: 1439px) {
+  .topbar--account .brand .badge,
+  .topbar--account .topbar__right > .money-switch ~ .net .net__name {
+    display: none;
+  }
 }
 @media (max-width: 1279px) {
   .topbar {
@@ -1305,6 +1327,9 @@ details.adv > div {
   border-top: 1px solid var(--line);
   text-align: left;
 }
+.boot__error .money-switch {
+  margin-top: 6px;
+}
 .boot__rpc .row > .input {
   flex: 1;
   min-width: 0;
@@ -2184,11 +2209,14 @@ button.account {
    menu. */
 @media (max-width: 1023px) {
   .brand > span,
-  .topbar .net {
+  .topbar__right > .net,
+  .topbar--account .topbar__right > .money-switch {
     display: none;
   }
   .account-menu__net {
-    display: flex;
+    display: grid;
+    gap: 10px;
+    justify-items: start;
     margin-top: 4px;
     padding: 8px 10px 4px;
     border-top: 1px solid var(--line);
@@ -2289,6 +2317,10 @@ button.account {
     gap: 6px;
     min-width: 0;
   }
+  .topbar__right > .money-switch .seg button {
+    padding: 0 7px;
+    font-size: 12px;
+  }
   .balance {
     gap: 5px;
     padding: 0 8px;
@@ -2361,6 +2393,9 @@ button.account {
   }
   .welcome__top > b {
     white-space: nowrap;
+  }
+  .welcome__top .row {
+    flex-wrap: wrap;
   }
   .welcome__lead {
     font-size: 16px;
@@ -2576,5 +2611,12 @@ button.account {
   .tname small {
     display: inline;
     margin-left: 6px;
+  }
+}
+
+/* The narrowest phones (360 px): the language code is enough in the top bar. */
+@media (max-width: 379px) {
+  .topbar .lang-menu__btn > svg:first-child {
+    display: none;
   }
 }

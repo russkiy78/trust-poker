@@ -7,15 +7,20 @@
 // bank.token(), the core's verifiers). The published config is written by scripts/publish-beta.sh.
 //
 //   node scripts/write-config.mjs --rpc http://127.0.0.1:8545 --local <contracts>/deployments/local.json \
-//        [--names <contracts>/deployments/local-names.json] [--chat <channel>] --out .dev/config.json
+//        [--names <contracts>/deployments/local-names.json] [--chat <channel>] \
+//        [--real <record> --real-rpc <url>] --out .dev/config.json
 // --chat turns on the lobby chat with the public relays of networks/shared/chat.json on a channel of
 // its own (never the players' channel), for trying the chat with a local chain.
+// --real adds a second local chain as the network with real money (docs/CLIENT.md §1.1): the profile of
+// networks/index.json "real" with this RPC (a bare local chain: no Multicall3, no
+// price feeds), and the record of a deployment of
+// contracts/script/DeployNetwork.s.sol on it (scripts/e2e.sh makes one).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadNetwork, makeConfig, readChat } from '../../scripts/lib/networks.mjs';
+import { loadNetwork, makeConfig, readChat, realNetworkId } from '../../scripts/lib/networks.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (n) => {
@@ -62,7 +67,16 @@ if (chatChannel !== undefined) {
   }
   chat = { relays: shared.relays, channel: chatChannel };
 }
-const config = makeConfig({ profile, deployment, names, chat, build: { commit: gitCommit() + '-dev' } });
+let real;
+if (arg('real')) {
+  const realRpc = arg('real-rpc') ?? '';
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/.test(realRpc)) {
+    console.error('write-config: --real needs --real-rpc with the URL of a local node');
+    process.exit(2);
+  }
+  real = { profile: { ...loadNetwork(realNetworkId()), rpcUrls: [realRpc], multicall3: null, gasUsdFeeds: [] }, deployment: JSON.parse(fs.readFileSync(arg('real'), 'utf8')) };
+}
+const config = makeConfig({ profile, deployment, names, chat, real, build: { commit: gitCommit() + '-dev' } });
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(config, null, 2) + '\n');
 console.log(`write-config: wrote ${path.relative(process.cwd(), out)} (core ${deployment.core})`);

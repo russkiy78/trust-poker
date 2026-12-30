@@ -48,6 +48,23 @@ describe('languages', () => {
     expect(shown).toEqual({ en: '$1,234.50', de: '1.234,50 $', es: '1234,50 $', ru: '1 234,50 $', zh: '$1,234.50' });
   });
 
+  // CLIENT §1.1: a key ending in .real is what the text before it says when playing for real money.
+  it('real money has its own version of every text that speaks of test money', () => {
+    const real = Object.keys(en).filter((k) => k.endsWith('.real'));
+    expect(real.length).toBeGreaterThan(15);
+    for (const k of real) expect(Object.keys(en), k).toContain(k.slice(0, -5));
+    const free = (k: string) => k.startsWith('mode.') || k.endsWith('.real') || real.includes(`${k}.real`);
+    // The dev faucet exists on the local chain only; the other two are the words of unrelated features.
+    const unrelated = ['onb.gas.devFaucet', 'log.passTested', 'set.prefs.sound.test'];
+    for (const k of Object.keys(en) as MsgKey[]) if (/\b(test|tested|faucet|no value)\b/i.test(en[k]) && !unrelated.includes(k) && !free(k) && k !== 'set.money.text') expect.fail(`${k} speaks of test money: "${en[k]}"`);
+    for (const l of LANGS) {
+      const t = makeI18n(l, false, { network: 'Plasma', money: 'USDT0', gas: 'XPL', gasUsd: '$0.025' }, true).t;
+      expect(t('welcome.beta')).toBe(translate(l, 'welcome.beta.real', { network: 'Plasma', money: 'USDT0' }));
+      expect(t('welcome.beta')).not.toBe(translate(l, 'welcome.beta', { network: 'Plasma', money: 'USDT0' }));
+      expect(t('common.close')).toBe(translate(l, 'common.close'));
+    }
+  });
+
   it('fill variables in every language', () => {
     for (const l of LANGS) expect(translate(l, 'common.seat', { n: 3 })).toContain('3');
   });

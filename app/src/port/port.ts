@@ -24,7 +24,10 @@ export type Boot = { kind: 'loading' } | { kind: 'error'; message: string } | { 
 /** What became of an RPC endpoint given on the start-up error screen (CLIENT §5). */
 export type StartupRpcResult = 'ok' | 'invalid' | 'unreachable' | 'wrongChain';
 
-/** A faucet of the network profile (test networks): gas token or dollar token. */
+/**
+ * Where the player gets the gas token or the dollar token, from the network profile: a faucet on a test
+ * network, a bridge or a list of markets on one with real money.
+ */
 export interface FaucetLink {
   asset: 'gas' | 'money';
   name: string;
@@ -34,6 +37,10 @@ export interface FaucetLink {
 export interface NetworkInfo {
   name: string;
   chainId: number;
+  /** This window plays for real money (CLIENT §1.1); else for test money. */
+  real: boolean;
+  /** Name of the network of the other money (`switchMoney` opens it), or null: this app has one network. */
+  other: string | null;
   /** The gas token: network fees are paid in it (XPL on Plasma Testnet). */
   gas: { symbol: string; decimals: number };
   /**
@@ -314,6 +321,13 @@ export interface Commands {
    * owner is seated and this window runs the protocol has another app window queued to take over.
    */
   canCloseWindow(): Promise<boolean>;
+  /**
+   * CLIENT §1.1: loads the app again on the network of the other money, at the hash route `hash` ('' its
+   * first screen), and remembers the choice on this device. Resolves false, and changes nothing, while
+   * this window is needed: a transaction, proof or wallet prompt in progress, or a seat of the owner
+   * that is in a hand or ready for the next one and that no other app window would take over.
+   */
+  switchMoney(real: boolean, hash?: string): Promise<boolean>;
   /** Diagnostics text for bug reports (no keys, no master secret, no signatures, no invite keys). */
   diagnostics(): string;
   dismissToast(id: number): void;

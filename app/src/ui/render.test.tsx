@@ -9,6 +9,7 @@ import { MockPort, allFrames } from '../mock/mockPort';
 import { networkVars } from '../model/costs';
 import { AppProvider } from './app/store';
 import { PrefsProvider, usePrefs, type CenterMessage } from './prefs';
+import { MoneySwitch } from './app/MoneySwitch';
 import { LangMenu } from './app/Shell';
 import { BootScreen, WalletPrompt } from './app/App';
 import { ArticleScreen } from './screens/ArticleScreen';
@@ -37,7 +38,7 @@ function render(lang: Lang, node: ReactNode, port = new MockPort()): string {
   const defaults = networkVars(s.network, s.setup.sessionGasTarget, localeOf(lang));
   return renderToString(
     <PrefsProvider initialLang={lang}>
-      <I18nProvider lang={lang} showBB={false} defaults={defaults}>
+      <I18nProvider lang={lang} showBB={false} defaults={defaults} real={s.network.real}>
         <AppProvider port={port}>{node}</AppProvider>
       </I18nProvider>
     </PrefsProvider>,
@@ -79,6 +80,59 @@ describe.each([
     expect(html).toContain(gas);
     expect(html).toContain(address);
     expect(html.match(/data-testid="faucet-network-note"/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe.each(LANGS)('test and real money (CLIENT §1.1) (%s)', (lang) => {
+  const pages: [string, ReactNode][] = [
+    ['welcome', <WelcomeScreen />],
+    ['lobby', <LobbyScreen create={false} />],
+    ['create', <CreateTableDialog onClose={() => {}} />],
+    ['settings', <SettingsScreen section="wallet" />],
+    ['help', <HelpScreen />],
+    ...[1, 5, 6].map((n): [string, ReactNode] => [`setup step ${n}`, <SetupWizard route={{ name: 'setup', step: n, check: true, ret: null }} />]),
+  ];
+  const TEST_MONEY = /test (USDC|USDT0|XPL|money|dollars)|тестовы[а-я]+ (USD|XPL|деньг)|Test-(USD|XPL)|de prueba de un faucet|水龙头|faucet|кран/i;
+  it.each(pages)('%s: with real money nothing speaks of faucets or free money', (_name, node) => {
+    const html = render(lang, node, new MockPort({ real: true }));
+    // The switch, its Settings row and the note on our bots name test money on purpose.
+    const words = html.replace(/<div class="money-switch[^]*?<\/div><\/div>/g, '').replace(new RegExp(esc(translate(lang, 'rules.bots.hint.real')), 'g'), '').replace(esc(translate(lang, 'mode.title')), '').replace(esc(translate(lang, 'set.money.text')), '').replace(/<[^>]+>/g, ' ');
+    expect(words).not.toMatch(TEST_MONEY);
+    expect(words).not.toContain('Testnet');
+    noPlaceholders(html);
+  });
+
+  it('the switch shows the money in use, and is not there in an app with one network', () => {
+    const pressed = (html: string) => [...html.matchAll(/aria-pressed="(true|false)"><span class="money-switch__full">([^<]*)</g)].map((m) => [m[2], m[1]]);
+    const names = [translate(lang, 'mode.test'), translate(lang, 'mode.cash')];
+    expect(pressed(render(lang, <MoneySwitch />))).toEqual([[names[0], 'true'], [names[1], 'false']]);
+    expect(pressed(render(lang, <MoneySwitch />, new MockPort({ real: true })))).toEqual([[names[0], 'false'], [names[1], 'true']]);
+    const one = new MockPort();
+    one.getState().network = { ...one.getState().network, other: null };
+    expect(render(lang, <MoneySwitch />, one)).toBe('');
+  });
+
+  it('with real money no table admits bots: no bot counters, no bots filter', () => {
+    const create = (port: MockPort) => render(lang, <CreateTableDialog onClose={() => {}} />, port);
+    const lobby = (port: MockPort) => render(lang, <LobbyScreen create={false} />, port);
+    const filter = esc(translate(lang, 'lobby.filter.bots.all'));
+    expect(create(new MockPort())).toMatch(/data-testid="rules-medium"[^]*data-testid="rules-strong"/);
+    expect(lobby(new MockPort())).toContain(filter);
+    const html = create(new MockPort({ real: true }));
+    expect(html).not.toMatch(/data-testid="rules-(medium|strong)"/);
+    expect(html).toContain(esc(translate(lang, 'rules.bots.hint.real')));
+    expect(html).toContain(esc(translate(lang, 'rules.summary.noBots')));
+    expect(html).toContain('data-testid="rules-chat"');
+    expect(lobby(new MockPort({ real: true }))).not.toContain(filter);
+  });
+
+  it('a table says that it is played for real money', () => {
+    const table = (port: MockPort) => {
+      port.commands.openTable(7n, 0);
+      return render(lang, <TableScreen tableId={7n} frame={0} windowed={false} />, port);
+    };
+    expect(table(new MockPort())).not.toContain('data-testid="real-money-badge"');
+    expect(table(new MockPort({ real: true }))).toContain('data-testid="real-money-badge"');
   });
 });
 

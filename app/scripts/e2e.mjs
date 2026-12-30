@@ -24,7 +24,9 @@ const arg = (n, d) => {
   const i = process.argv.indexOf(`--${n}`);
   return i > 0 ? process.argv[i + 1] : d;
 };
-const BASE = arg('url', 'http://127.0.0.1:4190/');
+// With the network in it, as the app writes it into the address (CLIENT §1.1): a `goto` then changes the
+// route only and the built-in wallet stays unlocked. An address without it: scripts/e2e-money.mjs.
+const BASE = `${arg('url', 'http://127.0.0.1:4190/')}?money=test`;
 const SHOTS = path.join(APP, 'screenshots');
 const OUT = arg('out', path.join(APP, 'e2e-results'));
 const HEADED = process.argv.includes('--headed');
