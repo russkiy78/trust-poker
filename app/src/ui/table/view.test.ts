@@ -2,8 +2,8 @@
 // Table view model: posting to enter (PROTOCOL §5 rule 5a, §10.2); penalty sharing (§10.4).
 import { describe, expect, it } from 'vitest';
 import { hand, mkAddr, params, player, snap, table } from '../../mock/build';
-import type { PokerEvent } from '../../model/events';
-import { HandOutcome, HandState, SeatStatus, Street } from '../../model/types';
+import { foldedSeats, type PokerEvent } from '../../model/events';
+import { Action, HandOutcome, HandState, SeatStatus, Street } from '../../model/types';
 import { logEntries } from './SidePanel';
 import { centerPots, seatModels } from './view';
 
@@ -76,5 +76,68 @@ describe('penalty sharing (PROTOCOL §10.4)', () => {
       { kind: 'win', key: 'log.penaltyShare', vars: { amount: 5n }, who: 0 },
       { kind: 'line', key: 'log.penaltiesReturned', vars: { amount: 30n } },
     ]);
+  });
+});
+
+// Players asked to keep seeing their own cards after a fold, until the hand is over.
+describe('own cards until the end of the hand (CLIENT §4 "Own cards")', () => {
+  const p = params({ smallBlind: 5n, bigBlind: 10n, maxSeats: 3 });
+  const t = table(p, [{ owner: mkAddr('a') }, { owner: mkAddr('b') }, { owner: mkAddr('c') }]);
+  const HOLE = [5, 18];
+  const running = (state: HandState, folded: readonly number[]) =>
+    snap({
+      tableId: 1n,
+      table: t,
+      hand: hand({ state, street: Street.Turn, players: [0, 1, 2].map((s) => player(s, { folded: folded.includes(s) })) }),
+      mySeat: 0,
+      myHole: HOLE,
+    });
+  const start: PokerEvent = { type: 'HandStarted', handId: 1n, time: 0, roster: [0, 1, 2], buttonSeat: 0, sbSeat: 1, bbSeat: 2 };
+  const fold = (seat: number): PokerEvent => ({ type: 'ActionTaken', handId: 1n, seat, action: Action.Fold, streetTotal: 0n, timedOut: false });
+  const over = (events: PokerEvent[], shown: Record<number, number[]> = {}) =>
+    snap({
+      tableId: 1n,
+      table: t,
+      hand: hand({ state: HandState.Idle, players: [] }),
+      mySeat: 0,
+      myHole: HOLE,
+      events: [start, ...events],
+      result: { handId: 1n, outcome: HandOutcome.Settled, board: [], awards: [], shown, mucked: [], penalties: [] },
+    });
+
+  it('a fold fades the own cards and keeps them in every later state; other folded seats show none', () => {
+    for (const state of [HandState.Bet, HandState.Reveal, HandState.Runout, HandState.Showdown, HandState.Redeal, HandState.Settle]) {
+      const m = seatModels(running(state, [0, 1]));
+      expect(m[0]).toMatchObject({ cards: HOLE, cardsFolded: true });
+      expect(m[1]).toMatchObject({ cards: null, cardsFolded: false });
+    }
+  });
+
+  it('cards still in play are not faded, and the others stay face down', () => {
+    const m = seatModels(running(HandState.Bet, [1]));
+    expect(m[0]).toMatchObject({ cards: HOLE, cardsFolded: false });
+    expect(m[2]).toMatchObject({ cards: [0, 0], cardsFolded: false });
+  });
+
+  it('with the result: faded after a fold, a muck or a missed step, not after a win without a showdown', () => {
+    const missed: PokerEvent = { type: 'OffenderPenalized', handId: 1n, seat: 0, penalty: 50n, strikes: 1, folded: true };
+    for (const e of [fold(0), { type: 'Mucked', handId: 1n, seat: 0, forced: false } as PokerEvent, missed])
+      expect(seatModels(over([e]))[0]).toMatchObject({ cards: HOLE, cardsFolded: true });
+    const won = seatModels(over([fold(1), fold(2)]));
+    expect(won[0]).toMatchObject({ cards: HOLE, cardsFolded: false });
+    expect(won[1]!.cards).toBeNull();
+  });
+
+  it('cards shown to everybody are never faded', () => {
+    expect(seatModels(over([], { 0: HOLE }))[0]).toMatchObject({ cards: HOLE, cardsFolded: false });
+  });
+
+  it('a watcher sees no folded cards', () => {
+    const m = seatModels({ ...running(HandState.Bet, [0]), mySeat: null, myHole: null });
+    expect(m[0]).toMatchObject({ cards: null, cardsFolded: false });
+  });
+
+  it('folds of an earlier hand do not count', () => {
+    expect([...foldedSeats([start, fold(0), { ...start, handId: 2n }, { ...fold(1), handId: 2n } as PokerEvent])]).toEqual([1]);
   });
 });

@@ -282,6 +282,16 @@ export function roundStartIndex(events: readonly PokerEvent[]): number {
   return start;
 }
 
+/** Seats out of the last hand in `events`: folded, mucked, or folded by a missed step (PROTOCOL §8). */
+export function foldedSeats(events: readonly PokerEvent[]): Set<number> {
+  const out = new Set<number>();
+  for (const e of events) {
+    if (e.type === 'HandStarted') out.clear();
+    else if (e.type === 'Mucked' || (e.type === 'ActionTaken' && e.action === Action.Fold) || (e.type === 'OffenderPenalized' && e.folded)) out.add(e.seat);
+  }
+  return out;
+}
+
 /** `seats` ordered clockwise (ascending, wrapping) starting after `from`. */
 export function clockwiseFrom(seats: readonly number[], from: number): number[] {
   return [...seats].sort((a, b) => ((a - from + 9) % 9 || 9) - ((b - from + 9) % 9 || 9));

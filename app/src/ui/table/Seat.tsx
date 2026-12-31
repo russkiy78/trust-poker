@@ -134,7 +134,7 @@ export function Seat({ m, g, deadline, actionTimeout, maxSitOut, winning, dealin
 
   return (
     <div className={cls} style={style} data-seat={m.index}>
-      <div className="seat__cards">
+      <div className={`seat__cards${m.cardsFolded ? ' seat__cards--folded' : ''}`}>
         {m.cards?.map((c, i) => (
           <PlayingCard key={i} id={c} width={cards} highlight={m.won > 0n && winSet.has(c)} />
         ))}

@@ -241,3 +241,51 @@ describe('finished hand stays on screen (hold)', () => {
     e2.stop();
   });
 });
+
+// Players asked to keep seeing their own cards, folded ones too, until the next hand.
+describe('own hole cards after the hand (CLIENT §4 "Own cards")', () => {
+  const players = [{ seat: 0 } as never, { seat: 1 } as never];
+  const running: Snapshot = {
+    tableId: 1n,
+    table: table(p, [{ owner: ME, established: true }, { owner: OTHER2, established: true }], { hasHistory: true }),
+    hand: { ...hand({ handId: 1n, pot: 0n, players }), state: HandState.Bet, startBlock: 90n },
+    obligations: [],
+    blockNumber: 100n,
+    timestamp: 1n,
+  };
+  const over: Snapshot = { ...running, hand: { ...idleHand(1n), startBlock: 90n }, blockNumber: 110n };
+  const play = async (after: Snapshot) => {
+    let snap = running;
+    let logs = [started(90n)];
+    const e = await engine(() => snap, () => logs);
+    // Decrypted while the hand ran (readOwnCards needs the master secret, which this engine lacks).
+    (e as unknown as { ownCards: Map<string, number[]> }).ownCards.set('1', [5, 18]);
+    await e.tick();
+    expect(e.view()!.myHole).toEqual([5, 18]);
+    snap = after;
+    logs = [...logs, awarded(105n), ended(105n)];
+    await e.tick();
+    return { e, next: async (x: Snapshot) => ((snap = x), e.tick()) };
+  };
+
+  it('stay with the result and go with it: never carried into the next hand', async () => {
+    const { e, next } = await play(over);
+    const t0 = Date.now();
+    expect(e.view(t0)).toMatchObject({ result: { handId: 1n }, myHole: [5, 18] });
+    await next({ ...running, hand: { ...hand({ handId: 2n, pot: 0n, players }), state: HandState.KeyGen, startBlock: 120n }, blockNumber: 121n });
+    const held = e.view(t0 + 2000)!;
+    expect(held.myHole).toEqual([5, 18]);
+    expect(held.upcoming!.myHole).toBeNull();
+    const after = e.view(t0 + 7000)!;
+    expect(after.hand.handId).toBe(2n);
+    expect(after.myHole).toBeNull();
+    e.stop();
+  });
+
+  it('are gone once the player left the seat', async () => {
+    const { e } = await play({ ...over, table: table(p, [null, { owner: OTHER2, established: true }], { hasHistory: true }) });
+    expect(e.view()!.mySeat).toBeNull();
+    expect(e.view()!.myHole).toBeNull();
+    e.stop();
+  });
+});

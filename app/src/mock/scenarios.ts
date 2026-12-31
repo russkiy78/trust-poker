@@ -1056,6 +1056,35 @@ const recovery: Scenario = {
 const SO = { A: mkAddr('owner:so-a'), B: mkAddr('owner:so-b'), C: mkAddr('owner:so-c'), D: mkAddr('owner:so-d'), E: mkAddr('owner:so-e') };
 const SO_P = params({ maxSeats: 6, bigBlind: 20n, smallBlind: 10n, minBuyIn: 800n, maxBuyIn: 4000n, bond: 200n });
 
+/** Hand 88: up to its first bet, or to its end (you fold preflop, seats 6 and 2 are all-in). */
+function soEvents(time: number, over = false): PokerEvent[] {
+  const handId = 88n;
+  const state = (s: HandState): PokerEvent => ({ type: 'StateChanged', handId, state: s, street: Street.Preflop, deadline: 0n });
+  const acts = (seat: number, action: Action, streetTotal: bigint): PokerEvent => ({ type: 'ActionTaken', handId, seat, action, streetTotal, timedOut: false });
+  const open = (deckIndex: number, cardId: number): PokerEvent => ({ type: 'CardRevealed', handId, deckIndex, cardId });
+  const out: PokerEvent[] = [
+    { type: 'HandStarted', handId, time, roster: [1, 2, 3, 5], buttonSeat: 1, sbSeat: 2, bbSeat: 3 },
+    ...[HandState.KeyGen, HandState.Shuffle, HandState.DealHole, HandState.Bet].map(state),
+  ];
+  if (!over) return out;
+  // §6.3 for n = 4: hole cards i and i + 4, the board at 9, 10, 11, 13 and 15.
+  const [ac, kd, qh, qd] = cards('Ac Kd Qh Qd') as [number, number, number, number];
+  return [
+    ...out,
+    acts(5, Action.RaiseTo, 60n),
+    acts(1, Action.RaiseTo, 2210n),
+    acts(2, Action.Fold, 10n),
+    acts(3, Action.Fold, 20n),
+    acts(5, Action.Call, 2210n),
+    state(HandState.Runout),
+    ...SO_BOARD.map((c, i) => open([9, 10, 11, 13, 15][i]!, c)),
+    ...[open(0, ac), open(4, kd), open(3, qh), open(7, qd)],
+    { type: 'PotAwarded', handId, level: 0, amount: 4450n, winners: [5] },
+    { type: 'HandEnded', handId, outcome: HandOutcome.Settled },
+  ];
+}
+const SO_BOARD = cards('9s 4c 2h 7d Th');
+
 const sitOut: Scenario = {
   id: 'sitout',
   title: 'Seats: sitting out, waiting for BB, leaving',
@@ -1099,18 +1128,12 @@ const sitOut: Scenario = {
           obligations: [obl(5, ObligationKind.Action)],
           mySeat: 2,
           myHole: cards('7c 2d'),
-          events: [
-            { type: 'HandStarted', handId: 88n, time: t0 - 45, roster: [1, 2, 3, 5], buttonSeat: 1, sbSeat: 2, bbSeat: 3 },
-            { type: 'StateChanged', handId: 88n, state: HandState.KeyGen, street: Street.Preflop, deadline: 0n },
-            { type: 'StateChanged', handId: 88n, state: HandState.Shuffle, street: Street.Preflop, deadline: 0n },
-            { type: 'StateChanged', handId: 88n, state: HandState.DealHole, street: Street.Preflop, deadline: 0n },
-            { type: 'StateChanged', handId: 88n, state: HandState.Bet, street: Street.Preflop, deadline: 0n },
-          ],
+          events: soEvents(t0 - 45),
         }),
     },
     {
       id: 'idle-sitting-out',
-      title: 'Between hands: you sit out, a seat is evictable soon',
+      title: 'Between hands: your folded cards, you sit out, a seat is evictable soon',
       build: (t0) =>
         snap({
           tableId: 21n,
@@ -1128,10 +1151,12 @@ const sitOut: Scenario = {
           ),
           hand: { ...hand({ handId: 88n, players: [] }), state: HandState.Idle, n: 0, pot: 0n },
           mySeat: 2,
+          myHole: cards('7c 2d'),
+          events: soEvents(t0 - 57, true),
           result: {
             handId: 88n,
             outcome: HandOutcome.Settled,
-            board: cards('9s 4c 2h 7d Th'),
+            board: SO_BOARD,
             awards: [{ level: 0, amount: 4450n, winners: [5] }],
             shown: { 1: cards('Ac Kd'), 5: cards('Qh Qd') },
             mucked: [],

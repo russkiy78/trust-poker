@@ -72,7 +72,10 @@ export interface TableSnapshot {
   obligations: readonly Obligation[];
   /** Seat of the account (owner) at this table, or null when watching. */
   mySeat: number | null;
-  /** Own hole cards, decrypted locally (§6.4); null before the deal. */
+  /**
+   * Own hole cards, decrypted locally (§6.4); null before the deal. They stay after a fold or a
+   * muck and, with `result`, after the hand's end (CLIENT §4 "Own cards").
+   */
   myHole: readonly CardId[] | null;
   /** Hole cards revealed during this hand (Runout step 2, Showdown), by seat. */
   shown: Readonly<Record<number, readonly CardId[]>>;

@@ -360,6 +360,12 @@ describe('messages in the table centre (CLIENT §4)', () => {
     expect(scene(overdue)).toContain('Deadline passed');
   });
 
+  it('own folded cards stay on the seat, faded, during the hand and with its result', () => {
+    for (const s of [folded, frame('sitout', 'idle-sitting-out')]) expect(scene(s).match(/seat__cards--folded/g)).toHaveLength(1);
+    expect(scene(folded)).toContain('Jack of hearts');
+    expect(scene(result)).not.toContain('seat__cards--folded');
+  });
+
   it('a hidden "You folded" gives way to the hand progress, which can be hidden too', () => {
     const html = scene(folded, { folded: false });
     expect(html).not.toContain('status-folded');

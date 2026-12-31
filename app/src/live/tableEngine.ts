@@ -991,8 +991,8 @@ export class TableEngine {
     if (!s) return null;
     const events = toPokerEvents(this.logs);
     const seat = this.seat;
-    const cards = this.ownCards.get(`${s.hand.handId}`);
     const idle = s.hand.state === HandState.Idle;
+    const result = idle ? this.liveResult(events) : null;
     const work = this.work ? { ...this.work, ...(this.d.prover.now ? { progress: this.d.prover.progress() } : {}) } : null;
     return {
       tableId: this.d.tableId,
@@ -1000,17 +1000,27 @@ export class TableEngine {
       hand: s.hand,
       obligations: s.obligations,
       mySeat: seat,
-      myHole: cards && cards.every((c) => c > 0) && !idle ? cards : null,
+      myHole: this.ownHole(idle ? result : s.hand, seat),
       shown: idle ? {} : revealedHoles(events),
       lastActions: idle ? {} : (roundActions(events) as TableSnapshot['lastActions']),
       work,
       pending: this.pending,
-      result: idle ? this.liveResult(events) : null,
+      result,
       ...this.logHandOf(events),
       ...this.rosterChangeOf(s),
       events,
       ...(this.d.tableChat && s.table.params.chat ? { chat: this.chat } : {}),
     };
+  }
+
+  /**
+   * The own hole cards of the running hand or, after it, of the one whose result is shown (only if
+   * this seat played it): they stay on the seat until the next hand, folded or not.
+   */
+  private ownHole(of: { handId: bigint } | null, seat: number | null): number[] | null {
+    if (!of || seat === null || this.handSeats.get(`${of.handId}`)?.mySeat !== seat) return null;
+    const cards = this.ownCards.get(`${of.handId}`);
+    return cards?.every((c) => c > 0) ? cards : null;
   }
 
   /** Who changed since the previous hand, while this hand does its own key generation and shuffle. */

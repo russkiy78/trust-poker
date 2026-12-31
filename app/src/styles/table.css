@@ -347,6 +347,10 @@
   justify-content: center;
   z-index: 0;
 }
+/* the own cards after a fold: the pair fades as one, so one card does not show through the other */
+.seat__cards--folded {
+  opacity: 0.5;
+}
 .seat__cards .pcard:nth-child(1) {
   transform: rotate(-6deg) translateX(5px);
 }

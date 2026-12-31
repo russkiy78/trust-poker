@@ -3,7 +3,7 @@
 import { legalActions, type BettingContext, type LegalActions } from '../../betting/betting';
 import type { Waiting } from '../../betting/preAction';
 import { evaluate, type HandValue } from '../../model/handEval';
-import { roundStartIndex } from '../../model/events';
+import { foldedSeats, roundStartIndex } from '../../model/events';
 import { displayPots, potLevels, type DisplayPots } from '../../model/pots';
 import type { SeatAction, TableSnapshot } from '../../model/snapshot';
 import { Action, HandState, NONE, ObligationKind, SeatStatus, Street, isZeroAddress, type HandPlayerView, type SeatView } from '../../model/types';
@@ -40,6 +40,8 @@ export interface SeatModel {
   done: boolean;
   /** Hole cards to draw: ids (face up), 0 (face down), or none. */
   cards: number[] | null;
+  /** The own cards after a fold or a muck: only this player sees them, drawn semi-transparent. */
+  cardsFolded: boolean;
   /** Chips won in the last hand (result banner), 0n if none. */
   won: bigint;
   penalty: bigint;
@@ -61,6 +63,8 @@ export function seatModels(s: TableSnapshot): SeatModel[] {
   const dealt = hand.state > HandState.DealHole && hand.state !== HandState.Settle;
   const opener = openingBetSeat(s);
   const dealing = hand.state === HandState.DealHole;
+  // After the hand its players are no longer in the view: who folded comes from its events.
+  const out = live ? new Set(hand.players.filter((p) => p.folded).map((p) => p.seat)) : foldedSeats(s.events);
 
   return Array.from({ length: table.params.maxSeats }, (_, i) => {
     const view = table.seats[i]!;
@@ -80,8 +84,11 @@ export function seatModels(s: TableSnapshot): SeatModel[] {
     const open = obs.find((o) => !o.fulfilled);
     let cards: number[] | null = null;
     const shown = s.shown[i] ?? (result && !live ? result.shown[i] : undefined);
+    // The own cards stay face up until the hand is over, folded or not (CLIENT §4 "Own cards").
+    const own = !shown && mine ? s.myHole : null;
     if (shown) cards = [...shown];
-    else if (player && !player.folded && (dealt || dealing)) cards = mine && s.myHole ? [...s.myHole] : [0, 0];
+    else if (own) cards = [...own];
+    else if (player && !player.folded && (dealt || dealing)) cards = [0, 0];
     return {
       index: i,
       view,
@@ -99,6 +106,7 @@ export function seatModels(s: TableSnapshot): SeatModel[] {
       working: open ? open.kind : null,
       done: obs.length > 0 && !open,
       cards,
+      cardsFolded: !!own && out.has(i),
       won: winnings.get(i) ?? 0n,
       penalty: penalties.get(i) ?? 0n,
       share: shares.get(i) ?? 0n,

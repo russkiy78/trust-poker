@@ -523,6 +523,13 @@ try {
   for (const p of [A, B]) {
     const banner = await p.page.textContent('.banner');
     if (!/Everyone else folded/.test(banner ?? '')) throw new Error(`${p.label}: fold result banner missing (${banner})`);
+    // Own cards stay to the end, faded after the fold; nobody sees the other's (CLIENT §4 "Own cards").
+    const seen = await p.page.evaluate(() => {
+      const faces = (sel) => [...document.querySelectorAll(`${sel} .pcard[aria-label]`)].filter((e) => !/Face-down/.test(e.getAttribute('aria-label') ?? '')).length;
+      return `own ${faces('.seat--mine .seat__cards:not(.seat__cards--folded)')}, own folded ${faces('.seat--mine .seat__cards--folded')}, others ${faces('.seat:not(.seat--mine)')}`;
+    });
+    const want = acts2[0].startsWith(p.label) ? 'own 0, own folded 2, others 0' : 'own 2, own folded 0, others 0';
+    if (seen !== want) throw new Error(`${p.label}: hole cards after the fold: ${seen} (expected ${want})`);
   }
   await shot(A, '09-fold-result');
 
