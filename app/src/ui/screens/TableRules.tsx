@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Table rules (PROTOCOL §4.1–§4.3, CLIENT §4): the table's name, bot limits per kind and chat
 // switch, shown where a player chooses a table (lobby row, preview, table header) and set in the
-// create form; the host of a private table changes the bots and the chat later (TableRulesDialog).
+// create form; the host of a private table changes the chat later (TableRulesDialog). Private tables
+// admit no bots.
 import { useState } from 'react';
 import { isZeroAddress, type TableInfo, type TableParams } from '../../model/types';
 import { botLimitsFit } from '../../model/tableParams';
@@ -122,63 +123,87 @@ export function RulesBadges({ params }: { params: Rules }) {
   );
 }
 
-/** A 0..max number with − and + buttons. */
-export function Counter({ label, value, max, onChange, testId }: { label: string; value: number; max: number; onChange: (v: number) => void; testId?: string }) {
+/** A 0..max number with − and + buttons; `disabled` turns both off. */
+export function Counter({ label, value, max, onChange, disabled = false, testId }: { label: string; value: number; max: number; onChange: (v: number) => void; disabled?: boolean; testId?: string }) {
   return (
     <div className="counter" role="group" aria-label={label} data-testid={testId}>
-      <button type="button" className="btn btn--sm btn--ghost" disabled={value <= 0} onClick={() => onChange(value - 1)} aria-label={`${label} −`}>
+      <button type="button" className="btn btn--sm btn--ghost" disabled={disabled || value <= 0} onClick={() => onChange(value - 1)} aria-label={`${label} −`}>
         −
       </button>
       <span className="counter__value num">{value}</span>
-      <button type="button" className="btn btn--sm btn--ghost" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`${label} +`}>
+      <button type="button" className="btn btn--sm btn--ghost" disabled={disabled || value >= max} onClick={() => onChange(value + 1)} aria-label={`${label} +`}>
         +
       </button>
     </div>
   );
 }
 
+/** The line about bots: what the limits mean, or why there are none (a private table; real money). */
+function BotsNote({ isPrivate }: { isPrivate: boolean }) {
+  const { t } = useI18n();
+  const { state } = useApp();
+  if (!isPrivate || state.network.real) return <p className="field__hint">{t('rules.bots.hint')}</p>;
+  return (
+    <div className="callout callout--info" data-testid="rules-bots-private">
+      <Icon name="bot" />
+      <span>{t('rules.bots.private')}</span>
+    </div>
+  );
+}
+
+function ChatSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="toggle-row">
+      <div>
+        <b className="row" style={{ gap: 8 }}>
+          <Icon name="chat" size={16} />
+          {t('rules.chat')}
+        </b>
+        <p>{t('rules.chat.text')}</p>
+      </div>
+      <span data-testid="rules-chat">
+        <Switch checked={checked} onChange={onChange} />
+      </span>
+    </div>
+  );
+}
+
 /**
- * Bot counters and the chat switch with the plain summary under them: the create form and the
- * private host's dialog. The counters never let the sum pass `maxSeats − 1`. With real money there
- * are no counters: a table there admits no bots (CLIENT §1.1).
+ * The create form's bot counters and chat switch with the plain summary under them. The counters
+ * never let the sum pass `maxSeats − 1`. At a private table they are off, with a note that says so;
+ * with real money there are none: a table there admits no bots (CLIENT §1.1).
  */
-export function RulesFields({ maxSeats, value, onChange }: { maxSeats: number; value: TableRules; onChange: (v: TableRules) => void }) {
+export function RulesFields({ maxSeats, isPrivate, value, onChange }: { maxSeats: number; isPrivate: boolean; value: TableRules; onChange: (v: TableRules) => void }) {
   const { t } = useI18n();
   const { state } = useApp();
   const room = maxSeats - 1;
   const set = (patch: Partial<TableRules>) => onChange({ ...value, ...patch });
+  // The reason stands above the counters it turns off: on a phone they may be all that is in view.
+  const locked = isPrivate && !state.network.real;
+  const row = `rules-fields__row${locked ? ' rules-fields__row--off' : ''}`;
   return (
     <div className="rules-fields">
+      {locked && <BotsNote isPrivate />}
       {!state.network.real && (
         <>
-          <div className="rules-fields__row">
+          <div className={row}>
             <span>
               <b>{t('rules.bots.medium')}</b>
             </span>
-            <Counter label={t('rules.bots.medium')} value={value.maxMediumBots} max={room - value.maxStrongBots} onChange={(n) => set({ maxMediumBots: n })} testId="rules-medium" />
+            <Counter label={t('rules.bots.medium')} value={value.maxMediumBots} max={room - value.maxStrongBots} onChange={(n) => set({ maxMediumBots: n })} disabled={locked} testId="rules-medium" />
           </div>
-          <div className="rules-fields__row">
+          <div className={row}>
             <span>
               <b>{t('rules.bots.strong')}</b>
             </span>
-            <Counter label={t('rules.bots.strong')} value={value.maxStrongBots} max={room - value.maxMediumBots} onChange={(n) => set({ maxStrongBots: n })} testId="rules-strong" />
+            <Counter label={t('rules.bots.strong')} value={value.maxStrongBots} max={room - value.maxMediumBots} onChange={(n) => set({ maxStrongBots: n })} disabled={locked} testId="rules-strong" />
           </div>
         </>
       )}
-      <p className="field__hint">{t('rules.bots.hint')}</p>
+      {!locked && <BotsNote isPrivate={false} />}
       {!botLimitsFit(maxSeats, value.maxMediumBots, value.maxStrongBots) && <p className="field__error">{t('rules.err.bots', { max: room })}</p>}
-      <div className="toggle-row">
-        <div>
-          <b className="row" style={{ gap: 8 }}>
-            <Icon name="chat" size={16} />
-            {t('rules.chat')}
-          </b>
-          <p>{t('rules.chat.text')}</p>
-        </div>
-        <span data-testid="rules-chat">
-          <Switch checked={value.chat} onChange={(chat) => set({ chat })} />
-        </span>
-      </div>
+      <ChatSwitch checked={value.chat} onChange={(chat) => set({ chat })} />
       <p className="rules-summary" data-testid="rules-summary">
         {rulesSummary(t, value)}
       </p>
@@ -218,20 +243,19 @@ export function TableRulesBlock({ tableId, info, isHost }: { tableId: bigint; in
   );
 }
 
-/** PROTOCOL §4.3: the host of a private table changes the bot limits and the chat switch. */
+/**
+ * PROTOCOL §4.3: the host of a private table changes the chat switch. Private tables admit no bots:
+ * saving also clears the limits of a table that has them.
+ */
 export function TableRulesDialog({ tableId, info, onClose }: { tableId: bigint; info: RulesInfo; onClose: () => void }) {
   const { t } = useI18n();
-  const { state, port } = useApp();
-  const p = info;
-  // With real money no bots: saving also clears the limits of a table made elsewhere.
-  const bots = state.network.real ? { maxMediumBots: 0, maxStrongBots: 0 } : { maxMediumBots: p.maxMediumBots, maxStrongBots: p.maxStrongBots };
-  const [rules, setRules] = useState<TableRules>({ ...bots, chat: p.chat });
+  const { port } = useApp();
+  const [chat, setChat] = useState(info.chat);
   const [busy, setBusy] = useState(false);
-  const valid = botLimitsFit(p.maxSeats, rules.maxMediumBots, rules.maxStrongBots);
-  const same = rules.maxMediumBots === p.maxMediumBots && rules.maxStrongBots === p.maxStrongBots && rules.chat === p.chat;
+  const same = chat === info.chat && !botsAllowed(info);
   return (
     <Dialog
-      title={t('rules.dialog.title')}
+      title={t('rules.chat')}
       subtitle={t('rules.dialog.text')}
       onClose={onClose}
       footer={
@@ -241,12 +265,12 @@ export function TableRulesDialog({ tableId, info, onClose }: { tableId: bigint; 
           </button>
           <button
             className="btn btn--primary"
-            disabled={!valid || same || busy}
+            disabled={same || busy}
             data-testid="rules-save"
             onClick={async () => {
               setBusy(true);
               try {
-                await port.commands.setTableRules(tableId, rules);
+                await port.commands.setTableRules(tableId, { maxMediumBots: 0, maxStrongBots: 0, chat });
                 onClose();
               } catch {
                 // the port shows the error
@@ -261,7 +285,10 @@ export function TableRulesDialog({ tableId, info, onClose }: { tableId: bigint; 
         </>
       }
     >
-      <RulesFields maxSeats={p.maxSeats} value={rules} onChange={setRules} />
+      <div className="rules-fields">
+        <BotsNote isPrivate />
+        <ChatSwitch checked={chat} onChange={setChat} />
+      </div>
     </Dialog>
   );
 }

@@ -27,11 +27,20 @@
   gap: 10px;
 }
 
+/* In the create form, under the line on who may change the rules. */
+.field__hint + .rules-fields {
+  margin-top: 8px;
+}
+
 .rules-fields__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.rules-fields__row--off {
+  opacity: 0.5;
 }
 
 .counter {

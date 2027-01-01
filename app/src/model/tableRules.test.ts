@@ -2,7 +2,7 @@
 // Table profile in the client (PROTOCOL §4.1, CLIENT §4): the create form's name and bot
 // limits, the lobby's rule filters and the table title.
 import { describe, expect, it } from 'vitest';
-import { NAME_MAX_CHARS, botLimitsFit, defaultForm, nameChars, toParams, validateForm } from './tableParams';
+import { NAME_MAX_CHARS, botLimitsFit, defaultForm, nameChars, toParams, validateForm, withoutBots } from './tableParams';
 import { params } from '../mock/build';
 import { botsAllowed, rulesMatch, rulesSummary, tableTitle } from '../ui/screens/TableRules';
 
@@ -14,6 +14,12 @@ describe('create form', () => {
     expect([f.name, f.maxMediumBots, f.maxStrongBots, f.chat]).toEqual(['', 0, 0, false]);
     const p = toParams({ ...f, name: 'Friday', maxMediumBots: 2, maxStrongBots: 1, chat: true });
     expect([p.name, p.maxMediumBots, p.maxStrongBots, p.chat]).toEqual(['Friday', 2, 1, true]);
+  });
+
+  it('a private table is created without bots, whatever was chosen before', () => {
+    const f = { ...defaultForm(20n, 6), name: 'Friday', maxMediumBots: 2, maxStrongBots: 1, chat: true };
+    const p = toParams(withoutBots(f));
+    expect([p.name, p.maxMediumBots, p.maxStrongBots, p.chat]).toEqual(['Friday', 0, 0, true]);
   });
 
   it('a name has at most 20 characters of any language, counted as the core counts them', () => {

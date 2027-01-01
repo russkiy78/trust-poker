@@ -129,6 +129,9 @@ export function validateForm(f: TableForm): FormErrors {
   return e;
 }
 
+/** CLIENT §4 "Table rules": the app admits no bots at a private table, so both limits are 0 there. */
+export const withoutBots = <T extends Pick<TableForm, 'maxMediumBots' | 'maxStrongBots'>>(x: T): T => ({ ...x, maxMediumBots: 0, maxStrongBots: 0 });
+
 /** Contract parameters from a valid form. `inviteSigner` is set by the client for private tables. */
 export function toParams(f: TableForm, inviteSigner = ZERO_ADDRESS): TableParams {
   return {

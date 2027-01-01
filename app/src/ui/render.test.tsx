@@ -19,6 +19,7 @@ import { SetupWizard } from './screens/SetupWizard';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import { CreateTableDialog } from './screens/CreateTableDialog';
+import { TableRulesDialog } from './screens/TableRules';
 import { PrivateTableActions } from './screens/PrivateTableActions';
 import { ActionBar } from './table/ActionBar';
 import { SidePanel } from './table/SidePanel';
@@ -124,6 +125,34 @@ describe.each(LANGS)('test and real money (CLIENT §1.1) (%s)', (lang) => {
     expect(html).toContain(esc(translate(lang, 'rules.summary.noBots')));
     expect(html).toContain('data-testid="rules-chat"');
     expect(lobby(new MockPort({ real: true }))).not.toContain(filter);
+  });
+
+  it('a private table admits no bots: counters off and a note; open to anyone, the counters work', () => {
+    const note = esc(translate(lang, 'rules.bots.private'));
+    const plus = (html: string, id: string) => new RegExp(`data-testid="${id}"[^]*?</button>[^]*?<button([^>]*)>`).exec(html)![1]!;
+    const create = (isPrivate: boolean, port = new MockPort()) => render(lang, <CreateTableDialog onClose={() => {}} initialPrivate={isPrivate} />, port);
+    const closed = create(true);
+    expect(closed).toContain(note);
+    const open = create(false);
+    expect(open).not.toContain(note);
+    for (const id of ['rules-medium', 'rules-strong']) {
+      expect(plus(closed, id)).toContain('disabled');
+      expect(plus(open, id)).not.toContain('disabled');
+    }
+    // With real money the reason is another one, at every table.
+    expect(create(true, new MockPort({ real: true }))).not.toContain(note);
+  });
+
+  it('the host of a private table changes the chat only, and sees why there are no bots', () => {
+    const info = { maxSeats: 6, isPrivate: true, host: '0x00000000000000000000000000000000000000Aa' as const, maxMediumBots: 2, maxStrongBots: 0, chat: false };
+    const html = render(lang, <TableRulesDialog tableId={1n} info={info} onClose={() => {}} />);
+    expect(html).toContain(esc(translate(lang, 'rules.bots.private')));
+    expect(html).toContain('data-testid="rules-chat"');
+    expect(html).not.toMatch(/data-testid="rules-(medium|strong)"/);
+    // Saving clears the limits of a table that has them, so it is possible without touching the chat.
+    const save = (h: string) => /<button([^>]*data-testid="rules-save"[^>]*)>/.exec(h)![1]!;
+    expect(save(html)).not.toContain('disabled');
+    expect(save(render(lang, <TableRulesDialog tableId={1n} info={{ ...info, maxMediumBots: 0 }} onClose={() => {}} />))).toContain('disabled');
   });
 
   it('a table says that it is played for real money', () => {

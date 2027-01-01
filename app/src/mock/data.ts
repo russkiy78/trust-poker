@@ -55,7 +55,7 @@ export function mockTables(): MockTable[] {
     idleTable(34n, params({ maxSeats: 6, bigBlind: 200n, smallBlind: 100n, minBuyIn: 8000n, maxBuyIn: 40000n, bond: 2000n, name: 'Бот-тренировка', maxMediumBots: 2, maxStrongBots: 1 }), 1),
     idleTable(36n, params({ maxSeats: 9, bigBlind: 2n, smallBlind: 1n, minBuyIn: 80n, maxBuyIn: 400n, bond: 20n }), 3),
     idleTable(40n, params({ maxSeats: 6, bigBlind: 20n, smallBlind: 10n, minBuyIn: 800n, maxBuyIn: 4000n, bond: 200n, name: 'Friday friends', chat: true }), 2, { invite: inviteSigner, host: mkAddr('host:40') }),
-    idleTable(41n, params({ maxSeats: 2, bigBlind: 10n, smallBlind: 5n, minBuyIn: 400n, maxBuyIn: 2000n, bond: 100n, maxMediumBots: 1 }), 1, { invite: mkAddr('invite-signer:41'), host: ME }),
+    idleTable(41n, params({ maxSeats: 2, bigBlind: 10n, smallBlind: 5n, minBuyIn: 400n, maxBuyIn: 2000n, bond: 100n }), 1, { invite: mkAddr('invite-signer:41'), host: ME }),
   ];
 }
 

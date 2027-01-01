@@ -13,6 +13,7 @@ import {
   nameChars,
   toParams,
   validateForm,
+  withoutBots,
   type TableForm,
 } from '../../model/tableParams';
 import { TableMode, type Timeouts } from '../../model/types';
@@ -67,7 +68,9 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
   const [isPrivate, setPrivate] = useState(initialPrivate);
   const [created, setCreated] = useState<CreatedTable | null>(null);
   const [busy, setBusy] = useState(false);
-  const errors = validateForm(f);
+  // A private table admits no bots; the numbers chosen come back when it is opened to anyone again.
+  const form = isPrivate ? withoutBots(f) : f;
+  const errors = validateForm(form);
   const valid = Object.keys(errors).length === 0;
   const set = (patch: Partial<TableForm>) => setF((x) => ({ ...x, ...patch }));
   // A pot penalty needs a bond of a quarter of the maximum buy-in (§4.1): raised with it.
@@ -183,7 +186,7 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
             onClick={async () => {
               setBusy(true);
               try {
-                setCreated(await port.commands.createTable(toParams(f), isPrivate));
+                setCreated(await port.commands.createTable(toParams(form), isPrivate));
               } catch {
                 // the port shows the error
               } finally {
@@ -295,7 +298,12 @@ export function CreateTableDialog({ onClose, initialPrivate = true }: { onClose:
       <p className="field__hint" style={{ marginTop: -4 }}>
         {t(isPrivate ? 'rules.hostCanChange' : 'rules.fixed')}
       </p>
-      <RulesFields maxSeats={f.maxSeats} value={{ maxMediumBots: f.maxMediumBots, maxStrongBots: f.maxStrongBots, chat: f.chat }} onChange={(r) => set(r)} />
+      <RulesFields
+        maxSeats={form.maxSeats}
+        isPrivate={isPrivate}
+        value={{ maxMediumBots: form.maxMediumBots, maxStrongBots: form.maxStrongBots, chat: form.chat }}
+        onChange={(r) => set(isPrivate ? { chat: r.chat } : r)}
+      />
 
       <div className="callout callout--info" data-testid="create-costs">
         <Icon name="info" />
