@@ -66,6 +66,7 @@ function core(o: Partial<CoreInput> = {}): CoreInput {
 function input(o: Partial<ActivityInput> = {}): ActivityInput {
   return {
     network: 'Test',
+    realMoney: false,
     fromBlock: 100n,
     toBlock: 200n,
     fromTime: 1000,
@@ -253,6 +254,8 @@ describe('activity', () => {
     expect(gasText(0n, g)).toBe('0 XPL (~$0.00)');
     const d = input();
     const text = formatReport(summarize(d), d.nameOf);
+    expect(text.split('\n')[0]).toBe('Trust Poker activity · Test (test money)');
+    expect(formatReport(summarize({ ...d, realMoney: true }), d.nameOf).split('\n')[0]).toBe('Trust Poker activity · Test (real money)');
     expect(text).toContain('People (bots and your own accounts apart): 3 active, 2 sat down, 2 played, 2 with other people');
     expect(text).toContain('New on the network: 2 (1 of them played)');
     expect(text).toContain('bots only (no person dealt in): 1');

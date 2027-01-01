@@ -128,21 +128,25 @@ back to the owner wallets.
 
 ### Activity report (`activity`)
 
-`node bots/cli.mjs activity` prints what happened on the network in the last 24 hours. The window
-is one of `--hours <n>`, `--days <n>`, `--week` (Monday 00:00 UTC to now; `--week <date>`: the
-whole calendar week of that date) or `--from <time> [--to <time>]` (`YYYY-MM-DD` or
-`YYYY-MM-DDTHH:MM`, UTC unless a zone is given); `--json <file>` also writes the report as JSON.
-It needs no keys and sends no transaction. A weekly report reads about 600,000 blocks and takes a
-few minutes at the public endpoints' rate; `--no-gas` skips the receipts and is faster.
+`node bots/cli.mjs activity` prints what happened in the last 24 hours on both networks of the app
+(`networks/index.json`): a report for test money, then a separate one for real money; their amounts
+are never added up. `--network <id>` reports that network only. The report only reads the chain: the
+bots themselves still refuse a network with real money. The window is one of `--hours <n>`, `--days
+<n>`, `--week` (Monday 00:00 UTC to now; `--week <date>`: the whole calendar week of that date) or
+`--from <time> [--to <time>]` (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, UTC unless a zone is given);
+`--json <file>` also writes the reports as a JSON list, one entry per network. It needs no keys and
+sends no transaction. A weekly report reads about 600,000 blocks and takes a few minutes at the
+public endpoints' rate; `--no-gas` skips the receipts and is faster.
 
-It reads every core that was live during the window: the network's deployment record, the earlier
-versions of that record in git (a redeploy replaces it) and records named with `--record
-<file>[,<file>…]` (retired deployments kept outside the repository). Each core's logs are decoded
-with the ABIs of the commit it was deployed from (the record's `source.commit`, else the commit that
-recorded it). From each core: its logs (seat and table events from its deploy, everything else in
-the window), its bank's deposits, withdrawals and burns, its `TableChat`, `tableView` of
-the tables where someone sits at the window's start and end, and the `NameRegistry`. With the gas:
-the receipts of every transaction that left a log there in the window and the senders' nonces.
+On each network it reads every core that was live during the window: the network's deployment
+record, the earlier versions of that record in git (a redeploy replaces it) and records named with
+`--record <file>[,<file>…]` (retired deployments kept outside the repository). Each core's logs are
+decoded with the ABIs of the commit it was deployed from (the record's `source.commit`, else the
+commit that recorded it). From each core: its logs (seat and table events from its deploy,
+everything else in the window), its bank's deposits, withdrawals and burns, its `TableChat`,
+`tableView` of the tables where someone sits at the window's start and end, and the `NameRegistry`.
+With the gas: the receipts of every transaction that left a log there in the window and the senders'
+nonces.
 
 The report gives:
 
@@ -167,14 +171,17 @@ The report gives:
   bots, others' triggers, deployments) in the gas token and dollars (the profile's price feeds).
   Transactions that left no log (failed ones, gas sent to session keys) are counted, not priced.
 
-A bot is a seat that declared a bot kind at `join` (PROTOCOL §4.2) or an owner whose nickname
-starts with `bot_`. Your own accounts are the `*_ADDRESS` values of the env files under
-`~/.config/trust-poker` (deployer, test players; keys are not read); without those files
-everyone but the bots counts as people. Gas goes to a seat's owner when sent by the owner or by one
-of its session keys (the seat's operator). Watching a table or opening the app leaves nothing on
-chain and is not counted. `--network`, `--rpc` and `--rps` work as for the other commands; the RPC
-must serve `eth_getLogs` over the profile's `rpc.logsBlockRange`, historical state (nonces and
-`tableView` at the window's start) and JSON-RPC batches (Plasma Testnet's public endpoints do).
+A bot is a seat that declared a bot kind at `join` (PROTOCOL §4.2) or an owner whose nickname starts
+with `bot_`. Your own accounts are the `*_ADDRESS` values of the env files under
+`~/.config/trust-poker` (deployer, test players; keys are not read); without those files everyone
+but the bots counts as people. Gas goes to a seat's owner when sent by the owner or by one of its
+session keys (the seat's operator). Watching a table or opening the app leaves nothing on chain and
+is not counted. The networks are read at the same time, each at its own rate (`--rps` is per
+network); if one cannot be read, the other's report is still printed and the command exits with 1.
+`--rpc` needs `--network`, and a `--record` file goes to the network of its chain id. The RPC must
+serve `eth_getLogs` over the profile's `rpc.logsBlockRange`, historical state (nonces and
+`tableView` at the window's start) and JSON-RPC batches (the public endpoints of Plasma and Plasma
+Testnet do).
 
 ## Bots and keys
 
@@ -311,14 +318,14 @@ breaks even: it decides one step at a time.
 ## Options
 
 `node bots/cli.mjs help` lists them: `--network <id>` (default the beta network of
-`networks/index.json`; `local` with `--deployment <deployment.json>` for anvil), `--bots <ids>`,
-`--policy <names>` (default `medium-loose`), `--bots-per-table <n>` (1..5, default 5),
-`--max-players <n>` (players per table, people included; default the table's seats),
-`--tables <ids>` (fill only these), `--think <s>` or `<min>-<max>` (default 0), `--idle-leave <s>`
-(120), `--hand-pause <s>` (0), `--buy-in-bb <n>` (100), `--top-up-below-bb <n>` (30),
-`--min-gas <amount>` and `--session-gas <amount>` (in the gas token; default the profile's
-budgets), `--poll <s>` (1 on a test network, 0.3 on anvil), `--lobby <s>` (10, anvil 2),
-`--rps <n>` (default the profile's `rpc.requestsPerSecond`, 10 on Plasma Testnet, else 3;
+`networks/index.json`, for `activity` both networks there; `local` with `--deployment
+<deployment.json>` for anvil), `--bots <ids>`, `--policy <names>` (default `medium-loose`),
+`--bots-per-table <n>` (1..5, default 5), `--max-players <n>` (players per table, people included;
+default the table's seats), `--tables <ids>` (fill only these), `--think <s>` or `<min>-<max>`
+(default 0), `--idle-leave <s>` (120), `--hand-pause <s>` (0), `--buy-in-bb <n>` (100),
+`--top-up-below-bb <n>` (30), `--min-gas <amount>` and `--session-gas <amount>` (in the gas token;
+default the profile's budgets), `--poll <s>` (1 on a test network, 0.3 on anvil), `--lobby <s>` (10,
+anvil 2), `--rps <n>` (default the profile's `rpc.requestsPerSecond`, 10 on Plasma Testnet, else 3;
 anvil 50), `--rpc <urls>` (default the profile's list), `--names <address>` (default
 `contracts/deployments/<id>-names.json`) / `--no-names`, `--json-log <file>`, `--seed <n>`,
 `--verbose`. `start` takes the same options as `fill` and writes `bots/.run/fill.log` and
@@ -365,7 +372,7 @@ token, gas); the bot moves gas to its session key itself.
 
 | Command | |
 |---|---|
-| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people, own accounts and bots apart, new people, results checked against the burned chips, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, why a seated bot leaves (low gas among the reasons), the hand log |
+| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, real money (refused by every command but `activity`, and by the engine), the activity report (the networks it reads, seats across the window's start, people, own accounts and bots apart, new people, results checked against the burned chips, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, why a seated bot leaves (low gas among the reasons), the hand log |
 | `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Third case (`join`, no fill loop): one of two bots is cut below the gas minimum mid-session (`anvil_setBalance`); it leaves at the end of its hand and the person and the other bot play on, with no timeout or penalty. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
 | `bash scripts/live-smoke.sh` | **A test network of `networks/` (`LIVE_NETWORK`, default the beta network), real transactions from your keys** (sets `LIVE_RUN=1`): `src/e2e/network.live.ts`, a scripted person (core's `LiveDriver`, `<id>:PLAYER2`) creates a public heads-up table, the daemon (the default roster without `<id>:PLAYER2`, limited to that table) fills it, 3 hands, everyone leaves; report with gas and fees per bot and hand in `bots/.run/`. Env: `LIVE_HANDS`, `LIVE_BOTS`, `LIVE_IDLE_LEAVE`, `LIVE_DAEMON_RPS`, `LIVE_HUMAN_RPS`, `LIVE_OUT` |
 | `npm run typecheck` | TypeScript 7 |

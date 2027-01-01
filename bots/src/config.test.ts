@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CORE_LIBRARY, REPO_ROOT, betaNetworkId, checkDeploymentRecord, ownAddresses, testnetNetwork, type DeploymentRecord } from './config';
+import { CORE_LIBRARY, REPO_ROOT, appNetworkIds, betaNetworkId, checkDeploymentRecord, ownAddresses, readableNetwork, testnetNetwork, type DeploymentRecord } from './config';
+import { Engine, type EngineOptions } from './engine';
 
 const recordFile = path.join(REPO_ROOT, 'contracts/deployments', `${betaNetworkId()}.json`);
 const current = (): DeploymentRecord => JSON.parse(fs.readFileSync(recordFile, 'utf8')) as DeploymentRecord;
@@ -32,10 +33,21 @@ describe('deployment record of the current core', () => {
 });
 
 describe('real money', () => {
+  const { real } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'networks/index.json'), 'utf8')) as { real: string };
+
   it('the bots refuse the network with real money, deployed or not', () => {
-    const { real } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'networks/index.json'), 'utf8')) as { real: string };
     expect(() => testnetNetwork(real)).toThrow(`${real} is not a test network: the bots play on test networks only`);
     expect(() => testnetNetwork(real, ['https://rpc.example.org'])).toThrow(/test networks only/);
+  });
+
+  it('a network read for the activity report is no network to play on: the engine refuses it', async () => {
+    const network = readableNetwork(real);
+    expect(network).toMatchObject({ id: real, local: false, profile: { testnet: false } });
+    await expect(Engine.create({ network, roster: [] } as unknown as EngineOptions, null as never, null as never)).rejects.toThrow(`${real} is not a test network`);
+  });
+
+  it("the app's networks: test money first, then real money", () => {
+    expect(appNetworkIds()).toEqual([betaNetworkId(), real]);
   });
 });
 

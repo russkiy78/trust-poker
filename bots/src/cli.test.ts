@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Command-line options of the bots: bots per table, strategies, pauses.
+// Command-line options of the bots: bots per table, strategies, pauses, the networks of `activity`.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { botsPerTable, joinCount, parseArgs, thinkMs } from './cli';
+import { activityNetworks, botsPerTable, joinCount, main, parseArgs, recordsByNetwork, thinkMs } from './cli';
+import { appNetworkIds } from './config';
 
 describe('--bots-per-table (never more than five bots at a table)', () => {
   it('defaults to five and accepts one to five', () => {
@@ -65,5 +69,54 @@ describe('--think (no pause by default)', () => {
 
   it('refuses a negative or reversed range', () => {
     for (const v of ['4-1', 'x', '-1']) expect(() => thinkMs(parseArgs(['fill', '--think', v]))).toThrow(/--think/);
+  });
+});
+
+// The report reads the network with real money too; every other command refuses it.
+describe('activity (networks)', () => {
+  const ids = (argv: string[]) => activityNetworks(parseArgs(['activity', ...argv])).map((n) => n.id);
+  const [beta, real] = appNetworkIds() as [string, string];
+
+  it("reads the app's two networks by default, one with --network", () => {
+    expect(ids([])).toEqual([beta, real]);
+    expect(ids(['--network', real])).toEqual([real]);
+    expect(ids(['--network', beta])).toEqual([beta]);
+    expect(() => ids(['--network', 'nowhere'])).toThrow(/unknown network/);
+  });
+
+  it('takes --rpc only with the network it belongs to', () => {
+    expect(() => ids(['--rpc', 'https://rpc.example.org'])).toThrow(/--network/);
+    expect(activityNetworks(parseArgs(['activity', '--network', real, '--rpc', 'https://rpc.example.org']))[0]!.rpcUrls).toEqual(['https://rpc.example.org']);
+  });
+
+  it('gives each --record file to the network of its chain', () => {
+    const nets = activityNetworks(parseArgs(['activity']));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-rec-'));
+    const file = (name: string, chainId: number) => {
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, JSON.stringify({ chainId }));
+      return f;
+    };
+    try {
+      const a = file('a.json', nets[0]!.deployment.chainId);
+      const b = file('b.json', nets[1]!.deployment.chainId);
+      expect(recordsByNetwork([b, a], nets)).toEqual([[a], [b]]);
+      expect(() => recordsByNetwork([file('c.json', 1)], nets)).toThrow(/chain 1 is not one of/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the other commands on test networks', async () => {
+    const errors: string[] = [];
+    const log = console.error;
+    console.error = (m: string) => void errors.push(m);
+    try {
+      for (const cmd of [['fill'], ['status'], ['join', '--table', '1'], ['leave', '--all']]) expect(await main([...cmd, '--network', real])).toBe(1);
+    } finally {
+      console.error = log;
+    }
+    expect(errors).toHaveLength(4);
+    for (const e of errors) expect(e).toContain(`${real} is not a test network`);
   });
 });

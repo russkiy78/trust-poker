@@ -207,6 +207,7 @@ export class Engine {
 
   /** Checks the chain and deployment, derives the identities (no transaction is sent here). */
   static async create(opts: EngineOptions, prover: LocalProver, log: Log): Promise<Engine> {
+    if (!opts.network.local && !opts.network.profile.testnet) throw new Error(`${opts.network.id} is not a test network: the bots play on test networks only`);
     // The profile drives fees, RPC limits and the viem chain definition (core network.ts).
     registerNetwork(opts.network.profile);
     const e = new Engine(opts, prover, log);

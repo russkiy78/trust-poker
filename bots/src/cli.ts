@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatUnits, parseUnits } from 'viem';
 import { LocalProver, SeatStatus, enumName, policyFees } from '@trust-poker/core';
-import { BOTS_ROOT, betaNetworkId, defaultRoster, localNetwork, ownAddresses, rpcLabel, testnetNetwork, type NetworkConfig } from './config';
-import { formatReport, readActivity } from './activity';
+import { BOTS_ROOT, appNetworkIds, betaNetworkId, defaultRoster, localNetwork, ownAddresses, readableNetwork, rpcLabel, testnetNetwork, type NetworkConfig } from './config';
+import { NotDeployedYet, formatReport, readActivity, windowOf, type ActivityReport, type WindowOptions } from './activity';
 import { Engine, dollars, type EngineOptions } from './engine';
 import { DEFAULT_FILL, MAX_BOTS_PER_TABLE } from './fill';
 import { parseInviteLink } from './invite';
@@ -32,9 +32,10 @@ const HELP = `Trust Poker bots (bots/README.md)
   node bots/cli.mjs leave --all [--sweep]   every bot leaves every table (chips back to the owners);
                                             --sweep also returns session-key gas to the owners
   node bots/cli.mjs activity [--hours n | --days n | --week [date] | --from <time> [--to <time>]]
-                           [--record <file,…>] [--no-gas] [--json <file>]
-                                            what happened on the network in the window (default: the
-                                            last 24 hours; --week: Monday 00:00 UTC to now, or the week
+                           [--network <id>] [--record <file,…>] [--no-gas] [--json <file>]
+                                            what happened in the window (default: the last 24 hours), a
+                                            report per network: test money, then real money (--network:
+                                            that one only; --week: Monday 00:00 UTC to now, or the week
                                             of the date): people who came, sat down and played, new ones,
                                             money added, withdrawn, won and lost, gas paid, tables, hands,
                                             chat, bots, burned chips; every core live in the window; read
@@ -46,7 +47,8 @@ const HELP = `Trust Poker bots (bots/README.md)
 
 Options:
   --network <id>          a test network of networks/ (default: the beta network of networks/index.json),
-                          or local with --deployment <deployment.json> for anvil
+                          or local with --deployment <deployment.json> for anvil; activity only reads, so it
+                          takes a network with real money too (default: both networks of networks/index.json)
   --bots <ids>            bot identities, comma-separated <file>:<PLAYERn>, <file> an env file of the network
                           (default <id>:PLAYER1,<id>:PLAYER2 and <id>-lobby:PLAYER1..3 if that file exists;
                           ~/.config/trust-poker/<file>.env)
@@ -130,6 +132,28 @@ function network(a: Args): NetworkConfig {
     return rpc?.length ? { ...n, rpcUrls: rpc } : n;
   }
   return testnetNetwork(id, rpc);
+}
+
+/** The networks `activity` reads (never plays on): the one of --network, else the app's two, test money first. */
+export function activityNetworks(a: Args): NetworkConfig[] {
+  const id = str(a, 'network');
+  if (id === 'local' || id === 'anvil') return [network(a)];
+  const rpc = str(a, 'rpc')?.split(',').filter(Boolean);
+  if (id !== undefined) return [readableNetwork(id, rpc)];
+  if (rpc?.length) throw new Error('--rpc: name its network with --network <id> (activity reads several by default)');
+  return appNetworkIds().map((x) => readableNetwork(x));
+}
+
+/** `--record` files by network: each goes to the network of its chain id. */
+export function recordsByNetwork(files: readonly string[], nets: readonly NetworkConfig[]): string[][] {
+  const out: string[][] = nets.map(() => []);
+  for (const f of files) {
+    const { chainId } = JSON.parse(fs.readFileSync(f, 'utf8')) as { chainId?: number };
+    const i = nets.findIndex((n) => n.deployment.chainId === chainId);
+    if (i < 0) throw new Error(`--record ${f}: chain ${chainId} is not one of ${nets.map((n) => n.id).join(', ')}`);
+    out[i]!.push(f);
+  }
+  return out;
 }
 
 /** `--policy <name>[,<name>…]`: the bots' strategies, assigned to the roster in order (cycled). */
@@ -416,33 +440,60 @@ async function cmdLeave(a: Args): Promise<number> {
   }
 }
 
-/** `activity`: the network's activity over a window, from its logs (activity.ts). */
+/** `activity`: what happened on the app's networks (or the one of --network) over a window, from their logs (activity.ts). */
 async function cmdActivity(a: Args): Promise<number> {
-  const net = network(a);
+  const nets = activityNetworks(a);
   const opt = (k: string) => (a[k] === undefined ? undefined : num(a, k, 0));
   const week = a.week === true ? true : str(a, 'week');
-  const records = (str(a, 'record') ?? '').split(',').filter(Boolean);
-  const { input, report, notes } = await readActivity(net, {
+  const window: WindowOptions = {
     ...(opt('hours') !== undefined ? { hours: opt('hours') } : {}),
     ...(opt('days') !== undefined ? { days: opt('days') } : {}),
     ...(week !== undefined ? { week } : {}),
     ...(str(a, 'from') !== undefined ? { from: str(a, 'from') } : {}),
     ...(str(a, 'to') !== undefined ? { to: str(a, 'to') } : {}),
-    records,
-    gas: a['no-gas'] !== true,
-    own: net.local ? [] : ownAddresses(),
-    rpcUrls: net.rpcUrls,
-    rps: num(a, 'rps', net.local ? 50 : (net.profile.rpc.requestsPerSecond ?? 3)),
-    progress: (m) => console.error(`  ${m}`),
-  });
-  for (const n of notes) console.error(`  note: ${n}`);
-  console.log(formatReport(report, input.nameOf));
+  };
+  const several = nets.length > 1;
+  // Wrong window options fail once, before any network is read (the local chain has its own clock).
+  if (!nets[0]!.local) windowOf(window, Math.floor(Date.now() / 1000));
+  const records = recordsByNetwork((str(a, 'record') ?? '').split(',').filter(Boolean), nets);
+  const read = await Promise.allSettled(
+    nets.map((net, i) =>
+      readActivity(net, {
+        ...window,
+        records: records[i]!,
+        gas: a['no-gas'] !== true,
+        own: net.local ? [] : ownAddresses(),
+        rpcUrls: net.rpcUrls,
+        rps: num(a, 'rps', net.local ? 50 : (net.profile.rpc.requestsPerSecond ?? 3)),
+        progress: (m) => console.error(`  ${several ? `${net.profile.name}: ` : ''}${m}`),
+      }),
+    ),
+  );
+  if (!several && read[0]!.status === 'rejected') throw read[0]!.reason;
+  // A network that could not be read does not hide the others' reports, but the command fails.
+  const reports: ActivityReport[] = [];
+  let failed = false;
+  for (const [i, r] of read.entries()) {
+    const name = nets[i]!.profile.name;
+    if (i) console.log(`\n${'─'.repeat(100)}\n`);
+    if (r.status === 'fulfilled') {
+      for (const n of r.value.notes) console.error(`  note: ${several ? `${name}: ` : ''}${n}`);
+      console.log(formatReport(r.value.report, r.value.input.nameOf));
+      reports.push(r.value.report);
+    } else if (r.reason instanceof NotDeployedYet) {
+      console.log(`Trust Poker activity · ${name}: ${r.reason.message}`);
+    } else {
+      failed = true;
+      console.log(`Trust Poker activity · ${name}: not read`);
+      console.error(`error: ${name}: ${(r.reason as Error).message.split('\n')[0]}`);
+    }
+  }
   const json = str(a, 'json');
   if (json) {
-    fs.writeFileSync(json, JSON.stringify(report, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n');
+    fs.writeFileSync(json, JSON.stringify(reports, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n');
     console.error(`  written ${json}`);
   }
-  return 0;
+  return failed ? 1 : 0;
 }
 
 /** `sim`: a duplicate tournament of strategies on the off-chain simulator (src/sim). */

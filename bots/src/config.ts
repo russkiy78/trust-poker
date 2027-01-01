@@ -20,9 +20,19 @@ export const REPO_ROOT = path.resolve(BOTS_ROOT, '..');
 
 const ENV_DIR = process.env.TRUST_POKER_ENV_DIR ?? path.join(os.homedir(), '.config/trust-poker');
 
+const networkIndex = (): { beta: string; real: string } => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'networks/index.json'), 'utf8')) as { beta: string; real: string };
+
 /** The network the published beta runs on (networks/index.json). */
 export function betaNetworkId(): string {
-  return (JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'networks/index.json'), 'utf8')) as { beta: string }).beta;
+  return networkIndex().beta;
+}
+
+const recordFile = (id: string): string => path.join(REPO_ROOT, 'contracts/deployments', `${id}.json`);
+
+/** The app's networks (networks/index.json): test money, then real money once the contracts are deployed there. */
+export function appNetworkIds(): string[] {
+  const { beta, real } = networkIndex();
+  return fs.existsSync(recordFile(real)) ? [beta, real] : [beta];
 }
 
 /**
@@ -56,7 +66,7 @@ export interface Deployment {
 export interface NetworkConfig {
   /** The profile id (networks/<id>.json), 'anvil' for the local chain. */
   id: string;
-  /** The local anvil (dev keys, time travel); otherwise a test network. */
+  /** The local anvil (dev keys, time travel); otherwise a network of networks/. */
   local: boolean;
   /** Fees, gas budgets, the dollar token, faucets (registered with core's registerNetwork). */
   profile: NetworkProfile;
@@ -165,16 +175,26 @@ export function checkDeploymentRecord(
   if (!d.libraries?.[CORE_LIBRARY]) throw new Error(`${file}: no ${CORE_LIBRARY} among the core's libraries: an older core than these bots play`);
 }
 
-/**
- * A test network of networks/: its profile, the committed deployment record
- * (contracts/deployments/<id>.json) and the profile's RPC list (or `rpcOverride`).
- */
+function rawProfile(id: string): { testnet: boolean; money: Record<string, unknown> } {
+  const file = path.join(REPO_ROOT, 'networks', `${id}.json`);
+  if (!/^[a-z0-9-]+$/.test(id) || !fs.existsSync(file)) throw new Error(`unknown network '${id}' (networks/<id>.json)`);
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as { testnet: boolean; money: Record<string, unknown> };
+}
+
+/** A test network of networks/ for the bots to play on; a network with real money is refused. */
 export function testnetNetwork(id: string, rpcOverride?: string[]): NetworkConfig {
-  const profileFile = path.join(REPO_ROOT, 'networks', `${id}.json`);
-  if (!/^[a-z0-9-]+$/.test(id) || !fs.existsSync(profileFile)) throw new Error(`unknown network '${id}' (networks/<id>.json)`);
-  const raw = JSON.parse(fs.readFileSync(profileFile, 'utf8')) as { testnet: boolean; money: Record<string, unknown> };
-  if (!raw.testnet) throw new Error(`${id} is not a test network: the bots play on test networks only`);
-  const file = path.join(REPO_ROOT, 'contracts/deployments', `${id}.json`);
+  if (!rawProfile(id).testnet) throw new Error(`${id} is not a test network: the bots play on test networks only`);
+  return readableNetwork(id, rpcOverride);
+}
+
+/**
+ * Any network of networks/, real money included, for reading only (`activity`): its profile, the
+ * committed deployment record (contracts/deployments/<id>.json) and the profile's RPC list (or
+ * `rpcOverride`). The bots play on testnetNetwork or localNetwork; the engine refuses others.
+ */
+export function readableNetwork(id: string, rpcOverride?: string[]): NetworkConfig {
+  const raw = rawProfile(id);
+  const file = recordFile(id);
   if (!fs.existsSync(file)) throw new Error(`${file} not found: no deployment on ${id} yet`);
   const d = JSON.parse(fs.readFileSync(file, 'utf8')) as DeploymentRecord;
   checkDeploymentRecord(d, file);

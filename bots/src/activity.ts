@@ -4,9 +4,10 @@
 // keys: tables played and created, hands and how they ended, the people who came, sat down and
 // played (new ones apart), what they added, withdrew, won and lost, the gas they paid, table chat,
 // new nicknames, the same for the operator's own accounts and the bots, what the banks burned, and the
-// deployments. Bots are counted apart: a seat that declared a bot kind at `join` (PROTOCOL §4.2) or
-// an owner whose nickname starts with "bot_" (names.ts); so are the operator's own accounts (the
-// addresses of its env files, config.ts ownAddresses).
+// deployments. One report per network: test money and real money are never added up. Bots are
+// counted apart: a seat that declared a bot kind at `join` (PROTOCOL §4.2) or an owner whose
+// nickname starts with "bot_" (names.ts); so are the operator's own accounts (the addresses of its
+// env files, config.ts ownAddresses).
 //
 // Sources: every core of the network that was live during the window (the network's deployment
 // record, its earlier versions in git, records named with --record), each decoded with the ABI of
@@ -77,6 +78,8 @@ export interface GasInput {
 
 export interface ActivityInput {
   network: string;
+  /** The network's dollars are real money (not a test network). */
+  realMoney: boolean;
   /** The window: its first and last block and their times (unix seconds). */
   fromBlock: bigint;
   toBlock: bigint;
@@ -208,6 +211,8 @@ export interface GasTotals {
 
 export interface ActivityReport {
   network: string;
+  /** The network's dollars are real money (not a test network). */
+  realMoney: boolean;
   cores: { label: string; address: Address; deployBlock: bigint; deployedAt: string | null }[];
   from: { block: bigint; time: number };
   to: { block: bigint; time: number };
@@ -661,6 +666,7 @@ export function summarize(d: ActivityInput): ActivityReport {
 
   return {
     network: d.network,
+    realMoney: d.realMoney,
     cores: d.cores.map((c) => ({ label: c.label, address: c.address, deployBlock: c.deployBlock, deployedAt: c.deployedAt })),
     from: { block: d.fromBlock, time: d.fromTime },
     to: { block: d.toBlock, time: d.toTime },
@@ -780,7 +786,7 @@ export function formatReport(r: ActivityReport, names: Record<string, string>): 
   const length = span >= 48 * 3600 ? `${Math.round(span / 8640) / 10} days` : `${Math.round(span / 360) / 10} h`;
   const g = r.gas;
   const gasOf = (wei: bigint) => (g ? `; gas ${gasText(wei, g)}` : '');
-  out.push(`Trust Poker activity · ${r.network}`);
+  out.push(`Trust Poker activity · ${r.network} (${r.realMoney ? 'real' : 'test'} money)`);
   out.push(`${dayTime(r.from.time)} – ${dayTime(r.to.time)} UTC (${length}${r.sinceDeploy ? ', since the core was deployed' : ''}), blocks ${r.from.block}–${r.to.block}`);
   for (const c of r.cores) out.push(`  core ${c.label ? `${c.label} ` : ''}${c.address}${c.deployedAt ? `, deployed ${c.deployedAt.slice(0, 16).replace('T', ' ')} UTC` : ''}`);
 
@@ -1076,6 +1082,9 @@ function selectors(abi: Abi, names: readonly string[]): `0x${string}`[] {
 
 type RawLog = { data: `0x${string}`; topics: [`0x${string}`, ...`0x${string}`[]]; blockNumber: string; logIndex: string; transactionHash: string };
 
+/** The network's first core is younger than the window. */
+export class NotDeployedYet extends Error {}
+
 export interface ActivityOptions extends WindowOptions {
   rpcUrls: string[];
   rps: number;
@@ -1249,6 +1258,8 @@ export async function readActivity(net: NetworkConfig, o: ActivityOptions): Prom
     }
     return lo;
   };
+  const firstDeploy = await blockTime(earliest);
+  if (w.to < firstDeploy) throw new NotDeployedYet(`not deployed yet in the window (first core: ${dayTime(firstDeploy)} UTC)`);
   const fromBlock = await firstAtOrAfter(w.from);
   const toBlock = w.to >= Number(head.timestamp) ? head.number : (await firstAtOrAfter(w.to + 1)) - 1n;
   if (fromBlock > toBlock) throw new Error('no block in the window');
@@ -1431,6 +1442,7 @@ export async function readActivity(net: NetworkConfig, o: ActivityOptions): Prom
 
   const input: ActivityInput = {
     network: net.profile.name,
+    realMoney: !net.local && !net.profile.testnet,
     fromBlock,
     toBlock,
     fromTime,
