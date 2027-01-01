@@ -99,6 +99,25 @@ export function overLimitBots(table: TableView, ours: readonly { owner: string; 
   return out;
 }
 
+/** Why a seated bot leaves (its leave takes effect at the end of a hand it plays in), or null. */
+export type LeaveReason = 'noHuman' | 'overLimit' | 'lowGas' | 'asked' | 'stopping';
+
+/**
+ * Whether a seated bot leaves now: no human left (or none for the idle time), over a bot limit the
+ * host lowered, low on gas (it leaves while it still holds the gas to finish its hand: an empty
+ * session key stalls the hand to the deadline and costs a penalty), asked to (`leave`, fill
+ * plan) or shutting down. The first reason that applies; the reasons a bot finds itself come
+ * before the requests, so they are logged when a request is not pending yet.
+ */
+export function leaveReason(o: { noHuman: boolean; overLimit: boolean; lowGas: boolean; asked: boolean; stopping: boolean }): LeaveReason | null {
+  if (o.noHuman) return 'noHuman';
+  if (o.overLimit) return 'overLimit';
+  if (o.lowGas) return 'lowGas';
+  if (o.asked) return 'asked';
+  if (o.stopping) return 'stopping';
+  return null;
+}
+
 /**
  * A human who will still be seated after this hand. Seat owners that are not bots of this roster
  * are humans (names do not matter), unless the seat declared itself a bot (PROTOCOL §4.2: another
@@ -363,6 +382,8 @@ export class TableRunner {
     }
     if (!this.bots.size) return 0;
     const seated = [...this.bots].filter((b) => mySeat(table, b.owner.address) !== null);
+    // At most once a minute per bot; sets lowGas, which makes the bot leave below.
+    for (const b of seated) void this.engine.checkGas(b);
 
     await this.trackHand(snap, seated);
 
@@ -372,21 +393,28 @@ export class TableRunner {
     if (hand.state === HandState.Idle) this.idleSince ??= now;
     else this.idleSince = null;
 
-    // Leaving: asked to, no human, or over a lowered bot limit. A running hand is finished
-    // first (leave takes effect at its end).
+    // Leaving (leaveReason): a running hand is finished first (leave takes effect at its end).
     const over = overLimitBots(table, seated.map((b) => ({ owner: b.owner.address, kind: strategyKind(b.strategy) })));
     for (const b of seated) {
       const seat = table.seats[mySeat(table, b.owner.address)!]!;
       if (seat.leaveRequested) continue;
       const inHand = hand.state !== HandState.Idle && rosterIndexOf(hand, mySeat(table, b.owner.address)!) !== null;
-      const noHuman = !present && (inHand || now - this.humanSeenAt >= opts.idleLeaveMs);
-      const overLimit = over.has(b.owner.address.toLowerCase());
-      if (this.leaving.has(b) || this.engine.stopping || noHuman || overLimit) {
-        if (noHuman && !this.leaving.has(b)) this.log.event(b.label, inHand ? 'no human left: leaving after this hand' : `no human for ${Math.round((now - this.humanSeenAt) / 1000)} s: leaving`, { table: this.tableId });
-        else if (overLimit && !this.leaving.has(b)) this.log.event(b.label, `the host lowered the ${strategyKind(b.strategy)} bot limit: leaving${inHand ? ' after this hand' : ''}`, { table: this.tableId });
-        this.leaving.add(b);
-        await this.leave(b, seat);
+      const why = leaveReason({
+        noHuman: !present && (inHand || now - this.humanSeenAt >= opts.idleLeaveMs),
+        overLimit: over.has(b.owner.address.toLowerCase()),
+        lowGas: b.lowGas,
+        asked: this.leaving.has(b),
+        stopping: this.engine.stopping,
+      });
+      if (!why) continue;
+      if (!this.leaving.has(b)) {
+        const after = inHand ? ' after this hand' : '';
+        if (why === 'noHuman') this.log.event(b.label, inHand ? 'no human left: leaving after this hand' : `no human for ${Math.round((now - this.humanSeenAt) / 1000)} s: leaving`, { table: this.tableId });
+        else if (why === 'overLimit') this.log.event(b.label, `the host lowered the ${strategyKind(b.strategy)} bot limit: leaving${after}`, { table: this.tableId });
+        else if (why === 'lowGas') this.log.event(b.label, `low on gas: leaving${after}`, { table: this.tableId });
       }
+      this.leaving.add(b);
+      await this.leave(b, seat);
     }
 
     // Protocol obligations and triggers.

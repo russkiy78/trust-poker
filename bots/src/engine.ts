@@ -64,6 +64,8 @@ import { LOW_FUNDS_RETRY_MS, LOW_FUNDS_WARN_MS, LowFundsError, OnChainRevertErro
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How often the fill daemon logs its RPC counts. */
 const RPC_STATS_EVERY_MS = 30 * 60_000;
+/** How often each bot's gas is checked (and its session key refilled while it sits at a table). */
+const GAS_CHECK_EVERY_MS = 60_000;
 const short = (e: unknown) => ((e as Error)?.message ?? String(e)).split('\n')[0]!.slice(0, 200);
 /** A gas-token amount with its symbol ("0.0125 XPL"); `decimals`/`symbol` of the network profile. */
 const gasAmount = (wei: bigint, decimals: number, symbol: string, digits = 6): string => `${Number(formatUnits(wei, decimals)).toFixed(digits).replace(/\.?0+$/, '')} ${symbol}`;
@@ -114,8 +116,12 @@ export interface Bot {
   master: Uint8Array;
   session: PrivateKeyAccount;
   grant: SignedGrant | null;
+  /** Owner + session gas below the minimum at the last check: the bot joins no table and leaves its own. */
   lowGas: boolean;
   lowGasWarnedAt: number;
+  /** Last gas check (`checkGas`), and whether one is running. */
+  gasCheckedAt: number;
+  gasChecking: boolean;
   /** Table this bot sits at or is joining (one table per bot). */
   table: bigint | null;
   joining: bigint | null;
@@ -225,7 +231,7 @@ export class Engine {
       const owner = privateKeyToAccount(k.key);
       const master = await masterSecretFrom(localOwner(owner), e.chainId, e.core);
       const sk = sessionKey(master, { chainId: e.chainId, core: e.core, owner: owner.address });
-      e.bots.push({ label: `bot${i + 1}`, id, owner, master, session: privateKeyToAccount(sk.privateKey), grant: null, lowGas: false, lowGasWarnedAt: 0, table: null, joining: null, strategy: opts.strategies[i % opts.strategies.length]! });
+      e.bots.push({ label: `bot${i + 1}`, id, owner, master, session: privateKeyToAccount(sk.privateKey), grant: null, lowGas: false, lowGasWarnedAt: 0, gasCheckedAt: 0, gasChecking: false, table: null, joining: null, strategy: opts.strategies[i % opts.strategies.length]! });
       e.botOwners.add(owner.address.toLowerCase());
     }
     return e;
@@ -438,6 +444,25 @@ export class Engine {
   }
 
   /**
+   * `gasOk` at most once a minute per bot, on the low RPC lane; a seated bot's session key is
+   * refilled. The fill loop checks every bot, a table runner its seated bots (so `join` without the
+   * fill loop checks too); a seated bot found low on gas leaves after its hand (table.ts
+   * `leaveReason`) while it still holds the gas to finish it.
+   */
+  async checkGas(b: Bot): Promise<void> {
+    if (b.gasChecking || Date.now() - b.gasCheckedAt < GAS_CHECK_EVERY_MS) return;
+    b.gasChecking = true;
+    try {
+      await this.limiter.withPriority('low', () => this.gasOk(b, b.table !== null));
+    } catch (e) {
+      this.log.warn(`${b.label} gas check: ${short(e)}`);
+    } finally {
+      b.gasCheckedAt = Date.now();
+      b.gasChecking = false;
+    }
+  }
+
+  /**
    * Free chips of the owner ≥ `need`: if not, the owner deposits the missing chips (TokenBank,
    * 0.01 of the dollar token each; a permit signature and depositWithPermit, else approve +
    * deposit), provided it holds the dollar tokens; otherwise an error names the owner and the
@@ -634,7 +659,6 @@ export class Engine {
   }
 
   private async fillLoopInner(): Promise<void> {
-    let gasCheckAt = 0;
     let statsAt = Date.now() + RPC_STATS_EVERY_MS;
     const fundsWarnedAt = new Map<string, number>();
     while (!this.stopping) {
@@ -645,10 +669,7 @@ export class Engine {
       }
       try {
         const tables = await this.lobby.scan();
-        if (Date.now() > gasCheckAt) {
-          gasCheckAt = Date.now() + 60_000;
-          for (const b of this.bots) await this.gasOk(b, b.table !== null).catch((e) => this.log.warn(`${b.label} gas check: ${short(e)}`));
-        }
+        for (const b of this.bots) await this.checkGas(b);
         const now = Date.now();
         const free = this.bots.filter((b) => b.table === null && !b.lowGas);
         const cooldown = new Set([...this.joinCooldown].filter(([, t]) => t > now).map(([k]) => k));

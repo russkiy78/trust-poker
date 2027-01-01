@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
 import { G, HandState, ObligationKind, RedealStep, ZERO_POINT, iTrustPokerAbi, toChainPoint, type ChainPoint, type HandView, type NextHandView, type Obligation, type Snapshot } from '@trust-poker/core';
-import { escrowCheckKey, escrowsToCheck, handEventsNeeded, rememberDiscarded } from './table';
+import { escrowCheckKey, escrowsToCheck, handEventsNeeded, leaveReason, rememberDiscarded } from './table';
 
 function snap(o: { state: HandState; shuffleRound?: number; redealStep?: RedealStep; redealRound?: number; obligations?: Obligation[]; next?: Partial<NextHandView> }): Snapshot {
   const hand = {
@@ -175,5 +175,25 @@ describe('rememberDiscarded', () => {
     expect(rememberDiscarded(memo, 7n, null)).toBe(true);
     expect(rememberDiscarded(memo, 7n, [])).toBe(true);
     expect(rememberDiscarded(memo, 8n, null)).toBe(false); // the next hand prepares again
+  });
+});
+
+describe('leaveReason', () => {
+  const none = { noHuman: false, overLimit: false, lowGas: false, asked: false, stopping: false };
+
+  it('a seated bot low on gas leaves (regression: it played on until its session key was empty, stalled the hand and was penalized)', () => {
+    expect(leaveReason({ ...none, lowGas: true })).toBe('lowGas');
+  });
+
+  it('stays without a reason', () => {
+    expect(leaveReason(none)).toBeNull();
+  });
+
+  it('the reasons the bot finds itself come before a pending request, so they are logged', () => {
+    expect(leaveReason({ ...none, noHuman: true, lowGas: true, asked: true, stopping: true })).toBe('noHuman');
+    expect(leaveReason({ ...none, overLimit: true, lowGas: true, asked: true })).toBe('overLimit');
+    expect(leaveReason({ ...none, lowGas: true, asked: true, stopping: true })).toBe('lowGas');
+    expect(leaveReason({ ...none, asked: true, stopping: true })).toBe('asked');
+    expect(leaveReason({ ...none, stopping: true })).toBe('stopping');
   });
 });

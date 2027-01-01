@@ -8,14 +8,15 @@
 // every roster holds the human, no HandStarted after the human left, startHand sent only by bot
 // session keys, chip conservation (free balances + locked = deposits − withdrawals, the bank holds exactly
 // their value in the dollar token, nothing burned, nothing locked at the end), all bot
-// actions legal (the core would revert otherwise).
+// actions legal (the core would revert otherwise). Further cases: a bot joins a private table by
+// invite link; a bot cut below the gas minimum leaves at the end of its hand while play goes on.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { decodeEventLog, type Address, type Hex, type Log as ViemLog } from 'viem';
+import { decodeEventLog, toHex, type Address, type Hex, type Log as ViemLog } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { Action, HandOutcome, HandState, LocalProver, SeatStatus, buildJoinCall, chipsToUnits, iTrustPokerAbi, seatKeyPair, signInvite, tokenBankAbi, type Snapshot } from '@trust-poker/core';
+import { Action, HandOutcome, HandState, LocalProver, SeatStatus, buildJoinCall, mySeat, chipsToUnits, iTrustPokerAbi, seatKeyPair, signInvite, tokenBankAbi, type Snapshot } from '@trust-poker/core';
 import { erc20Abi } from 'viem';
 import { Driver, type BetPolicy } from '@trust-poker/core/node';
 import { localNetwork } from '../config';
@@ -333,6 +334,95 @@ describe.skipIf(!DEP)('bots on anvil: fill a public table next to a scripted hum
     expect(await e.pub.getTransactionCount({ address: e.bots[1]!.session.address })).toBe(nonce);
 
     // The host leaves; the bot leaves after its idle time.
+    for (let i = 0; i < 600; i++) {
+      s = await d.snapshot(t);
+      if (s.table.seats[0]!.status === SeatStatus.Empty) break;
+      if (!s.table.seats[0]!.leaveRequested) await d.send(H, 'leaveTable', [t], d.core, 'owner');
+      if (await d.protocolStep(t, [H])) continue;
+      const turn = d.playerToAct(s, [H]);
+      if (turn) await d.act(H, s, legalize({ kind: 'checkFold' }, betStateOf(s.hand, s.table, turn.me)));
+      await sleep(250);
+    }
+    await e.idle();
+    s = await d.snapshot(t);
+    expect(s.table.seats.every((x) => x.status === SeatStatus.Empty)).toBe(true);
+  });
+
+  it('a bot low on gas leaves at the end of its hand; the person and the other bot play on (join, no fill loop)', async () => {
+    const net = localNetwork(DEP!);
+    const log = new Log();
+    const prover = new LocalProver();
+    const args = parseArgs(['join', '--network', 'local', '--deployment', DEP!, '--bots', 'anvil:4,anvil:5', '--think', '0.2-0.4', '--idle-leave', '5', '--hand-pause', '1', '--no-names']);
+    const e = await Engine.create(engineOptions(args, net), prover, log);
+    engine = e;
+    const d = localDriver(net, e, prover);
+    const H = await d.player(3); // anvil account 2: the person
+    const pub = e.pub;
+    const fromBlock = await pub.getBlockNumber();
+    const t = await d.createTable(H, {
+      maxSeats: 3,
+      timeouts: { keyGen: 120, shuffleRound: 180, dealHole: 120, action: 60, reveal: 120 },
+      maxMediumBots: e.bots.filter((b) => strategyKind(b.strategy) === 'medium').length,
+      maxStrongBots: e.bots.filter((b) => strategyKind(b.strategy) === 'strong').length,
+    });
+    await d.join(H, t, 0, 1000n);
+    for (const b of e.bots) await e.join(b, t);
+    const [stays, low] = [e.bots[0]!, e.bots[1]!];
+    const seated = await d.snapshot(t);
+    const [staySeat, lowSeat] = [mySeat(seated.table, stays.owner.address)!, mySeat(seated.table, low.owner.address)!];
+    expect([staySeat, lowSeat].every((x) => x > 0)).toBe(true);
+
+    const events = async () => decode(await pub.getLogs({ address: d.core, fromBlock })).filter((x) => x.args.tableId === t);
+    const left = (evs: Awaited<ReturnType<typeof events>>) => evs.find((x) => x.name === 'SeatLeft' && (x.args.owner as string).toLowerCase() === low.owner.address.toLowerCase());
+    let handNo = 0n;
+    const bet = humanPolicy(() => handNo);
+    /** The person plays until `done` holds for the table's events. */
+    const playUntil = async (done: (evs: Awaited<ReturnType<typeof events>>) => boolean, what: string) => {
+      const tEnd = Date.now() + 20 * 60_000;
+      while (!done(await events())) {
+        if (Date.now() > tEnd) throw new Error(`${what}: ${d.lastWaiting.join(' | ')}`);
+        const s = await d.snapshot(t);
+        if (s.hand.state !== HandState.Idle) handNo = s.hand.handId;
+        if (await d.protocolStep(t, [H])) continue;
+        const turn = d.playerToAct(s, [H]);
+        if (turn) {
+          const dec = bet(s, turn.p, turn.me);
+          if (dec) await d.act(H, s, dec);
+          continue;
+        }
+        await sleep(250);
+      }
+    };
+    const handsEnded = (evs: Awaited<ReturnType<typeof events>>) => evs.filter((x) => x.name === 'HandEnded').length;
+    await playUntil((evs) => handsEnded(evs) >= 1, 'first hand');
+
+    // As a bot runs dry: the owner down to its reserve (no refill left), the session key just
+    // under its refill level, so owner + session is just under the minimum; enough to finish the
+    // hand and send leaveTable. The next gas check (at most a minute) marks the bot.
+    const g = await e.gasBudgets();
+    const setBalance = (a: Address, v: bigint) => pub.request({ method: 'anvil_setBalance', params: [a, toHex(v)] } as never);
+    await setBalance(low.owner.address, g.ownerReserve);
+    await setBalance(low.session.address, g.sessionMin - 1n);
+    await playUntil((evs) => !!left(evs), 'the bot low on gas did not leave');
+    const leftAt = left(await events())!.block;
+    expect(low.lowGas).toBe(true);
+    // Play goes on with the person and the other bot: a hand started after the bot left ends.
+    await playUntil((evs) => {
+      const started = new Set(evs.filter((x) => x.name === 'HandStarted' && x.block > leftAt).map((x) => x.args.handId as bigint));
+      return evs.some((x) => x.name === 'HandEnded' && started.has(x.args.handId as bigint));
+    }, 'no hand after the bot left');
+
+    let s = await d.snapshot(t);
+    expect(mySeat(s.table, stays.owner.address)).toBe(staySeat);
+    const evs = await events();
+    const after = evs.filter((x) => x.name === 'HandStarted' && x.block > leftAt);
+    expect(after.length).toBeGreaterThan(0);
+    for (const h of after) expect((h.args.roster as number[]).map(Number).sort((a, b) => a - b)).toEqual([0, staySeat]);
+    expect(evs.filter((x) => x.name === 'HandEnded').every((x) => Number(x.args.outcome) === HandOutcome.Settled)).toBe(true);
+    expect(evs.filter((x) => x.name === 'OffenderPenalized')).toEqual([]);
+    expect(evs.filter((x) => x.name === 'ActionTaken' && x.args.timedOut === true)).toEqual([]);
+
+    // The person leaves; the other bot leaves after its idle time.
     for (let i = 0; i < 600; i++) {
       s = await d.snapshot(t);
       if (s.table.seats[0]!.status === SeatStatus.Empty) break;

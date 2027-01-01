@@ -63,7 +63,8 @@ Options:
   --hand-pause <s>        pause between hands before a bot starts the next one (default 0: at once)
   --buy-in-bb <n>         buy-in in big blinds, within the table limits (default 100)
   --top-up-below-bb <n>   top up / rebuy below this stack (default 30)
-  --min-gas <amount>      stop joining below this much gas per bot, owner + session, in the gas token
+  --min-gas <amount>      below this much gas per bot (owner + session, in the gas token) join no
+                          table and leave a seated one after its hand
                           (default: the network profile's budgets at the current fees)
   --session-gas <amount>  session-key gas target in the gas token (default: the profile's session budget)
   --poll <s>              table poll interval (default 1 on a testnet), --lobby <s> lobby scan (default 10)

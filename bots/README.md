@@ -230,8 +230,8 @@ nickname registers one in `NameRegistry` (`bot_ace`, `bot_river`, … with a dig
   runs `settle`, `timeout` (never on its own seat) and `evict`. The bots prepare the next hand's
   keys and shuffle rounds while a hand is played (PROTOCOL §6.10).
 - **Leaving**: no person seated for 2 minutes (`--idle-leave`) → leave. A person who leaves mid-hand
-  makes the bots leave at the end of that hand; a leaving bot keeps fulfilling its obligations
-  until the hand is over.
+  makes the bots leave at the end of that hand, and so does a bot's own gas falling below the
+  minimum (below); a leaving bot keeps fulfilling its obligations until the hand is over.
 - **Betting**: the bot acts as soon as it sees its turn (`--think` can add a pause, never closer
   than 15 s to the action deadline). Every action is checked against PROTOCOL §7
   (`src/policy/legal.ts`) and names the turn it answers (handId, street, currentBet of the
@@ -247,8 +247,12 @@ nickname registers one in `NameRegistry` (`bot_ace`, `bot_river`, … with a dig
   `sendContractTx` `broadcast`).
 - **Seat upkeep** between hands: top-up back to the buy-in when the stack is below 30 BB, rebuy
   when busted (then sit in), bond restored; within the session grant, else by the owner.
-- **Gas**: below the profile's budgets at the current fees per bot (owner + session; `--min-gas`
-  overrides) the bot stops joining and warns every 10 min, naming the profile's gas faucets.
+- **Gas**: checked once a minute per bot (`fill` and `join`). Below the profile's budgets at the
+  current fees (owner + session; `--min-gas` overrides) the bot joins no table, a seated bot leaves
+  at the end of its hand, and it warns every 10 min, naming the profile's gas faucets. The minimum
+  leaves the session key enough to finish that hand and leave: a seated bot whose session key ran
+  dry could not send its next transaction, stalling the hand to its deadline at the cost of its
+  bond penalty.
 
 ## Strategy details
 
@@ -361,8 +365,8 @@ token, gas); the bot moves gas to its session key itself.
 
 | Command | |
 |---|---|
-| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people, own accounts and bots apart, new people, results checked against the burned chips, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, the hand log |
-| `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
+| `npm test` (in `bots/`) | Unit: §7 legality (incl. random states), hand reading, the 7-card evaluator (against a reference evaluator on random hands), Monte Carlo equity, board connection and the starting-hand order against known values, positions (§5), strategies (`medium-*`: ranges by position, value re-raises, pot odds, bluff frequencies, regressions of live hands; `strong-exploit`: opponent model, ranges, bluffs only players who fold; every strategy legal in random situations, reproducible with a seed), the simulator (side pots, odd chips, heads-up order, short all-in raises §7.3, chips conserved in random games of 2..9 players; the medium and strong strategies beat the random and calling-station bots), fill logic over lobby snapshots and bot limits per kind, lobby reads, deployment records (an older core's record is refused), invite links, nicknames, CLI options, the activity report (seats across the window's start, people, own accounts and bots apart, new people, results checked against the burned chips, several cores, gas by owner and session key, days, window options, cores live in a window, ABIs of a deploy commit), own addresses from the env files, the RPC limiter (lanes, failover, broadcast, shared quorum reads), when the hand's events are read (shuffle inputs, a new deck's rounds, recovery, prepared rounds) and which escrows need the recipient check, why a seated bot leaves (low gas among the reasons), the hand log |
+| `npm run test:local` | `scripts/local-e2e.sh`: throwaway anvil (`Deploy.s.sol`, `DeployNames.s.sol`): a scripted person (core's `Driver`) and two bots of the fill daemon play 10 hands at a 3-seat resilient table (anvil mines a block per transaction and one per second, for the designated contender's draw, PROTOCOL §6.11; bots mint `TestDollar`s for their chips and top up after every loss; some hands start from a prepared next hand); checks chip conservation (the bank holds exactly their value in the dollar token), that bots start every hand and never a bots-only one, no timeouts or penalties. Second case: a bot joins a private table by invite link and plays a hand; a replaced link is refused before any transaction. Third case (`join`, no fill loop): one of two bots is cut below the gas minimum mid-session (`anvil_setBalance`); it leaves at the end of its hand and the person and the other bot play on, with no timeout or penalty. Env: `CONTRACTS_DIR`, `ANVIL_BLOCK_TIME`, `E2E_RPS`, `E2E_DIAG` (script header) |
 | `bash scripts/live-smoke.sh` | **A test network of `networks/` (`LIVE_NETWORK`, default the beta network), real transactions from your keys** (sets `LIVE_RUN=1`): `src/e2e/network.live.ts`, a scripted person (core's `LiveDriver`, `<id>:PLAYER2`) creates a public heads-up table, the daemon (the default roster without `<id>:PLAYER2`, limited to that table) fills it, 3 hands, everyone leaves; report with gas and fees per bot and hand in `bots/.run/`. Env: `LIVE_HANDS`, `LIVE_BOTS`, `LIVE_IDLE_LEAVE`, `LIVE_DAEMON_RPS`, `LIVE_HUMAN_RPS`, `LIVE_OUT` |
 | `npm run typecheck` | TypeScript 7 |
 
