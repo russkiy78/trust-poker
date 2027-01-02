@@ -23,7 +23,7 @@
     "@trust-poker/core": "file:../client/core",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "viem": "2.58.13"
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
